@@ -66,6 +66,7 @@ describe('apply communications', () => {
     expect(sent[0].to).toBe('a2@example.org');
     expect(sent[0].html).not.toContain('<b>Bold</b>');
     expect(sent[0].html).toContain('&lt;b&gt;Bold&lt;/b&gt; &amp; Co');
+    expect(sent[0].html).toContain('<html lang="fr"');                       // the layout follows the applicant's language
     expect((await h!.db.select().from(applyMessages))[0]).toMatchObject({ status: 'sent', attempts: 1 });
   });
 

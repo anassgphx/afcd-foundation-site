@@ -1,6 +1,6 @@
 // Branded email layout (Settings → Email templates): escaping, safe links, parts, text version, and templates with the new parts.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { renderEmail, safeUrl, type Brand } from '../src/server/modules/settings/email-layout.ts';
+import { parseBody, renderEmail, safeUrl, type Brand } from '../src/server/modules/settings/email-layout.ts';
 import { DESIGN_DEFAULTS } from '../src/server/modules/settings/templates.ts';
 import { makeApp, addUser, client } from './helpers.ts';
 
@@ -17,11 +17,38 @@ describe('email layout', () => {
     expect(html).toContain('Welcome &lt;script&gt;');
     expect(html).not.toContain('javascript:');                                   // unsafe button dropped
     expect(html).toContain('<a href="https://afcdfoundation.com/events.html"');  // links are clickable, trailing dot kept outside
-    expect(html).toContain('<b style="color:#18181B">Date:</b> 12 Dec');
+    expect(html).toMatch(/>Date<\/td><td [^>]*>12 Dec<\/td>/);
     expect(html).toContain('Short preview'); expect(html).toContain('Facebook'); expect(html).toContain('contact@afcdteam.com');
     expect(text).toContain('Your event\nDate: 12 Dec'); expect(text).not.toContain('Open:');
     expect(renderEmail({ subject: 's', body: 'b', button: { label: 'Go', url: 'https://afcdfoundation.com/' } }, B, DESIGN_DEFAULTS).text).toContain('Go: https://afcdfoundation.com/');
     expect(safeUrl('mailto:a@b.org')).toBe('mailto:a@b.org'); expect(safeUrl('http://x.org')).toBe('');
+  });
+  it('sets apart the greeting, the sign-off and the quoted original message, without the "---" line', () => {
+    const body = 'Hello Anass,\n\nThank you for contacting AFCD Foundation.\n\nthank you for your email\n\nBest regards,\nAFCD Foundation\n\n---\nOn 29 Nov 2026, 10:07, Anass MOUATIK wrote:\n> sss\n> \n> second <line>';
+    const { html, text } = renderEmail({ subject: 'Re: hi', body }, B, DESIGN_DEFAULTS);
+    expect(parseBody(body).map((p) => p.kind)).toEqual(['greeting', 'p', 'p', 'signoff', 'quote']);
+    expect(parseBody(body)[4]).toMatchObject({ attribution: 'On 29 Nov 2026, 10:07, Anass MOUATIK wrote:', lines: ['sss', '', 'second <line>'] });
+    expect(html).not.toMatch(/>-{3}</); expect(html).not.toContain('&gt; sss');
+    expect(html).toContain('border-left:2px solid'); expect(html).toContain('second &lt;line&gt;');
+    expect(html).toContain('Thank you for contacting AFCD Foundation.&#847;');                       // preview line from the first paragraph
+    expect(text).toContain('---\nOn 29 Nov 2026');                                                  // the text version keeps the usual quoting
+    expect(parseBody('a\n\n---\n\nb').map((p) => p.kind)).toEqual(['p', 'rule', 'p']);            // a rule elsewhere stays
+  });
+  it('lays out Arabic right to left, translates the default footer note, and keeps numbers left to right', () => {
+    const ar = renderEmail({ subject: 's', body: 'مرحبًا أنس،\n\nشكرًا.', lang: 'ar' }, B, DESIGN_DEFAULTS).html;
+    expect(ar).toContain('<html lang="ar" dir="rtl"'); expect(ar).toContain('text-align:right');
+    expect(ar).toContain('تصلك هذه الرسالة'); expect(ar).toContain('<span dir="ltr"');
+    expect(ar).toContain('class="e-ink" style="margin:0 0 18px');                                   // the greeting
+    const fr = renderEmail({ subject: 's', body: 'b', lang: 'fr' }, B, DESIGN_DEFAULTS).html;
+    expect(fr).toContain('<html lang="fr"'); expect(fr).toContain('Vous recevez cet e-mail');
+    expect(renderEmail({ subject: 's', body: 'b', lang: 'fr' }, B, { ...DESIGN_DEFAULTS, footerNote: 'Our own note' }).html).toContain('Our own note');
+  });
+  it('is email-client safe: preview line, sized images with alt text, dark logo only where supported', () => {
+    const { html } = renderEmail({ subject: 's', body: 'b', preheader: 'Given preview' }, { ...B, logoDarkUrl: 'https://afcdfoundation.com/assets/brand/afcd-logo-white.png' }, DESIGN_DEFAULTS);
+    expect(html).toContain('Given preview');
+    expect(html.match(/<img [^>]*>/g)!.every((t) => /width="\d+"/.test(t) && /height="\d+"/.test(t) && /alt="AFCD Foundation"/.test(t))).toBe(true);
+    expect(html).toMatch(/class="e-logod" style="display:none;max-height:0;overflow:hidden;mso-hide:all"/);
+    expect(html).toContain('prefers-color-scheme:dark'); expect(html).not.toMatch(/fonts\.googleapis|@import|@font-face/);
   });
   it('hides contact and social links when the design says so', () => {
     const { html } = renderEmail({ subject: 's', body: 'b' }, B, { ...DESIGN_DEFAULTS, showContact: false, showSocial: false });

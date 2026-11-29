@@ -293,7 +293,7 @@ export async function processQueue(db: DB, cfg: Config, now = new Date(), limit 
     const [claimed] = await db.update(applyMessages).set({ status: 'sending', attempts: m.attempts + 1, updatedAt: now }).where(and(eq(applyMessages.id, m.id), eq(applyMessages.status, 'queued'))).returning();
     if (!claimed) continue;
     try {
-      const msg = await compose(db, { subject: m.subject, body: m.body });
+      const msg = await compose(db, { subject: m.subject, body: m.body, lang: (['en', 'fr', 'ar'] as const).find((l) => l === m.lang) ?? 'en' });
       const r = await deliver(cfg, { to: m.toEmail, subject: m.subject, ...msg });
       const at = new Date();
       await db.update(applyMessages).set({ status: 'sent', sentAt: at, providerMessageId: r.messageId.slice(0, 300), lastError: null, updatedAt: at }).where(eq(applyMessages.id, m.id));

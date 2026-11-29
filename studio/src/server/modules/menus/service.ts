@@ -47,6 +47,8 @@ export const menuSchema = z.object({
       }).strict().optional(),
     }).strict().superRefine((it, ctx) => { if (!it.panel && !it.href) ctx.addIssue({ code: 'custom', message: `“${it.label}” needs a link or dropdown links.`, path: ['href'] }); })).min(1).max(9),
     cta: z.object({ label: plain(30).default(''), href: z.union([href, z.literal('')]).default('') }).strict().prefault({}),
+    // the top bar's "Open calls · Apply now" button; an empty link keeps the automatic one (see lib/menu.mjs)
+    calls: z.object({ label: plain(30).default(''), sub: plain(30).default(''), href: z.union([href, z.literal('')]).default('') }).strict().prefault({}),
     phoneExtra: z.array(link).max(6).default([]),
   }).strict(),
   footer: z.object({

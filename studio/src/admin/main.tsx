@@ -1,23 +1,25 @@
 // AFCD Studio admin app: session gate, shell (sidebar + top bar) and routes.
+import { ForgotForm, ResetForm, resetToken } from './AuthForms.tsx';
 import React, { StrictMode, Suspense, lazy, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import './studio.css';
 import './design-system.css';
 import { api, post, setCsrf, ApiError } from './api.ts';
-import { Icon, Link, MeCtx, ToastHost, initials, navigate, useCan, useMe, usePath, type Me } from './ui.tsx';
+import { Icon, Link, MeCtx, ReloadMeCtx, ToastHost, initials, navigate, useCan, useMe, usePath, type Me } from './ui.tsx';
 import { Dashboard, Loading } from './pages/Dashboard.tsx';
 import { Breadcrumbs, Notifications, SearchButton, UserMenu, useRecent, type NavLink } from './Topbar.tsx';
 import { NAV, Sidebar } from './Sidebar.tsx';
+import { AREA_TITLE, settingsArea } from './pages/settingsArea.ts';
 
 // Screens load on demand: the first visit downloads the shell and the dashboard only. Each screen is its own file,
 // fetched the first time it is opened, and all of them are fetched in the background once Studio is idle.
 const SCREENS = {
   projects: () => import('./pages/Projects.tsx'), projectEditor: () => import('./pages/ProjectEditor.tsx'), pagesList: () => import('./pages/PagesList.tsx'),
-  builder: () => import('./pages/Builder.tsx'), news: () => import('./pages/News.tsx'), partners: () => import('./pages/Partners.tsx'), pillars: () => import('./pages/Pillars.tsx'), about: () => import('./pages/About.tsx'),
+  builder: () => import('./pages/Builder.tsx'), news: () => import('./pages/News.tsx'), partners: () => import('./pages/Partners.tsx'), team: () => import('./pages/Team.tsx'), pillars: () => import('./pages/Pillars.tsx'), about: () => import('./pages/About.tsx'),
   events: () => import('./pages/Events.tsx'), opportunities: () => import('./pages/Opportunities.tsx'), publications: () => import('./pages/Publications.tsx'), inbox: () => import('./pages/Inbox.tsx'), seo: () => import('./pages/Seo.tsx'),
   translations: () => import('./pages/Translations.tsx'), menus: () => import('./pages/Menus.tsx'), home: () => import('./pages/Home.tsx'), media: () => import('./pages/Media.tsx'),
   admin: () => import('./pages/Admin.tsx'), approvals: () => import('./pages/Approvals.tsx'),
-  open: () => import('./pages/OpenPage.tsx'), settings: () => import('./pages/Settings.tsx'),
+  open: () => import('./pages/OpenPage.tsx'), profile: () => import('./pages/Profile.tsx'), settings: () => import('./pages/Settings.tsx'),
   applyOverview: () => import('./apply/Overview.tsx'), applyCalls: () => import('./apply/Calls.tsx'), applyForms: () => import('./apply/Forms.tsx'), applySubmissions: () => import('./apply/Submissions.tsx'), applyEvaluation: () => import('./apply/Evaluation.tsx'), applyComms: () => import('./apply/Communications.tsx'),
   applyWorkspace: () => import('./apply/Workspace.tsx'), applyApplicants: () => import('./apply/Applicants.tsx'),
 };
@@ -25,6 +27,7 @@ const SCREENS = {
 const screen = <K extends keyof typeof SCREENS>(k: K, name: string) => lazy(() => SCREENS[k]().then((m) => ({ default: (m as any)[name] as React.ComponentType<any> })));
 const ProjectsList = screen('projects', 'ProjectsList'), ProjectEditor = screen('projectEditor', 'ProjectEditor'), PagesList = screen('pagesList', 'PagesList');
 const Builder = screen('builder', 'Builder'), NewsList = screen('news', 'NewsList'), ArticleEditor = screen('news', 'ArticleEditor');
+const TeamScreen = screen('team', 'TeamScreen'), TeamMemberEditor = screen('team', 'TeamMemberEditor');
 const PartnersList = screen('partners', 'PartnersList'), PartnerEditor = screen('partners', 'PartnerEditor'), PillarsScreen = screen('pillars', 'PillarsScreen'), AboutEditor = screen('about', 'AboutEditor');
 const EventsList = screen('events', 'EventsList'), EventEditor = screen('events', 'EventEditor'), OpportunitiesList = screen('opportunities', 'OpportunitiesList');
 const OpportunityEditor = screen('opportunities', 'OpportunityEditor'), InboxPage = screen('inbox', 'InboxPage'), SeoPage = screen('seo', 'SeoPage');
@@ -38,6 +41,7 @@ const MessagesPage = screen('applyComms', 'MessagesPage');
 const PublicationsList = screen('publications', 'PublicationsList'), PublicationEditor = screen('publications', 'PublicationEditor');
 const OpenPage = screen('open', 'OpenPage');
 const SettingsPage = screen('settings', 'SettingsPage');
+const ProfilePage = screen('profile', 'ProfilePage');
 let warmed = false;
 function warmScreens() {   // fetch every screen in the background after the first render, so later navigation is instant
   if (warmed) return; warmed = true;
@@ -51,8 +55,9 @@ function App() {
   const load = () => api<Me>('/me').then((m) => { setCsrf(m.csrf, m.user.id); setMe(m); }).catch(() => setMe(null));
   useEffect(() => { load(); }, []);
   if (me === undefined) return <div className="login"><div className="skeleton" style={{ width: 160 }} /></div>;
-  if (me === null) return <Login onDone={load} />;
-  return <MeCtx.Provider value={me}><ToastHost><Shell onLogout={() => { post('/auth/logout').finally(() => setMe(null)); }} /></ToastHost></MeCtx.Provider>;
+  // a password link opens the sign-in screen's "choose a new password" step, even in a browser that is signed in
+  if (me === null || resetToken()) return <Login onDone={load} />;
+  return <MeCtx.Provider value={me}><ReloadMeCtx.Provider value={load}><ToastHost><Shell onLogout={() => { post('/auth/logout').finally(() => setMe(null)); }} /></ToastHost></ReloadMeCtx.Provider></MeCtx.Provider>;
 }
 
 function Login({ onDone }: { onDone: () => void }) {
@@ -61,7 +66,9 @@ function Login({ onDone }: { onDone: () => void }) {
   const [err, setErr] = useState(''); const [fieldErr, setFieldErr] = useState<{ email?: string; password?: string }>({});
   const [busy, setBusy] = useState(false);
   const [siteUrl, setSiteUrl] = useState('');
-  useEffect(() => { api<{ siteUrl: string }>('/public-config').then((c) => setSiteUrl(c.siteUrl)).catch(() => {}); }, []);
+  const [mode, setMode] = useState<'signin' | 'forgot' | 'reset'>(() => (resetToken() ? 'reset' : 'signin'));
+  const [canReset, setCanReset] = useState(false);
+  useEffect(() => { api<{ siteUrl: string; passwordReset?: boolean }>('/public-config').then((c) => { setSiteUrl(c.siteUrl); setCanReset(!!c.passwordReset); }).catch(() => {}); }, []);
   async function submit(e: FormEvent) {
     e.preventDefault(); setErr('');
     const fe: typeof fieldErr = {};
@@ -98,6 +105,7 @@ function Login({ onDone }: { onDone: () => void }) {
       </section>
 
       <section className="auth-panel">
+        {mode === 'forgot' ? <ForgotForm available={canReset} onBack={() => setMode('signin')} /> : mode === 'reset' ? <ResetForm token={resetToken()} onDone={() => setMode('signin')} /> :
         <form className="auth-form" onSubmit={submit} noValidate aria-describedby={err ? 'auth-err' : undefined}>
           <h2>Sign in</h2>
           <p className="auth-sub">Use your AFCD Portal account.</p>
@@ -109,7 +117,7 @@ function Login({ onDone }: { onDone: () => void }) {
             {fieldErr.email && <small id="err-email" className="auth-err-t">{fieldErr.email}</small>}
           </label>
           <label className="auth-field">
-            <span>Password</span>
+            <span className="auth-label-row">Password<button type="button" className="auth-link" onClick={() => setMode('forgot')}>Forgot password?</button></span>
             <span className={`auth-in${fieldErr.password ? ' bad' : ''}`}><Icon n="lock" />
               <input type={show ? 'text' : 'password'} autoComplete="current-password" value={password} onChange={(e) => { setPassword(e.target.value); setFieldErr((f) => ({ ...f, password: undefined })); }}
                 aria-invalid={!!fieldErr.password} aria-describedby={fieldErr.password ? 'err-pw' : undefined} required />
@@ -120,7 +128,7 @@ function Login({ onDone }: { onDone: () => void }) {
           <button className="auth-btn" disabled={busy}>{busy ? <><span className="auth-spin" aria-hidden="true" />Signing in…</> : <>Sign in<span className="auth-btn-arr" aria-hidden="true">→</span></>}</button>
           <p className="auth-note">Access is for AFCD staff. Ask an administrator for an account.</p>
           {siteUrl && <a className="auth-back" href={siteUrl}>← Back to website</a>}
-        </form>
+        </form>}
       </section>
     </main>
   );
@@ -207,6 +215,7 @@ function route(path: string): { title: string; el: React.ReactElement; full?: bo
   if (path.startsWith('/studio/open')) return { title: 'Opening the editor', el: <OpenPage key={location.search} /> };
   if (path.startsWith('/studio/home')) return { title: 'Homepage', el: <HomeEditor key="home" />, full: true };
   if (path.startsWith('/studio/contact')) return { title: 'Contact page', el: <HomeEditor key="contact" path="/page-text/contact.html" />, full: true };
+  if (path.startsWith('/studio/get-involved')) return { title: 'Get Involved page', el: <HomeEditor key="get-involved" path="/page-text/get-involved.html" />, full: true };
   if (path.startsWith('/studio/seo')) return { title: 'SEO', el: <SeoPage key={path} /> };
   if (path.startsWith('/studio/translations')) return { title: 'Translations', el: <TranslationsPage /> };
   if (path.startsWith('/studio/menus')) return { title: 'Menus', el: <MenusPage /> };
@@ -229,6 +238,9 @@ function route(path: string): { title: string; el: React.ReactElement; full?: bo
   const pl = path.match(/^\/studio\/pillars\/([0-9a-f-]{36})$/);
   if (pl) return { title: 'Pillar', el: <PillarsScreen key="pillars" id={pl[1]} /> };
   if (path.startsWith('/studio/pillars')) return { title: 'Pillars', el: <PillarsScreen key="pillars" /> };
+  const tm = path.match(/^\/studio\/team\/([0-9a-f-]{36})$/);
+  if (tm) return { title: 'Team member', el: <TeamMemberEditor key={tm[1]} id={tm[1]} /> };
+  if (path.startsWith('/studio/team')) return { title: 'Team', el: <TeamScreen /> };
   const pt = path.match(/^\/studio\/partners\/([0-9a-f-]{36})$/);
   if (pt) return { title: 'Partner', el: <PartnerEditor key={pt[1]} id={pt[1]} /> };
   if (path.startsWith('/studio/partners')) return { title: 'Partners', el: <PartnersList /> };
@@ -242,11 +254,13 @@ function route(path: string): { title: string; el: React.ReactElement; full?: bo
   if (m) return { title: m[1] === 'new' ? 'New project' : 'Edit project', el: <ProjectEditor key={m[1]} id={m[1]} /> };
   if (path.startsWith('/studio/projects')) return { title: 'Projects', el: <ProjectsList /> };
   if (path.startsWith('/studio/media')) return { title: 'Media library', el: <MediaLibrary /> };
-  if (path.startsWith('/studio/approvals')) return { title: 'Approval queue', el: <ApprovalsPage /> };
-  if (path.startsWith('/studio/publishing')) return { title: 'Publishing', el: <Publishing /> };
+  // Publishing: what waits for review or publishing (the approval queue) and what was delivered (the history), one place
+  if (path.startsWith('/studio/approvals')) return { title: 'Publishing', el: <PublishingHub view="waiting" /> };
+  if (path.startsWith('/studio/publishing')) return { title: 'Publishing', el: <PublishingHub view="history" /> };
   if (path.startsWith('/studio/activity')) return { title: 'Activity log', el: <ActivityLog /> };
+  if (path.startsWith('/studio/profile')) return { title: 'My profile', el: <ProfilePage /> };
   if (path.startsWith('/studio/users')) return { title: 'Users & roles', el: <Users /> };
-  if (path.startsWith('/studio/settings')) return { title: 'Settings', el: <SettingsPage /> };
+  if (path.startsWith('/studio/settings')) return { title: AREA_TITLE[settingsArea(path)].title, el: <SettingsPage /> };
   if (path !== '/studio/' && path !== '/studio') { setTimeout(() => navigate('/studio/')); }
   return { title: 'Dashboard', el: <Dashboard /> };
 }
@@ -255,3 +269,15 @@ function localStorageGet(k: string) { try { return localStorage.getItem(k); } ca
 function localStorageSet(k: string, v: string) { try { localStorage.setItem(k, v); } catch { /* private mode */ } }
 
 createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>);
+
+/** Publishing in one place: "Waiting" is the approval queue (needs project.read, as before), "History" every delivery. */
+function PublishingHub({ view }: { view: 'waiting' | 'history' }) {
+  const can = useCan();
+  const waiting = can('project.read');
+  const v = waiting ? view : 'history';
+  const tab = (k: 'waiting' | 'history', label: string, to: string) => <button type="button" className={v === k ? 'on' : ''} aria-current={v === k ? 'page' : undefined} onClick={() => navigate(to)}>{label}</button>;
+  return <>
+    {waiting && <nav className="seg" aria-label="Publishing" style={{ marginBottom: 12 }}>{tab('waiting', 'Waiting', '/studio/approvals')}{tab('history', 'History', '/studio/publishing')}</nav>}
+    {v === 'waiting' ? <ApprovalsPage /> : <Publishing />}
+  </>;
+}

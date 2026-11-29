@@ -2,12 +2,13 @@
 import { and, count, desc, eq, gte, inArray, isNotNull, isNull, lte, ne, sql } from 'drizzle-orm';
 import type { DB } from '../../db/client.ts';
 import type { Config } from '../../config.ts';
-import { articles, events, formSubmissions, media, opportunities, publications, pageContents, pages, partners, pillars, projects, publishJobs, seoAudits } from '../../db/schema.ts';
+import { articles, events, formSubmissions, media, opportunities, publications, pageContents, pages, partners, pillars, projects, publishJobs, seoAudits, teamMembers } from '../../db/schema.ts';
 import { can, type Role } from '../../rbac.ts';
 import { TEXT_PAGES } from '../home/service.ts';
 import { todayMorocco } from '../events/render.ts';
 import { notifications, openFailures } from './service.ts';
-import { recentPublicState } from '../publish/public-check.ts';
+import { recentPublicState, type PublicState } from '../publish/public-check.ts';
+import { details as healthDetails } from '../health/service.ts';
 
 type Mod = { key: string; label: string; href: string; icon: string; live: number; drafts: number; review: number; note?: string; scheduled?: number };
 type Recent = { kind: string; title: string; status: string; live: boolean; href: string; at: string };
@@ -20,11 +21,12 @@ const JOB_LABEL: Record<string, string> = {
   publish_home: 'Published the homepage', unpublish_home: 'Restored the original homepage', rebuild: 'Rebuilt the website',
   publish_redirects: 'Published redirects', publish_seo_schema: 'Published structured data', unpublish_seo_schema: 'Removed structured data',
   publish_translations: 'Published translations',
+  publish_team: 'Published a team member', unpublish_team: 'Removed a team member', hide_team: 'Hid a team member', show_team: 'Showed a team member', publish_team_layout: 'Published the team order and groups',
 };
 
 export async function overview(db: DB, user: { id: string; role: Role }, cfg?: Config) {
   const role = user.role; const today = todayMorocco();
-  const statusCounts = async (table: typeof projects | typeof articles | typeof events | typeof opportunities | typeof publications | typeof partners | typeof pages | typeof pillars) => {
+  const statusCounts = async (table: typeof projects | typeof articles | typeof events | typeof opportunities | typeof publications | typeof partners | typeof pages | typeof pillars | typeof teamMembers) => {
     const t = table as typeof projects;
     const rows = await db.select({ status: t.status, live: sql<boolean>`${t.publishedRevisionId} is not null`, n: count() }).from(t).groupBy(t.status, sql`${t.publishedRevisionId} is not null`);
     const sum = (f: (r: typeof rows[number]) => boolean) => rows.filter(f).reduce((a, r) => a + r.n, 0);
@@ -47,6 +49,7 @@ export async function overview(db: DB, user: { id: string; role: Role }, cfg?: C
   if (can(role, 'publication.read')) modules.push({ key: 'publications', label: 'Publications', href: '/studio/publications', icon: 'book', ...(await statusCounts(publications)) });
   if (can(role, 'pillar.read')) modules.push({ key: 'pillars', label: 'Pillars', href: '/studio/pillars', icon: 'pillars', ...(await statusCounts(pillars)) });
   if (can(role, 'partner.read')) modules.push({ key: 'partners', label: 'Partners', href: '/studio/partners', icon: 'partner', ...(await statusCounts(partners)) });
+  if (can(role, 'team.read')) modules.push({ key: 'team', label: 'Team', href: '/studio/team', icon: 'users', ...(await statusCounts(teamMembers)) });
   if (can(role, 'page.read')) modules.push({ key: 'pages', label: 'Custom pages', href: '/studio/pages', icon: 'layers', ...(await statusCounts(pages)) });
 
   // recently edited, across modules (archived left out)
@@ -59,6 +62,7 @@ export async function overview(db: DB, user: { id: string; role: Role }, cfg?: C
   if (can(role, 'opportunity.read')) await take('Opportunity', (id) => `/studio/opportunities/${id}`, q(opportunities as never, opportunities.title as never));
   if (can(role, 'publication.read')) await take('Publication', (id) => `/studio/publications/${id}`, q(publications as never, publications.title as never));
   if (can(role, 'partner.read')) await take('Partner', (id) => `/studio/partners/${id}`, q(partners as never, partners.name as never));
+  if (can(role, 'team.read')) await take('Team member', (id) => `/studio/team/${id}`, q(teamMembers as never, teamMembers.name as never));
   if (can(role, 'pillar.read')) await take('Pillar', (id) => `/studio/pillars/${id}`, db.select({ id: pillars.id, title: pillars.name, status: pillars.status, live: sql<boolean>`${pillars.publishedRevisionId} is not null`, at: pillars.updatedAt }).from(pillars).where(isNotNull(pillars.draft)).orderBy(desc(pillars.updatedAt)).limit(6));
   if (can(role, 'page.read')) {
     await take('Page', (id) => `/studio/pages/${id}`, q(pages as never, pages.title as never));
@@ -87,6 +91,17 @@ export async function overview(db: DB, user: { id: string; role: Role }, cfg?: C
       detail: failed ? 'In the last 24 hours. Open Publishing for details.'
         : stale ? `The last publish was built, but the public site still serves an older version${pub.error ? ` (${pub.error})` : ''}. Check the site sync on the server.`
         : lastOk?.at ? `Last update delivered ${lastOk.at.toISOString()}${pub.checked && pub.match ? ', public site confirmed' : ''}` : 'No delivery yet' });
+    // background loops (scheduler, jobs and outbox): shown once the server has registered them (modules/health)
+    if (cfg) {
+      const h = await healthDetails(db, cfg, { publicCheck: async () => pub as PublicState });
+      if (h.loops.length) {
+        const bad = h.loops.filter((l) => !l.ok);
+        const first = bad[0];
+        health.push({ key: 'background', label: 'Background work', value: bad.length ? 'Needs attention' : 'Running', tone: bad.some((l) => l.late) ? 'bad' : bad.length ? 'warn' : 'ok', href: '/studio/publishing',
+          detail: first ? (first.late ? `${first.label} has not run since ${first.lastStartedAt ?? 'the server started'}.` : `${first.label}: ${first.lastErrors[0]}`)
+            : `Scheduler last ran ${h.loops.find((l) => l.name === 'scheduler')?.lastStartedAt ?? h.loops[0].lastStartedAt ?? 'not yet'}` });
+      }
+    }
   }
   if (can(role, 'seo.read')) {
     const [a] = await db.select().from(seoAudits).orderBy(desc(seoAudits.createdAt)).limit(1);
@@ -107,13 +122,23 @@ export async function overview(db: DB, user: { id: string; role: Role }, cfg?: C
     const [{ n }] = await db.select({ n: count() }).from(formSubmissions).where(and(eq(formSubmissions.formKey, 'contact'), eq(formSubmissions.spam, false), isNull(formSubmissions.archivedAt), isNull(formSubmissions.readAt)));
     health.push({ key: 'forms', label: 'Messages', value: n ? `${n} unread` : 'None unread', tone: n ? 'warn' : 'ok', href: '/studio/inbox', detail: n ? 'From the website contact form, not opened yet.' : 'Inbox is clear' });
   }
+  if (cfg && (can(role, 'settings.read') || can(role, 'apply.message'))) {
+    // one email server for the whole of Studio (inbox/mail.ts); applicant emails wait in an outbox with retries
+    const { email: e } = await healthDetails(db, cfg, { publicCheck: async () => ({ checked: false, built: null, live: null, match: null, error: null, at: '' }) });
+    const o = e.outbox;
+    health.push({ key: 'email', label: 'Email', value: o.failed ? `${o.failed} not sent` : !e.serverReady ? 'Not set up' : o.queued ? `${o.queued} waiting` : 'Working',
+      tone: o.failed ? 'bad' : !e.serverReady ? 'warn' : 'ok', href: '/studio/settings/email',
+      detail: o.failed ? 'Emails to applicants that failed after every retry. Open Applications › Messages.'
+        : !e.serverReady ? `No email server is set up, so Studio cannot send password resets, Inbox replies or applicant emails${o.queued ? ` (${o.queued} waiting)` : ''}.`
+        : o.queued ? 'Being sent now, a few every 10 seconds.' : 'The email server is set up and nothing is waiting.' });
+  }
 
   // website delivery, in plain words, with what it was about
   const jobs = can(role, 'dashboard.read') ? await db.select({ id: publishJobs.id, kind: publishJobs.kind, status: publishJobs.status, entityId: publishJobs.entityId, at: publishJobs.createdAt, error: publishJobs.error }).from(publishJobs).orderBy(desc(publishJobs.createdAt)).limit(6) : [];
   const ids = jobs.map((j) => j.entityId).filter(Boolean) as string[];
   const names = new Map<string, string>();
   if (ids.length) {
-    for (const [t, col] of [[projects, projects.name], [articles, articles.title], [events, events.title], [opportunities, opportunities.title], [publications, publications.title], [partners, partners.name], [pillars, pillars.name], [pages, pages.title]] as const) {
+    for (const [t, col] of [[projects, projects.name], [articles, articles.title], [events, events.title], [opportunities, opportunities.title], [publications, publications.title], [partners, partners.name], [pillars, pillars.name], [pages, pages.title], [teamMembers, teamMembers.name]] as const) {
       for (const r of await db.select({ id: (t as typeof projects).id, n: col as typeof projects.name }).from(t as typeof projects).where(inArray((t as typeof projects).id, ids))) names.set(r.id, r.n);
     }
   }

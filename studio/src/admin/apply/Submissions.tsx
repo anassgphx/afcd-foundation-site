@@ -2,17 +2,19 @@
 // the detail shows answers in the form's order, files (downloads are recorded), eligibility with its reasons and any
 // staff correction, and the full history.
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { api, post, ApiError } from '../api.ts';
+import { api, del, post, ApiError } from '../api.ts';
 import { Icon, Link, Modal, fmtDate, navigate, useCan, useToast } from '../ui.tsx';
 import { TableSkeleton } from '../DataTable.tsx';
 import { Loading } from '../pages/Dashboard.tsx';
 import type { Answers, Field, FileRef, FormDef } from '../../server/modules/apply/engine.ts';
 import { FIELD_TYPES, evaluate, t } from '../../server/modules/apply/engine.ts';
 import './submissions.css';
+import { StatusBadge as StatusBadge2 } from './badges.tsx';
+import { BulkBar } from './Bulk.tsx';
 import { MessagesTable } from './Communications.tsx';
 
 export const APP_STATUS: Record<string, string> = {
-  submitted: 'Submitted', eligibility_review: 'Eligibility review', under_evaluation: 'Under evaluation', shortlisted: 'Shortlisted', interview: 'Interview',
+  submitted: 'New', eligibility_review: 'Eligibility screening', under_evaluation: 'In review', shortlisted: 'Shortlisted', interview: 'Interview',
   selected: 'Selected', waitlisted: 'Waitlisted', not_selected: 'Not selected', withdrawn: 'Withdrawn',
 };
 export const ELIG: Record<string, string> = { eligible: 'Eligible', needs_review: 'Needs review', ineligible: 'Ineligible', not_assessed: 'Not assessed' };
@@ -24,58 +26,57 @@ type Row = { id: string; reference: string; applicantName: string; applicantEmai
 type Page = { items: Row[]; total: number; next: string | null };
 
 /** The applications table: filtered by the Applicants pipeline (call, stage statuses, eligibility, search). Bulk status changes for managers. */
-export function SubmissionsTable({ call, status, eligibility, q, hint, onChanged }: { call: string; status: string; eligibility: string; q: string; hint?: React.ReactNode; onChanged?: () => void }) {
+export function SubmissionsTable({ call, status, eligibility, q, hint, onChanged, onOpen, onRows, reloadKey, bin }: { call: string; status: string; eligibility: string; q: string; hint?: React.ReactNode; onChanged?: () => void; onOpen?: (id: string) => void; onRows?: (ids: string[]) => void; reloadKey?: number; bin?: boolean }) {
   const can = useCan(); const toast = useToast();
   const [rows, setRows] = useState<Row[] | null>(null); const [total, setTotal] = useState(0); const [next, setNext] = useState<string | null>(null);
-  const [sel, setSel] = useState<Set<string>>(new Set()); const [bulk, setBulk] = useState(false); const [busy, setBusy] = useState(false);
-  const qs = (cursor?: string) => new URLSearchParams(Object.entries({ call, status, eligibility, q, cursor: cursor ?? '' }).filter(([, v]) => v)).toString();
+  const [sel, setSel] = useState<Set<string>>(new Set()); const [busy, setBusy] = useState(false); const [gone, setGone] = useState<Row | null>(null);
+  const qs = (cursor?: string) => new URLSearchParams(Object.entries({ call, status, eligibility, q, bin: bin ? '1' : '', cursor: cursor ?? '' }).filter(([, v]) => v)).toString();
   const load = useCallback(async () => {
     setRows(null); setSel(new Set());
     try { const r = await api<Page>(`/apply/submissions?${qs()}`); setRows(r.items); setTotal(r.total); setNext(r.next); } catch (e) { setRows([]); toast((e as Error).message, true); }
-  }, [call, status, eligibility, q]);
+  }, [call, status, eligibility, q, reloadKey, bin]);
   useEffect(() => { void load(); }, [load]);
+  useEffect(() => { if (rows) onRows?.(rows.map((r) => r.id)); }, [rows]);
+  const toIn = async (r: Row) => { setBusy(true); try { await post(`/apply/submissions/${r.id}/status`, { to: 'under_evaluation', reason: '' }); toast(`${r.reference} sent to In review`); await load(); onChanged?.(); } catch (e) { toast(e instanceof ApiError ? e.message : 'Could not change the status.', true); } finally { setBusy(false); } };
   async function more() { if (!next) return; setBusy(true); try { const r = await api<Page>(`/apply/submissions?${qs(next)}`); setRows((x) => [...(x ?? []), ...r.items]); setNext(r.next); } finally { setBusy(false); } }
   const chosen = (rows ?? []).filter((r) => sel.has(r.id));
-  const commonMoves = chosen.length ? chosen.map((r) => MOVES[r.status] ?? []).reduce((a, b) => a.filter((x) => b.includes(x))) : [];
+  const manage = can('apply.submission.manage') && !bin;   // the bin is read-only apart from Restore
+  async function binAct(r: Row) {
+    setBusy(true);
+    try {
+      if (bin) { await post(`/apply/submissions/${r.id}/restore`); toast(`${r.reference} restored`); }
+      else { const x = await del<{ cancelledEmails: number }>(`/apply/submissions/${r.id}`); toast(`${r.reference} deleted. It is in Deleted.${x.cancelledEmails ? ` ${x.cancelledEmails} waiting email${x.cancelledEmails === 1 ? '' : 's'} cancelled.` : ''}`); }
+      setGone(null); await load(); onChanged?.();
+    } catch (e) { toast(e instanceof ApiError ? e.message : 'Could not save.', true); } finally { setBusy(false); }
+  }
   return <>
     <section className="card">
       {hint && <div className="pl-hint">{hint}</div>}
-      {can('apply.submission.manage') && chosen.length > 0 && <div className="sb-bulk"><b>{chosen.length} selected</b>
-        <button className="btn btn-sm" disabled={!commonMoves.length} title={commonMoves.length ? undefined : 'These applications have no status change in common'} onClick={() => setBulk(true)}>Change status…</button>
-        <button className="btn btn-sm btn-ghost" onClick={() => setSel(new Set())}>Clear</button></div>}
-      {!rows ? <TableSkeleton /> : !rows.length ? <p className="sb-empty">{eligibility || q ? 'No applications match these filters.' : status ? 'No applications at this stage.' : 'No applications yet. They appear here when applicants submit.'}</p> :
+      {manage && chosen.length > 0 && <BulkBar rows={chosen} onClear={() => setSel(new Set())} onDone={() => { void load(); onChanged?.(); }} />}
+      {!rows ? <TableSkeleton /> : !rows.length ? <p className="sb-empty">{bin ? 'Nothing in Deleted.' : eligibility || q ? 'No applications match these filters.' : status ? 'No applications at this stage.' : 'No applications yet. They appear here when applicants submit.'}</p> :
         <div className="sb-scroll"><table className="table sb-table">
-          <thead><tr>{can('apply.submission.manage') && <th className="sb-c"><input type="checkbox" aria-label="Select all shown" checked={chosen.length === rows.length} onChange={(e) => setSel(e.target.checked ? new Set(rows.map((r) => r.id)) : new Set())} /></th>}
-            <th>Reference</th><th>Applicant</th>{!call && <th className="sb-hide">Call</th>}<th>Status</th><th>Eligibility</th><th className="r">Submitted</th></tr></thead>
+          <thead><tr>{manage && <th className="sb-c"><input type="checkbox" aria-label="Select all shown" checked={chosen.length === rows.length} onChange={(e) => setSel(e.target.checked ? new Set(rows.map((r) => r.id)) : new Set())} /></th>}
+            <th>Reference</th><th>Applicant</th>{!call && <th className="sb-hide">Call</th>}<th>Stage</th><th>Eligibility</th><th className="r">Submitted</th>{onOpen && <th className="r"><span className="sr-only">Actions</span></th>}</tr></thead>
           <tbody>{rows.map((r) => <tr key={r.id} className={sel.has(r.id) ? 'on' : ''}>
-            {can('apply.submission.manage') && <td className="sb-c"><input type="checkbox" aria-label={`Select ${r.reference}`} checked={sel.has(r.id)} onChange={(e) => setSel((x) => { const n = new Set(x); if (e.target.checked) n.add(r.id); else n.delete(r.id); return n; })} /></td>}
-            <td><Link to={`/studio/apply/applicants/${r.id}`} className="mono sb-ref">{r.reference}</Link></td>
-            <td><span className="sb-name">{r.applicantName || '—'}</span><small>{r.applicantEmail}</small></td>
+            {manage && <td className="sb-c"><input type="checkbox" aria-label={`Select ${r.reference}`} checked={sel.has(r.id)} onChange={(e) => setSel((x) => { const n = new Set(x); if (e.target.checked) n.add(r.id); else n.delete(r.id); return n; })} /></td>}
+            <td>{onOpen ? <button type="button" className="linkish mono sb-ref" onClick={() => onOpen(r.id)}>{r.reference}</button> : <Link to={`/studio/apply/applicants/${r.id}`} className="mono sb-ref">{r.reference}</Link>}</td>
+            <td>{onOpen ? <button type="button" className="linkish sb-name sb-open" onClick={() => onOpen(r.id)}>{r.applicantName || '—'}</button> : <span className="sb-name">{r.applicantName || '—'}</span>}<small>{r.applicantEmail}</small></td>
             {!call && <td className="sb-hide"><small>{r.callTitle}</small></td>}
-            <td><StatusBadge s={r.status} /></td><td><EligBadge e={r.eligibility} o={r.overridden} /></td>
-            <td className="r"><small>{fmtDate(r.submittedAt)}</small></td></tr>)}</tbody></table></div>}
+            <td><StatusBadge2 category="stage" status={r.status} /></td><td><StatusBadge2 category="eligibility" status={r.eligibility} title={r.overridden ? 'Confirmed by staff' : 'Automatic result'} /></td>
+            <td className="r"><small>{fmtDate(r.submittedAt)}</small></td>
+            {onOpen && <td className="r sb-acts">{manage && (r.status === 'submitted' || r.status === 'eligibility_review') && r.eligibility !== 'ineligible' && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void toIn(r)} title="Move to In review">Send to In review</button>}
+              <button type="button" className="btn btn-sm" onClick={() => onOpen(r.id)}>View</button>
+              {can('apply.submission.manage') && (bin ? <button type="button" className="btn btn-sm" disabled={busy} onClick={() => setGone(r)}>Restore</button>
+                : <button type="button" className="btn btn-sm btn-danger" disabled={busy} onClick={() => setGone(r)}>Delete</button>)}</td>}</tr>)}</tbody></table></div>}
       {rows && rows.length > 0 && <div className="sb-foot"><span>{rows.length} of {total} shown</span>{next && <button className="btn btn-sm" disabled={busy} onClick={more}>{busy ? 'Loading…' : 'Show 50 more'}</button>}</div>}
     </section>
-    {bulk && <BulkDialog rows={chosen} moves={commonMoves} onClose={() => setBulk(false)} onDone={() => { setBulk(false); void load(); onChanged?.(); }} />}
+    {gone && <Modal size="sm" title={bin ? 'Restore this application?' : 'Delete this application?'} onClose={() => !busy && setGone(null)} footer={<><button className="btn" disabled={busy} onClick={() => setGone(null)}>Cancel</button>
+      <button className={`btn ${bin ? 'btn-primary' : 'btn-danger'}`} disabled={busy} onClick={() => void binAct(gone)}>{busy ? 'Saving…' : bin ? 'Restore' : 'Delete'}</button></>}>
+      <div className="modal-b stack"><p style={{ margin: 0 }}><span className="mono">{gone.reference}</span> · <b>{gone.applicantName || gone.applicantEmail || 'No name'}</b></p>
+        {bin ? <p style={{ margin: 0 }}>It goes back to the applicants list, at the stage it was in.</p>
+          : <><p style={{ margin: 0 }}>It moves to <b>Deleted</b> and is left out of lists, counts, reviews and emails. Emails still waiting to be sent to this applicant are cancelled.</p>
+            <p style={{ margin: 0 }} className="muted">Nothing is erased: answers, files and history are kept, and you can restore it from Deleted. The applicant is not told.</p></>}</div></Modal>}
   </>;
-}
-
-function BulkDialog({ rows, moves, onClose, onDone }: { rows: Row[]; moves: string[]; onClose: () => void; onDone: () => void }) {
-  const toast = useToast();
-  const [to, setTo] = useState(moves[0]); const [reason, setReason] = useState(''); const [confirm, setConfirm] = useState(''); const [busy, setBusy] = useState(false);
-  const ok = reason.trim().length >= 3 && Number(confirm) === rows.length;
-  async function run() {
-    setBusy(true);
-    try { const r = await post<{ moved: number }>('/apply/submissions/bulk-status', { ids: rows.map((x) => x.id), to, reason: reason.trim(), confirm: Number(confirm) }); toast(`${r.moved} application(s) moved to ${APP_STATUS[to]}. Each one records the change and your reason.`); onDone(); }
-    catch (e) { toast(e instanceof ApiError ? e.message : 'Could not change the status.', true); } finally { setBusy(false); }
-  }
-  return <Modal size="sm" title={`Change the status of ${rows.length} application${rows.length === 1 ? '' : 's'}`} onClose={() => !busy && onClose()} footer={<><button className="btn" onClick={onClose} disabled={busy}>Cancel</button><button className="btn btn-primary" disabled={!ok || busy} onClick={run}>{busy ? 'Saving…' : 'Change status'}</button></>}>
-    <div className="modal-b stack">
-      <label className="field"><span>New status</span><select className="select" value={to} onChange={(e) => setTo(e.target.value)}>{moves.map((m) => <option key={m} value={m}>{APP_STATUS[m]}</option>)}</select></label>
-      <label className="field"><span>Reason (kept on each application)</span><textarea className="textarea" rows={3} maxLength={1000} value={reason} onChange={(e) => setReason(e.target.value)} /></label>
-      <label className="field"><span>Type {rows.length} to confirm</span><input className="input" inputMode="numeric" value={confirm} onChange={(e) => setConfirm(e.target.value.replace(/\D/g, ''))} /></label>
-      <small className="muted">Applicants are not notified. Decisions and emails come with evaluation, and need approval first.</small>
-    </div></Modal>;
 }
 
 // ---------------------------------------------------------------- Detail

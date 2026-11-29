@@ -11,7 +11,7 @@ import { createHash } from 'node:crypto';
 import { renderPage, closeIndex } from './lib/page-fields.mjs';
 import { activeLangs, decorateEnglish, buildLanguages } from './lib/i18n.mjs';
 import { renderMenus } from './lib/menu.mjs';
-import { loadSiteSettings, applyHead, applyPage, applyOrg } from './lib/site-settings.mjs';
+import { loadSiteSettings, applyHead, applyPage, applyOrg, PUBLIC_EMAILS } from './lib/site-settings.mjs';
 import { pillarStems, prettifyHtml, prettifyAbsolute } from './lib/urls.mjs';
 import { execSync } from 'node:child_process';
 
@@ -106,8 +106,10 @@ function parse(file) {
 // {{cur:about}} -> "is-current" on the active item; {{aria:about}} -> aria-current on links
 // Top-bar "Open calls" button: the Opportunities page once Studio has published one, else the programmes on Get Involved.
 const OPPS_HREF = existsSync(join(SRC, 'pages', 'opportunities.html')) ? 'opportunities.html' : 'get-involved.html#programs';
-// Top-bar "Publications" button, next to Open calls: only once Studio has published a publication (publications.html exists).
-const PUBS_LINK = existsSync(join(SRC, 'pages', 'publications.html'))
+// Top-bar "Publications" button, next to Open calls: only once Studio has published a publication (publications.html exists),
+// and only while the main menu (Studio → Menus) has no item of its own for the Publications page.
+const MENU_HAS_PUBS = !!MENU?.header?.items?.some((it) => /^publications\.html(#|$)/.test(it.href || ''));
+const PUBS_LINK = !MENU_HAS_PUBS && existsSync(join(SRC, 'pages', 'publications.html'))
   ? '<a class="tb-pub" href="publications.html"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 2H4.5a1.2 1.2 0 0 0-1.2 1.2v9.6A1.2 1.2 0 0 0 4.5 14h7a1.2 1.2 0 0 0 1.2-1.2V5.2Z"/><path d="M9.5 2v3.2h3.2M6 8.5h4M6 11h2.5"/></svg>Publications</a>'
   : '';
 
@@ -193,8 +195,9 @@ const FIELDS = existsSync(FIELDS_FILE) ? JSON.parse(readFileSync(FIELDS_FILE, 'u
 // numbers, the legal representative or the street address), and only the foundation's public email addresses.
 const SCHEMA_FILE = process.env.SCHEMA_JSON || join(SRC, 'data', 'schema.json');
 const SCHEMA = existsSync(SCHEMA_FILE) ? JSON.parse(readFileSync(SCHEMA_FILE, 'utf8')) : null;
-const SCHEMA_ORG_KEYS = ['alternateName', 'legalName', 'description', 'email', 'telephone', 'foundingDate', 'sameAs'];
-const PUBLIC_EMAILS = ['contact@afcdteam.com', 'akaya@afcdteam.com'];
+// The public email and phone are not taken from schema.json: Studio's Settings › Contact & social owns them (applyOrg,
+// lib/site-settings.mjs), so an older schema.json that still lists them cannot override the published contact details.
+const SCHEMA_ORG_KEYS = ['alternateName', 'legalName', 'description', 'foundingDate', 'sameAs'];
 function schemaOrg() {
   const o = SCHEMA?.organization ?? {}; const out = { ...ORG };
   for (const k of SCHEMA_ORG_KEYS) if (o[k] !== undefined && o[k] !== '' && (k !== 'email' || PUBLIC_EMAILS.includes(o[k]))) out[k] = o[k];
@@ -202,6 +205,25 @@ function schemaOrg() {
 }
 const schemaPage = (file) => (SCHEMA?.pages?.[file] ?? []).filter((x) => x && (x['@type'] === 'Article' || x['@type'] === 'Event'));
 const jsonLd = (obj) => JSON.stringify(obj).replace(/</g, '\\u003c');   // editor text can never close the script tag
+// Team (AFCD Studio > Team): Person markup for the people team.html shows, from src/data/team.json (or env STUDIO_TEAM_JSON).
+// Without the file nothing is added. Only https profile links and the foundation's public email addresses pass.
+const TEAM_FILE = process.env.STUDIO_TEAM_JSON || join(SRC, 'data', 'team.json');
+const TEAM = existsSync(TEAM_FILE) ? JSON.parse(readFileSync(TEAM_FILE, 'utf8')) : null;
+function teamLd() {
+  const shown = new Set((TEAM?.groups ?? []).filter((g) => g.show !== false).map((g) => g.key));
+  const people = (TEAM?.members ?? []).filter((m) => shown.has(m.group) && m.name);
+  if (!people.length) return null;
+  return {
+    '@context': 'https://schema.org', '@type': 'ItemList', name: `${SITE_NAME} team`, url: pageUrl('team.html'),
+    itemListElement: people.map((m, i) => {
+      const sameAs = (m.links ?? []).map((l) => l.url).filter((u) => typeof u === 'string' && /^https:\/\/[^\s"'<>]+$/.test(u));
+      return { '@type': 'ListItem', position: i + 1, item: {
+        '@type': 'Person', name: m.name, ...(m.role ? { jobTitle: m.role } : {}), ...(m.image?.src ? { image: SITE + m.image.src } : {}),
+        ...(m.email && PUBLIC_EMAILS.includes(m.email) ? { email: m.email } : {}), ...(sameAs.length ? { sameAs } : {}), worksFor: { '@id': SITE + '#organization' },
+      } };
+    }),
+  };
+}
 
 function seoTags(file, meta) {
   const noindex = !PRODUCTION || meta.noindex === 'true';
@@ -242,6 +264,7 @@ function seoTags(file, meta) {
   const bc = breadcrumbs(file, meta);
   if (bc) ld.push(bc);
   ld.push(...schemaPage(file));
+  if (file === 'team.html' && TEAM) { const t = teamLd(); if (t) ld.push(t); }
   for (const obj of ld) tags.push(`<script type="application/ld+json">${jsonLd(obj)}</script>`);
   return tags.join('\n');
 }

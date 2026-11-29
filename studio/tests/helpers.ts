@@ -54,6 +54,16 @@ export function fakeRunner(opts: { fail?: () => boolean } = {}): BuildRunner {
         writeFileSync(join(out, k === 'partners' ? 'partners.html' : files[k]), (k === 'partners' && existsSync(join(out, 'partners.html')) ? readFileSync(join(out, 'partners.html'), 'utf8') : '')
           + `<div data-studio-rev="${pg.revision}"><h1>${esc(pg.hero?.title ?? '')}</h1>${(pg.people ?? []).map((p: any) => `<li>${esc(p.name)}${p.image ? `<img src="${p.image.src}">` : ''}</li>`).join('')}</div>`);
     }
+    // Stand-in for content.py's team.html with src/data/team.json (Team module): layout marker, shown groups in order, one marker per person.
+    const teamFile = mode.kind === 'live' ? join(cfg.siteRoot, 'src/data/team.json') : mode.teamFile;
+    if (teamFile && existsSync(teamFile)) {
+      const tj = JSON.parse(readFileSync(teamFile, 'utf8'));
+      const e = (x: string) => x.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      // like content.py, the page also keeps the published Our Team page's own revision marker (from about.json)
+      const aboutRev = existsSync(join(out, 'team.html')) ? (readFileSync(join(out, 'team.html'), 'utf8').match(/data-studio-rev="[^"]*"/)?.[0] ?? '') : '';
+      writeFileSync(join(out, 'team.html'), `<div ${aboutRev} data-studio-team-layout="${tj.layoutRevision}">` + (tj.groups as any[]).filter((g) => g.show).map((g) => `<section id="${g.key}"><h2>${e(g.name)}</h2>`
+        + (tj.members as any[]).filter((m) => m.group === g.key).map((m) => `<li data-studio-team-rev="${m.revision}">${e(m.name)}${m.image ? `<img src="${m.image.src}">` : ''}</li>`).join('') + '</section>').join('') + '</div>');
+    }
     // Stand-in for the events templates: listing + one page per event with the revision marker.
     const eventsFile = mode.kind === 'live' ? join(cfg.siteRoot, 'src/data/events.json') : mode.eventsFile;
     if (eventsFile && existsSync(eventsFile)) {
@@ -68,9 +78,9 @@ export function fakeRunner(opts: { fail?: () => boolean } = {}): BuildRunner {
     // Stand-in for build.mjs's page fields (src/data/page-fields.json): revision marker on each page it lists, markers removed.
     const fieldsFile = mode.kind === 'live' ? join(cfg.siteRoot, 'src/data/page-fields.json') : mode.fieldsFile;
     const fieldPages = fieldsFile && existsSync(fieldsFile) ? JSON.parse(readFileSync(fieldsFile, 'utf8')).pages ?? {} : {};
-    for (const file of ['index.html', 'contact.html']) {
+    for (const file of ['index.html', 'contact.html', 'get-involved.html']) {
       if (!existsSync(join(out, file))) continue;
-      let html = readFileSync(join(out, file), 'utf8').replace(/\sdata-sf(?:-type)?="[^"]*"/g, '');
+      let html = readFileSync(join(out, file), 'utf8').replace(/\sdata-sf(?:-type|-section)?="[^"]*"/g, '');
       const f = fieldPages[file];
       if (f) html = `<meta name="studio-fields-rev" content="${f.revision}">` + (file === 'index.html' ? html.replace('>Old title<', `>${f.fields['hero.1.kicker'] ?? 'Old title'}<`) : html);
       writeFileSync(join(out, file), html);

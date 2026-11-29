@@ -97,8 +97,7 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 .mainbar-dark .nav-capsule .nav-item { color: rgba(255,255,255,.72); }
 .mainbar-dark .nav-capsule .nav-item:hover, .mainbar-dark .nav-capsule .dd.open > .nav-item { background: rgba(255,255,255,.1); color: #fff; }
 .mainbar-dark .nav-capsule .nav-item.is-current { background: #fff; color: #000; box-shadow: 0 6px 16px -8px rgba(0,0,0,.6); }
-.mainbar-dark .nav-cta { background: #fff; color: #000; }
-.mainbar-dark .nav-cta:hover { background: #E8E8E8; }
+.mainbar-dark .nav-cta { color: #000; }
 .mainbar-dark .nav-cta-ico { background: #000; color: #fff; }
 .mainbar-dark :focus-visible { outline-color: #fff; }
 .mainbar-dark .dd-panel { color: var(--deep); }
@@ -280,6 +279,12 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 .nav-cta:hover { background: #262626; }
 .nav-cta-ico { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 9999px; background: #fff; color: #000; font-size: 14px; transition: transform .3s ease; }
 .nav-cta:hover .nav-cta-ico { transform: rotate(45deg); }
+/* "Get Involved": simple, like the staff (lock) button beside it: white, a light grey border, the arrow in a grey circle;
+   on hover the border and the arrow circle turn black */
+.nav-cta, .mainbar-dark .nav-cta { border: 1px solid #E7E5E4; background: #fff; color: #1C1917; transition: border-color .25s ease, box-shadow .25s ease, height .35s cubic-bezier(.2,.7,.2,1); }
+.nav-cta:hover, .mainbar-dark .nav-cta:hover { border-color: #1C1917; background: #fff; box-shadow: 0 10px 24px -16px rgba(0,0,0,.45); }
+.nav-cta .nav-cta-ico, .mainbar-dark .nav-cta .nav-cta-ico { background: #F4F4F3; color: #1C1917; transition: background-color .25s ease, color .25s ease, transform .3s ease; }
+.nav-cta:hover .nav-cta-ico, .mainbar-dark .nav-cta:hover .nav-cta-ico { background: #000; color: #fff; }
 #site-header.is-scrolled .mainbar:not(.mainbar-dark) { background: rgba(255,255,255,.82); -webkit-backdrop-filter: saturate(1.4) blur(16px); backdrop-filter: saturate(1.4) blur(16px); }
 /* An open menu panel is clipped (clip-path) inside the blurred bar of the moved-up header; Chrome then paints the panel as an
    empty white box. While a menu is open the bar is solid, without the blur, so the panel's links always show. */
@@ -492,6 +497,25 @@ body.mega-open #site-header.is-scrolled .mainbar-dark { background: #080808; -we
 .im-idx { position: absolute; top: 18px; left: 20px; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--mid); }
 [dir="rtl"] .im-idx { left: auto; right: 20px; }
 .im-benefit { background: #fff; border: 1px solid var(--light); }
+/* Impact: the numbers and who has benefited in one quiet panel beside the stories; big numbers, hairline grid, one button */
+.im-panel { display: flex; flex-direction: column; border-radius: 28px; background: #F5F5F4; padding: 8px 24px 26px; }
+.im-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.im-stat { display: flex; flex-direction: column-reverse; justify-content: flex-end; gap: 8px; padding: 22px 0; border-bottom: 1px solid rgba(0,0,0,.08); }
+.im-stat:nth-child(odd) { padding-inline-end: 18px; border-inline-end: 1px solid rgba(0,0,0,.08); }
+.im-stat:nth-child(even) { padding-inline-start: 20px; }
+.im-stat-v { font-size: 44px; font-weight: 600; line-height: .95; letter-spacing: -.05em; font-variant-numeric: tabular-nums; }
+.im-stat-l { font-size: 13.5px; line-height: 1.4; color: #57534E; }
+.im-ben { display: flex; flex: 1; flex-direction: column; padding-top: 24px; }
+.im-ben-t { margin-top: 10px; font-size: 16px; line-height: 1.6; color: #292524; }
+@media (min-width: 768px) { .im-stat-v { font-size: 56px; } .im-panel { padding: 10px 32px 32px; } }
+@media (min-width: 1024px) {
+  .im-panel { padding: 12px 36px 36px; }
+  .im-stat { padding: 30px 0 28px; }
+  .im-stat:nth-child(even) { padding-inline-start: 28px; }
+  .im-stat-v { font-size: 60px; }
+  .im-ben .btn-cta { margin-top: auto; }
+}
+@media (min-width: 1280px) { .im-stat-v { font-size: 68px; } }
 @media (min-width: 1024px) { .im-card { min-height: 190px; padding: 24px; } .im-idx { top: 22px; left: 24px; } }
 
 /* Scroll reveal (only when motion is allowed; content is visible without JS) */
@@ -550,6 +574,25 @@ body.mega-open #site-header.is-scrolled .mainbar-dark { background: #080808; -we
 .pl-step:hover { background: #000; color: #fff; }
 .pl-tag { position: absolute; left: 14px; bottom: 14px; z-index: 1; padding: 6px 12px; border-radius: 9999px; background: rgba(255,255,255,.75); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); font-size: 12px; font-weight: 600; }
 .pl-photo .ph-cap { bottom: auto; top: 12px; }
+/* the open pillar: big name, one sentence, one button, and a square (1:1) photo as large as the card allows
+   (container units: the smaller of the column's width and the card's height) */
+.pl-media { min-width: 0; }
+.pl-big { margin-top: 4px; font-size: 34px; font-weight: 600; line-height: 1; letter-spacing: -.045em; text-wrap: balance; }
+.pl-one { margin-top: 16px; max-width: 36ch; font-size: 16px; line-height: 1.55; color: rgba(0,0,0,.72); }
+@media (min-width: 768px) { .pl-big { font-size: 48px; } .pl-one { font-size: 17px; } }
+@media (min-width: 1024px) {
+  .pl-media { display: grid; place-items: center end; height: 100%; container-type: size; }
+  [dir="rtl"] .pl-media { place-items: center start; }
+  .pl-media .pl-photo { width: min(100cqw, 100cqh); }
+  .pl-panel.is-open { flex-grow: 6.5; }
+  .pl-big { font-size: 46px; }
+  /* a long pillar name on a closed card wraps onto a second line instead of running off the card */
+  .pl-panel:not(.is-open) .pl-title { white-space: normal; max-height: 380px; line-height: 1.05; }
+}
+@media (min-width: 1280px) { .pl-big { font-size: 56px; } .pl-big.is-long { font-size: 46px; } }
+@media (min-width: 1024px) and (max-width: 1279.98px) { .pl-big.is-long { font-size: 38px; } }
+@media (max-width: 1023.98px) { .pl-big { display: none; } .pl-one { margin-top: 0; } }   /* on phones the card's header already shows the name */
+@media (min-width: 1024px) and (max-width: 1279.98px) { .pl-title { font-size: 26px; } }
 @media (min-width: 1024px) {
   .pl-wrap { height: 580px; }
   .pl-head .pl-ico { margin-top: 14px; }
@@ -734,9 +777,12 @@ body.mega-open #mega-scrim { opacity: 1; visibility: visible; transition-delay: 
   .pcard[data-pos="0"] { left: 0; transform: scale(1); z-index: 30; box-shadow: 0 1px 0 rgba(0,0,0,.04), 0 24px 48px -32px rgba(0,0,0,.35); }
   .pcard[data-pos="1"] { left: 11%; transform: scale(.955); z-index: 20; }
   .pcard[data-pos="2"] { left: 22%; transform: scale(.91); z-index: 10; }
-  [dir="rtl"] .pcard[data-pos="0"] { left: 22%; }
-  [dir="rtl"] .pcard[data-pos="1"] { left: 11%; }
-  [dir="rtl"] .pcard[data-pos="2"] { left: 0; }
+  /* Arabic: the grid starts at the right edge, so the front card sits flush right and the others peek out to its left */
+  [dir="rtl"] .pcard { left: auto; transition: transform .6s cubic-bezier(.2,.7,.2,1), right .6s cubic-bezier(.2,.7,.2,1), filter .6s ease, box-shadow .6s ease; }
+  [dir="rtl"] .pcard[data-pos="0"] { left: auto; right: 0; }
+  [dir="rtl"] .pcard[data-pos="1"] { left: auto; right: 11%; }
+  [dir="rtl"] .pcard[data-pos="2"] { left: auto; right: 22%; }
+  [dir="rtl"] .pcard-spine-arr { transform: scaleX(-1); }   /* the arrow points the way the cards move */
   .pcard .pcard-body { transition: opacity .35s ease; }
   .pcard:not([data-pos="0"]) .pcard-body { opacity: 0; pointer-events: none; }
   .pcard .pcard-spine { opacity: 0; transition: opacity .35s ease .15s; }
@@ -1743,6 +1789,34 @@ button[type="submit"][aria-busy="true"] { opacity: .6; cursor: progress; }
 .tm-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scale(1.06); transition: transform 8s linear; }
 .tm-slide.is-on .tm-img { transform: scale(1); }
 @media (prefers-reduced-motion: reduce) { .tm-img { transform: none; transition: none; } }
+/* Participant stories, simple: a light card with the quote, and the person's photo as a small round portrait beside their
+   name (no full-bleed photo). Studio's stories markup is unchanged (lib/page-fields.mjs); only its look changes here. */
+.tm-simple { background: #fff; border: 1px solid #ECECEA; color: #0B0B0B; }
+.tm-simple .tm-shade, .tm-simple .tm-slide .ph { display: none; }
+.tm-simple .tm-body { justify-content: flex-start; padding: 72px 24px 92px; }
+.tm-simple .tm-mark { margin-top: 8px; font-size: 88px; line-height: .6; color: #F0507A; }
+.tm-simple .tm-quote { margin-top: 18px; max-width: 30ch; font-size: 24px; font-weight: 500; line-height: 1.3; letter-spacing: -.025em; color: #0B0B0B; }
+.tm-simple .tm-who { margin-top: auto; min-height: 56px; }
+.tm-simple .tm-img { inset: auto; left: 24px; bottom: 92px; width: 56px; height: 56px; border-radius: 9999px; transform: none; transition: none; }
+[dir="rtl"] .tm-simple .tm-img { left: auto; right: 24px; }
+.tm-simple .tm-img ~ .tm-body .tm-who { padding-inline-start: 72px; }
+.tm-simple .tm-img ~ .tm-body .tm-av { display: none; }
+.tm-simple .tm-av { border-color: #E7E5E4; background: #F5F5F4; color: #0B0B0B; }
+.tm-simple .tm-who .text-white\/65 { color: #78716C; }
+.tm-simple .tm-label { color: #78716C; }
+.tm-simple .tm-bar span { background: rgba(0,0,0,.1); }
+.tm-simple .tm-bar span::after { background: #0B0B0B; }
+.tm-simple .tm-count { color: #A8A29E; } .tm-simple .tm-count b { color: #0B0B0B; }
+.tm-simple .tm-btn { border-color: #E7E5E4; background: #fff; color: #0B0B0B; }
+.tm-simple .tm-btn:hover { border-color: #000; background: #000; color: #fff; }
+.tm-simple :focus-visible { outline-color: #000; }
+@media (min-width: 768px) {
+  .tm-simple .tm-body { padding: 84px 40px 104px; }
+  .tm-simple .tm-quote { font-size: 30px; }
+  .tm-simple .tm-img { left: 40px; bottom: 104px; } [dir="rtl"] .tm-simple .tm-img { right: 40px; }
+}
+@media (min-width: 1280px) { .tm-simple .tm-quote { font-size: 34px; } }
+@media (max-width: 639px) { .tm-simple .tm-body { padding-bottom: 88px; } .tm-simple .tm-img { bottom: 88px; } }
 
 /* Events: next-event poster sits a little further in from the card's edge */
 @media (min-width: 1024px) {
@@ -1832,6 +1906,19 @@ button[type="submit"][aria-busy="true"] { opacity: .6; cursor: progress; }
 .pja-ph .ph { height: 100%; }
 .pja-more { position: absolute; right: 12px; bottom: 12px; padding: 4px 10px; border-radius: 9999px; background: rgba(0,0,0,.75); color: #fff; font-size: 12px; font-weight: 600; }
 [dir="rtl"] .pja-more { right: auto; left: 12px; }
+/* an activity without photos: a text row (number and title, then the description), no empty photo box */
+.pja-row.is-text { gap: 12px; padding: 24px 22px; background: #FAFAF9; }
+.pja-row.is-text .pja-head { display: flex; align-items: flex-start; gap: 14px; }
+.pja-row.is-text .pjo-n { flex-shrink: 0; }
+.pja-row.is-text .pja-t { margin-top: 0; padding: 6px 0 0; font-size: 21px; line-height: 1.3; letter-spacing: -.03em; }
+@media (max-width: 1023px) { .pja-row.is-text .pja-body { padding-inline-start: 54px; } }   /* under the title, not under the number */
+.pja-row.is-text .pja-d { margin-top: 0; padding: 0; font-size: 16px; line-height: 1.65; color: #44403C; max-width: 62ch; }
+.pja-row.is-text .pja-pubs { margin-top: 16px; }
+@media (min-width: 1024px) {
+  .pja-row.is-text { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 32px; padding: 30px 32px; align-items: start; }
+  .pja-row.is-text .pja-t { font-size: 22px; }
+  .pja-row.is-text .pja-body { padding-top: 8px; }
+}
 
 /* Photos inside story text (Studio: the Image button in the story editor; rendered by news/render.ts articleBody) */
 .st-body::after, .na-prose::after { content: ""; display: table; clear: both; }
@@ -2541,6 +2628,9 @@ a.abx-chip:hover { background: #000; color: #fff; border-color: #000; }
 .abx-p-n { display: block; font-size: 18px; font-weight: 600; line-height: 1.25; letter-spacing: -.02em; overflow-wrap: anywhere; }
 .abx-p-r { display: block; margin-top: 3px; font-size: 13.5px; color: #78716C; }
 .abx-p-d { display: block; margin-top: 10px; font-size: 14px; line-height: 1.6; color: #57534E; }
+.abx-p-l { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 10px; font-size: 13px; }
+.abx-p-l a { color: #0A0A0A; text-decoration: underline; text-decoration-color: #D6D3D1; text-underline-offset: 3px; transition: text-decoration-color .2s ease; }
+.abx-p-l a:hover { text-decoration-color: currentColor; }
 
 /* partners: monochrome logos (colour on hover), models as rows */
 .abx .pr-stage img { filter: grayscale(1); transition: filter .3s ease; }
@@ -3185,3 +3275,57 @@ ol.abx-tl .abx-tl-d { margin-top: 8px; max-width: none; font-size: 15px; color: 
 .pjc-grid { display: grid; gap: 48px 24px; }
 @media (min-width: 640px) { .pjc-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (min-width: 1024px) { .pjc-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
+/* Our Team: each person a bordered card (photo, then name, role, bio and links as small buttons); a soft initials tile
+   without a photo; board and executive team in larger cards. No counts. */
+.abx-ps { gap: 12px; }
+@media (min-width: 900px) { .abx-ps { gap: 16px; } }
+@media (min-width: 1024px) { .abx-ps-board, .abx-ps-executive { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.abx-p { display: flex; flex-direction: column; overflow: hidden; border: 1px solid #ECECEA; border-radius: 24px; background: #fff;
+  transition: border-color .3s ease, transform .35s cubic-bezier(.2,.7,.2,1), box-shadow .3s ease; }
+.abx-p:hover { border-color: #000; transform: translateY(-2px); box-shadow: 0 14px 30px -20px rgba(0,0,0,.35); }
+.abx-p .abx-p-vis { aspect-ratio: 1 / 1; border-radius: 0; background: linear-gradient(180deg, #F7F7F6, #EDEDEB); }
+.abx-p .abx-p-vis.has-img { background: #F4F4F3; }
+.abx-ps-board .abx-p-vis, .abx-ps-executive .abx-p-vis { aspect-ratio: 4 / 4.2; }
+.abx-p .abx-p-ini { display: grid; place-items: center; width: 72px; height: 72px; border-radius: 9999px; background: #fff; border: 1px solid #E7E5E4;
+  color: #44403C; -webkit-text-stroke: 0; font-size: 24px; font-weight: 600; letter-spacing: -.02em; }
+.abx-p .abx-p-b { display: flex; flex: 1; flex-direction: column; padding: 16px 16px 18px; }
+@media (min-width: 900px) { .abx-p .abx-p-b { padding: 18px 20px 20px; } }
+.abx-p .abx-p-n { font-size: 17px; }
+.abx-p .abx-p-r { margin-top: 4px; font-size: 13.5px; line-height: 1.45; color: #78716C; }
+.abx-p .abx-p-d { margin-top: 10px; font-size: 14px; line-height: 1.6; color: #57534E; }
+.abx-p .abx-p-l { gap: 6px; margin-top: auto; padding-top: 14px; }
+.abx-p .abx-p-l a { display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 12px; border: 1px solid #E7E5E4; border-radius: 9999px;
+  font-size: 12.5px; font-weight: 500; text-decoration: none; transition: border-color .2s ease, background-color .2s ease, color .2s ease; }
+.abx-p .abx-p-l a:hover { border-color: #000; background: #000; color: #fff; }
+@media (max-width: 480px) { .abx-p .abx-p-ini { width: 56px; height: 56px; font-size: 19px; } .abx-p .abx-p-n { font-size: 15.5px; } .abx-p .abx-p-d { font-size: 13.5px; } }
+@media (prefers-reduced-motion: reduce) { .abx-p, .abx-p:hover { transition: none; transform: none; } }
+
+/* Photos fill their frame edge to edge: a cover photo is zoomed 2% (about 3px a side on a 300px card) so a thin line from
+   the photo's own edge, or from sub-pixel rounding at a rounded corner, never shows at the top or bottom of the frame.
+   "scale" is separate from "transform", so the hover and slideshow zooms still work on top of it. */
+img.object-cover, .tm-img, .hx-img { scale: 1.02; }
+.ev-poster img, .evd-ov-poster img { scale: none; }   /* event posters are drawn as their own bordered card, not cropped in a frame */
+
+/* Language: a dropdown in the main header (globe + current language), styled like the staff button beside it; the
+   top bar's EN / FR / AR pills give way to it. lib/i18n.mjs turns each .lang-btn into a link to that language. */
+.tb-lang, .tb-sep:has(+ .tb-lang) { display: none !important; }
+.nav-lang { position: relative; }
+.nav-lang-btn { display: inline-flex; align-items: center; gap: 6px; height: 48px; padding: 0 14px 0 14px; border-radius: 9999px; border: 1px solid #E7E5E4; background: #fff; color: #1C1917; font-size: 13.5px; font-weight: 600; cursor: pointer; list-style: none; transition: border-color .25s ease, box-shadow .25s ease, height .35s cubic-bezier(.2,.7,.2,1); }
+.nav-lang-btn::-webkit-details-marker { display: none; }
+.nav-lang-btn > svg:first-child { width: 17px; height: 17px; }
+.nav-lang-chev { width: 12px; height: 12px; transition: transform .2s ease; }
+.nav-lang[open] .nav-lang-chev { transform: rotate(180deg); }
+.nav-lang-btn:hover, .nav-lang[open] .nav-lang-btn { border-color: #1C1917; box-shadow: 0 10px 24px -16px rgba(0,0,0,.45); }
+#site-header.is-scrolled .nav-lang-btn { height: 42px; }
+html[lang="en"] .nav-lang-cur::before { content: "EN"; } html[lang="fr"] .nav-lang-cur::before { content: "FR"; } html[lang="ar"] .nav-lang-cur::before { content: "AR"; }
+.nav-lang-menu { position: absolute; z-index: 70; top: calc(100% + 8px); right: 0; display: grid; min-width: 168px; padding: 6px; border-radius: 16px; border: 1px solid #ECECEA; background: #fff; box-shadow: 0 24px 48px -24px rgba(0,0,0,.35); }
+[dir="rtl"] .nav-lang-menu { right: auto; left: 0; }
+.nav-lang-i { display: flex !important; justify-content: flex-start !important; align-items: center; gap: 10px; min-height: 40px; padding: 0 12px; border-radius: 10px; font-size: 13px; font-weight: 600; color: #78716C; text-align: start; }
+.nav-lang-i::after { font-size: 14px; font-weight: 500; color: #1C1917; }
+.nav-lang-i[hreflang="en"]::after, .nav-lang-i[data-lang="en"]::after { content: "English"; }
+.nav-lang-i[hreflang="fr"]::after, .nav-lang-i[data-lang="fr"]::after { content: "Français"; }
+.nav-lang-i[hreflang="ar"]::after, .nav-lang-i[data-lang="ar"]::after { content: "العربية"; }
+.nav-lang-i:hover { background: #F4F4F3; }
+.nav-lang-i[aria-current="true"] { background: #000; color: rgba(255,255,255,.6); }
+.nav-lang-i[aria-current="true"]::after { color: #fff; }

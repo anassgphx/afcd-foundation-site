@@ -384,6 +384,14 @@ ABOUT_DEFAULTS = {
 }
 # Team groups, in the order the page shows them (Studio offers the same list).
 TEAM_GROUPS = [('board', 'Board'), ('executive', 'Executive team'), ('staff', 'Staff'), ('volunteers', 'Volunteers & ambassadors')]
+# Since Studio 0034 the people are Team records (AFCD Studio > Team): src/data/team.json (or env STUDIO_TEAM_JSON) holds the
+# live people, the groups (name, description, shown) and their order. While it exists it replaces the people of about.json
+# and the group list above; the page texts (title, intro, closing) still come from the Our Team page. Plain text: escaped here.
+_TEAM_JSON = Path(os.environ.get('STUDIO_TEAM_JSON') or Path(__file__).parent / 'data' / 'team.json')
+STUDIO_TEAM = _json.loads(_TEAM_JSON.read_text(encoding='utf-8')) if _TEAM_JSON.is_file() else None
+_TEAM_GROUP_INFO = {g['key']: g for g in (STUDIO_TEAM or {}).get('groups') or []}
+if STUDIO_TEAM is not None:
+    TEAM_GROUPS = [(g['key'], g['name']) for g in STUDIO_TEAM.get('groups') or []]
 
 _ABOUT_JSON = Path(os.environ.get('STUDIO_ABOUT_JSON') or Path(__file__).parent / 'data' / 'about.json')
 STUDIO_ABOUT = _json.loads(_ABOUT_JSON.read_text(encoding='utf-8')).get('pages', {}) if _ABOUT_JSON.is_file() else {}
@@ -506,7 +514,8 @@ ABOUT_SECTIONS = {
         'where-we-work': {'tab': 'Where we work', 'label': 'Where We Work', 'title': 'Places', 'soft': 'we serve.', 'meta': 'Across Morocco', 'sub': 'Coverage'},
     },
     'team': {
-        **{g: {'tab': lab, 'label': lab, 'title': lab + '.', 'soft': '', 'meta': '', 'desc': ''} for g, lab in TEAM_GROUPS},
+        **{g: {'tab': lab, 'label': lab, 'title': lab + '.', 'soft': '', 'meta': '', 'desc': _TEAM_GROUP_INFO.get(g, {}).get('description') or '',
+               'show': _TEAM_GROUP_INFO.get(g, {}).get('show', True)} for g, lab in TEAM_GROUPS},
         'people': {'fixed': True, 'tab': 'The team', 'label': 'The Team', 'title': 'Meet', 'soft': 'the team.', 'desc': 'Team profiles are not published yet. They appear here as soon as AFCD publishes them.'},
     },
     'partners': {
@@ -743,6 +752,12 @@ def about():
 
     # ---------------------------------------------------------------- Our Team
     c = about_content('team')
+    team_attr = ''
+    if STUDIO_TEAM is not None:   # Team records: their groups, order and people; the groups' own settings replace the page's
+        gk = {g for g, _l in TEAM_GROUPS}
+        c = dict(c, people=STUDIO_TEAM.get('members') or [], order=[g for g, _l in TEAM_GROUPS],
+                 sections={k: v for k, v in (c.get('sections') or {}).items() if k not in gk})
+        team_attr = f' data-studio-team-layout="{_esc(STUDIO_TEAM.get("layoutRevision") or "")}"'
     n = num()
     people = c.get('people') or []
     by_group = [(g, label, [p for p in people if p.get('group') == g]) for g, label in TEAM_GROUPS]
@@ -751,14 +766,19 @@ def about():
         img = p.get('image')
         vis = media_img(img, 'h-full w-full', '(min-width: 1024px) 22vw, 50vw') if img else f'<span class="abx-p-ini" aria-hidden="true">{_esc("".join(w[0] for w in (p.get("name") or "?").split()[:2]).upper())}</span>'
         bio = (p.get('bio') or '').strip()
-        return (f'<li class="abx-p"><div class="abx-p-vis{" has-img" if img else ""}">{vis}</div><div class="abx-p-b"><span class="abx-p-n">{_esc(p["name"])}</span>'
-                f'<span class="abx-p-r">{_esc(p.get("role") or "")}</span>' + (f'<span class="abx-p-d">{_esc(bio)}</span>' if bio else '') + '</div></li>')
+        rev = f' data-studio-team-rev="{_esc(p["revision"])}"' if p.get('revision') else ''
+        links = ([f'<a href="mailto:{_esc(p["email"])}">Email</a>'] if p.get('email') else []) + [
+            f'<a href="{_esc(l["url"])}" target="_blank" rel="noopener noreferrer">{_esc(l["label"])} <span aria-hidden="true">↗</span></a>'
+            for l in p.get('links') or [] if str(l.get('url') or '').startswith('https://')]
+        more = f'<span class="abx-p-l">{"".join(links)}</span>' if links else ''
+        return (f'<li class="abx-p"{rev}><div class="abx-p-vis{" has-img" if img else ""}">{vis}</div><div class="abx-p-b"><span class="abx-p-n">{_esc(p["name"])}</span>'
+                f'<span class="abx-p-r">{_esc(p.get("role") or "")}</span>' + (f'<span class="abx-p-d">{_esc(bio)}</span>' if bio else '') + more + '</div></li>')
     grouped = {g: [p for p in people if p.get('group') == g] for g, _l in TEAM_GROUPS}
     def group_block(g):
         return lambda k, cfg: f"""
 <section id="{g}" class="plx-sec py-10 lg:py-14">
-  <div class="wrap">{abx_head(k, cfg, f'{len(grouped[g])} ' + ('person' if len(grouped[g]) == 1 else 'people'))}
-    <ul class="abx-ps mt-8 lg:mt-10">{''.join(person(p) for p in grouped[g])}</ul>
+  <div class="wrap">{abx_head(k, cfg)}
+    <ul class="abx-ps abx-ps-{_esc(g)} mt-8 lg:mt-10">{''.join(person(p) for p in grouped[g])}</ul>
   </div>
 </section>""" if grouped[g] else ''
     groups_html, tabs = abx_build('team', c, {g: group_block(g) for g, _l in TEAM_GROUPS})
@@ -771,10 +791,9 @@ def about():
   </div>
 </section>'''
         tabs = [('people', _esc(ec.get('tab') or ec.get('label') or ''))]
-    facts = [(lab, f'{len(grouped[g]):02d}') for g, lab in TEAM_GROUPS if grouped[g] and about_section('team', c, g).get('show', True)][:4]
     body = page_header([ABOUT, ('Our Team', 'team.html')], 'About · Our Team', _title(c['hero']), _esc(c['hero'].get('lead') or '')) + f'''
-<div class="plx abx"{_rev(c)}>
-{abx_overview('team.html', f'{len(people):02d}' if people else 'AFCD', _esc(c.get('intro') or ''), facts,
+<div class="plx abx"{_rev(c)}{team_attr}>
+{abx_overview('team.html', 'AFCD', _esc(c.get('intro') or ''), [],
               [('Meet the team <span aria-hidden="true">↓</span>', f'#{tabs[0][0]}'), ('Join us <span aria-hidden="true">↗</span>', 'get-involved.html')], '', 'Our Team')}
 {abx_tabs(tabs)}
 {groups_html}
@@ -842,7 +861,70 @@ PILLAR_ACTS = {'youth-empowerment': [1, 2, 3, 4], 'women-empowerment': [0, 1, 2,
               'green-thumbs': [3, 4, 2, 0], 'digital-empowerment': [5, 0, 1, 7]}
 PILLAR_GROUPS = {'youth-empowerment': [0, 3, 4], 'women-empowerment': [1, 3, 5],
                  'green-thumbs': [0, 5, 6, 4], 'digital-empowerment': [0, 1, 2, 5]}
-ACT_ICONS = ['<path d="M2.5 6 10 3l7.5 3L10 9 2.5 6Z"/><path d="M5.5 7.3v4c0 1.2 2 2.2 4.5 2.2s4.5-1 4.5-2.2v-4"/>', '<path d="M10 2.5v3M4.7 4.7l2.1 2.1M15.3 4.7l-2.1 2.1"/><circle cx="10" cy="11.5" r="4"/><path d="M8.5 17.5h3"/>', '<circle cx="7" cy="6.5" r="2.5"/><circle cx="13.5" cy="8" r="2"/><path d="M2.5 16c.6-2.8 2.4-4.3 4.5-4.3s3.9 1.5 4.5 4.3M11.5 13.2c.6-.5 1.3-.7 2-.7 1.8 0 3.2 1.3 3.7 3.5"/>', '<path d="M3 8.5v3l9 3.5V5L3 8.5Z"/><path d="M12 7h2.5a2 2 0 0 1 0 4H12M5.5 12.5 6.5 16"/>', '<path d="M3.5 4.5h13v8h-7l-4 3v-3h-2v-8Z"/><path d="M7 8.5h6"/>', '<rect x="3" y="4" width="14" height="9.5" rx="1.5"/><path d="M7.5 16.5h5M10 13.5v3M7.5 8.7l1.7 1.6 3.3-3.3"/>', '<path d="M10 2.5 3 6v1.5h14V6L10 2.5Z"/><path d="M4.5 8.5v6M8 8.5v6M12 8.5v6M15.5 8.5v6M2.5 16.5h15"/>', '<circle cx="10" cy="10" r="7"/><path d="M3 10h14M10 3c2 2.2 2.8 4.6 2.8 7s-.8 4.8-2.8 7c-2-2.2-2.8-4.6-2.8-7S8 5.2 10 3Z"/>']
+# Icons for the How we work cards: name, search words, SVG (20 × 20, line). Positions are stored in Studio: only append.
+ACT_ICON_SET = [
+    ('Education', 'school training graduation learning course', '<path d="M2.5 6 10 3l7.5 3L10 9 2.5 6Z"/><path d="M5.5 7.3v4c0 1.2 2 2.2 4.5 2.2s4.5-1 4.5-2.2v-4"/>'),
+    ('Leadership', 'idea lamp ideas workshop bootcamp light', '<path d="M10 2.5v3M4.7 4.7l2.1 2.1M15.3 4.7l-2.1 2.1"/><circle cx="10" cy="11.5" r="4"/><path d="M8.5 17.5h3"/>'),
+    ('Mentoring', 'people coaching pair support youth', '<circle cx="7" cy="6.5" r="2.5"/><circle cx="13.5" cy="8" r="2"/><path d="M2.5 16c.6-2.8 2.4-4.3 4.5-4.3s3.9 1.5 4.5 4.3M11.5 13.2c.6-.5 1.3-.7 2-.7 1.8 0 3.2 1.3 3.7 3.5"/>'),
+    ('Megaphone', 'outreach awareness campaign volunteer announce', '<path d="M3 8.5v3l9 3.5V5L3 8.5Z"/><path d="M12 7h2.5a2 2 0 0 1 0 4H12M5.5 12.5 6.5 16"/>'),
+    ('Dialogue', 'consultation policy talk speech message', '<path d="M3.5 4.5h13v8h-7l-4 3v-3h-2v-8Z"/><path d="M7 8.5h6"/>'),
+    ('Digital', 'laptop computer literacy innovation online', '<rect x="3" y="4" width="14" height="9.5" rx="1.5"/><path d="M7.5 16.5h5M10 13.5v3M7.5 8.7l1.7 1.6 3.3-3.3"/>'),
+    ('Institution', 'organisation civil society building capacity', '<path d="M10 2.5 3 6v1.5h14V6L10 2.5Z"/><path d="M4.5 8.5v6M8 8.5v6M12 8.5v6M15.5 8.5v6M2.5 16.5h15"/>'),
+    ('Globe', 'international intercultural world cooperation exchange', '<circle cx="10" cy="10" r="7"/><path d="M3 10h14M10 3c2 2.2 2.8 4.6 2.8 7s-.8 4.8-2.8 7c-2-2.2-2.8-4.6-2.8-7S8 5.2 10 3Z"/>'),
+    ('Book', 'reading library learning study', '<path d="M10 5.5c-1.8-1.3-4-1.8-6.5-1.5v11c2.5-.3 4.7.2 6.5 1.5 1.8-1.3 4-1.8 6.5-1.5V4c-2.5-.3-4.7.2-6.5 1.5Z"/><path d="M10 5.5v11"/>'),
+    ('Pencil', 'writing edit create design', '<path d="M12.5 4.5 15.5 7.5 7 16H4v-3l8.5-8.5Z"/><path d="M11 6l3 3"/>'),
+    ('Idea', 'lightbulb innovation creativity think', '<path d="M7 13.5c-1.6-1-2.5-2.7-2.5-4.5a5.5 5.5 0 0 1 11 0c0 1.8-.9 3.5-2.5 4.5v1.5H7v-1.5Z"/><path d="M8 17.5h4"/>'),
+    ('Target', 'goal objective aim focus', '<circle cx="10" cy="10" r="7"/><circle cx="10" cy="10" r="4"/><circle cx="10" cy="10" r="1"/>'),
+    ('Handshake', 'partnership agreement cooperation deal', '<path d="M2.5 9 6 5.5l3 1.5 2-1 3.5.5L17.5 9"/><path d="M5 10.5l3.5 3.5a1.2 1.2 0 0 0 1.7 0l4.3-4.3"/><path d="M9 8.5l2.5 2.5"/>'),
+    ('Heart', 'care love solidarity wellbeing volunteer', '<path d="M10 16.5s-6.5-3.9-6.5-8.3A3.5 3.5 0 0 1 10 6.3a3.5 3.5 0 0 1 6.5 1.9c0 4.4-6.5 8.3-6.5 8.3Z"/>'),
+    ('Leaf', 'environment nature green ecology climate', '<path d="M4 16c0-7 4-11.5 12-12 0 8-4.5 12-11 12"/><path d="M4 16c2.5-3.5 5-5.5 8-7"/>'),
+    ('Sprout', 'growth plant seed youth development', '<path d="M10 17v-6"/><path d="M10 11c0-3.3 2.5-5.5 6-5.5 0 3.3-2.5 5.5-6 5.5Z"/><path d="M10 12.5c0-2.8-2.1-4.5-5-4.5 0 2.8 2.1 4.5 5 4.5Z"/>'),
+    ('Water', 'drop water resources climate', '<path d="M10 3s5 5.3 5 9a5 5 0 0 1-10 0c0-3.7 5-9 5-9Z"/>'),
+    ('Sun', 'energy solar climate light', '<circle cx="10" cy="10" r="3.2"/><path d="M10 2.5v1.8M10 15.7v1.8M2.5 10h1.8M15.7 10h1.8M4.7 4.7l1.3 1.3M14 14l1.3 1.3M4.7 15.3 6 14M14 6l1.3-1.3"/>'),
+    ('Recycle', 'cycle reuse circular waste renew', '<path d="M15.5 8A6 6 0 0 0 4.8 6.5M4.5 12a6 6 0 0 0 10.7 1.5"/><path d="M15.8 4v4h-4M4.2 16v-4h4"/>'),
+    ('Mountain', 'atlas rural region landscape', '<path d="M2.5 16 8 7l3 5 2-3 4.5 7h-15Z"/>'),
+    ('Home', 'house community family local', '<path d="M3.5 9 10 3.5 16.5 9v7.5h-4.5v-4.5H8v4.5H3.5V9Z"/>'),
+    ('Location', 'place map pin region where', '<path d="M10 17.5s5.5-4.6 5.5-9a5.5 5.5 0 0 0-11 0c0 4.4 5.5 9 5.5 9Z"/><circle cx="10" cy="8.5" r="2"/>'),
+    ('Calendar', 'event date schedule agenda', '<rect x="3.5" y="4.5" width="13" height="12" rx="1.5"/><path d="M3.5 8.5h13M7 3v3M13 3v3"/>'),
+    ('Clock', 'time hours duration', '<circle cx="10" cy="10" r="7"/><path d="M10 6v4l2.5 1.5"/>'),
+    ('Chart', 'data statistics results report', '<path d="M3.5 16.5h13"/><path d="M5.5 16.5v-5M9 16.5v-9M12.5 16.5v-7M16 16.5V5"/>'),
+    ('Growth', 'trend progress impact increase', '<path d="M3 14.5 8 9.5l3 3 6-6.5"/><path d="M13 6h4v4"/>'),
+    ('Trophy', 'award prize competition success', '<path d="M6.5 3.5h7v4a3.5 3.5 0 0 1-7 0v-4Z"/><path d="M6.5 5H4a2.5 2.5 0 0 0 2.5 3M13.5 5H16a2.5 2.5 0 0 1-2.5 3M10 11v3M7 16.5h6l-.5-2.5h-5L7 16.5Z"/>'),
+    ('Star', 'excellence highlight quality', '<path d="m10 3 2.2 4.5 4.8.7-3.5 3.4.8 4.9L10 14.2l-4.3 2.3.8-4.9L3 8.2l4.8-.7L10 3Z"/>'),
+    ('Flag', 'milestone mission national goal', '<path d="M4.5 17.5V3.5"/><path d="M4.5 4h10l-2 3.5 2 3.5h-10"/>'),
+    ('Rocket', 'launch startup entrepreneurship incubation', '<path d="M11.5 3.5c3 0 5 2 5 5-1.5 3-4 5-7 6.5l-4-4C7 8 8.5 5 11.5 3.5Z"/><circle cx="12" cy="8" r="1.3"/><path d="M5.5 11 3 12l2.5 2.5M9 14.5 8 17l-2.5-2.5"/>'),
+    ('Layers', 'programme levels structure stack', '<path d="M10 3 2.5 7 10 11l7.5-4L10 3Z"/><path d="M2.5 10.5 10 14.5l7.5-4M2.5 13.5 10 17.5l7.5-4"/>'),
+    ('Shield', 'protection safety rights safeguarding', '<path d="M10 2.5 4 5v4.5c0 3.7 2.6 6.6 6 8 3.4-1.4 6-4.3 6-8V5l-6-2.5Z"/><path d="M7.5 10l1.8 1.8L12.8 8"/>'),
+    ('Justice', 'scales rights equality law gender', '<path d="M10 3v14M6 17h8M4 6h12"/><path d="M4 6 2 11a2.5 2.5 0 0 0 4 0L4 6ZM16 6l-2 5a2.5 2.5 0 0 0 4 0l-2-5Z"/>'),
+    ('Microphone', 'podcast speak voice testimony', '<rect x="7.5" y="2.5" width="5" height="9" rx="2.5"/><path d="M4.5 9.5a5.5 5.5 0 0 0 11 0M10 15v2.5M7.5 17.5h5"/>'),
+    ('Camera', 'photo media storytelling', '<path d="M3 7h3l1.5-2h5L14 7h3v9H3V7Z"/><circle cx="10" cy="11.2" r="2.8"/>'),
+    ('Video', 'film festival screening play', '<rect x="3" y="4.5" width="14" height="11" rx="2"/><path d="m8.5 7.5 4 2.5-4 2.5v-5Z"/>'),
+    ('Mobile', 'phone app sms', '<rect x="6" y="2.5" width="8" height="15" rx="1.8"/><path d="M9 14.5h2"/>'),
+    ('Code', 'programming coding developer tech', '<path d="m7 6-4 4 4 4M13 6l4 4-4 4M11 4.5l-2 11"/>'),
+    ('Connectivity', 'wifi internet access network online', '<path d="M2.5 8a11 11 0 0 1 15 0M5 10.8a7.3 7.3 0 0 1 10 0M7.5 13.5a3.6 3.6 0 0 1 5 0"/><circle cx="10" cy="16" r=".6"/>'),
+    ('AI', 'artificial intelligence chip processor technology', '<rect x="5.5" y="5.5" width="9" height="9" rx="1.5"/><path d="M8 3v2.5M12 3v2.5M8 14.5V17M12 14.5V17M3 8h2.5M3 12h2.5M14.5 8H17M14.5 12H17"/><path d="M8.5 8.5h3v3h-3z"/>'),
+    ('Work', 'job employment briefcase career', '<rect x="3" y="6" width="14" height="10" rx="1.5"/><path d="M7.5 6V4.5h5V6M3 10.5h14"/>'),
+    ('Finance', 'money coins economic empowerment income', '<ellipse cx="10" cy="5.5" rx="5.5" ry="2"/><path d="M4.5 5.5v4.5c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2V5.5M4.5 10v4.5c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2V10"/>'),
+    ('Business', 'shop store market cooperative entrepreneur', '<path d="M3.5 7.5 4.5 3.5h11l1 4"/><path d="M3.5 7.5a2.2 2.2 0 0 0 4.3 0 2.2 2.2 0 0 0 4.4 0 2.2 2.2 0 0 0 4.3 0"/><path d="M4.5 9.5v7h11v-7M8.5 16.5v-4h3v4"/>'),
+    ('Woman', 'women girl gender empowerment', '<circle cx="10" cy="5.5" r="2.5"/><path d="M10 8.5c-2 0-3.2 1.6-4 5h8c-.8-3.4-2-5-4-5ZM8.5 13.5v4M11.5 13.5v4"/>'),
+    ('Person', 'user individual participant member', '<circle cx="10" cy="6.5" r="3"/><path d="M4 17c.8-3.4 3-5.2 6-5.2s5.2 1.8 6 5.2"/>'),
+    ('Group', 'team community people network', '<circle cx="10" cy="6" r="2.3"/><circle cx="4.8" cy="8" r="1.8"/><circle cx="15.2" cy="8" r="1.8"/><path d="M6.5 15.5c.5-2.6 1.8-4 3.5-4s3 1.4 3.5 4M2 14.5c.3-1.8 1.3-2.8 2.8-2.8M18 14.5c-.3-1.8-1.3-2.8-2.8-2.8"/>'),
+    ('Conversation', 'discussion debate chat exchange', '<path d="M3 4h9v6.5H7L4.5 12.5v-2H3V4Z"/><path d="M12 7.5h5v6.5h-1.5v2L13 14H8.5v-1.5"/>'),
+    ('Mail', 'email newsletter contact message', '<rect x="3" y="4.5" width="14" height="11" rx="1.5"/><path d="m3.5 5.5 6.5 5 6.5-5"/>'),
+    ('Link', 'connection network partners', '<path d="M8.5 11.5a3.2 3.2 0 0 0 4.5 0l2.5-2.5a3.2 3.2 0 0 0-4.5-4.5l-1 1"/><path d="M11.5 8.5a3.2 3.2 0 0 0-4.5 0L4.5 11a3.2 3.2 0 0 0 4.5 4.5l1-1"/>'),
+    ('Checklist', 'tasks plan steps process', '<path d="M8.5 5.5h8M8.5 10h8M8.5 14.5h8"/><path d="m3 5.5 1.2 1.2L6.5 4.5M3 10l1.2 1.2L6.5 9M3 14.5l1.2 1.2 2.3-2.2"/>'),
+    ('Research', 'search study analysis survey', '<circle cx="9" cy="9" r="5"/><path d="m13 13 4 4"/>'),
+    ('Compass', 'orientation guidance direction', '<circle cx="10" cy="10" r="7"/><path d="m12.8 7.2-1.6 4-4 1.6 1.6-4 4-1.6Z"/>'),
+    ('Arts', 'culture creativity palette painting', '<path d="M10 3a7 7 0 0 0 0 14c1 0 1.5-.6 1.5-1.4 0-1.2-1-1.4-1-2.4 0-.8.6-1.2 1.4-1.2H14a3 3 0 0 0 3-3C17 5.8 13.9 3 10 3Z"/><circle cx="6.5" cy="9" r=".8"/><circle cx="9" cy="6" r=".8"/><circle cx="12.5" cy="6.5" r=".8"/>'),
+    ('Music', 'culture concert song', '<path d="M7.5 15V5l9-2v10"/><circle cx="5.5" cy="15" r="2"/><circle cx="14.5" cy="13" r="2"/>'),
+    ('Sport', 'football ball games activity', '<circle cx="10" cy="10" r="7"/><path d="m10 6.5 3 2.2-1.1 3.6H8.1L7 8.7l3-2.2Z"/><path d="M10 3v3.5M13 8.7l3.6-1.2M11.9 12.3l2.2 3M8.1 12.3l-2.2 3M7 8.7 3.4 7.5"/>'),
+    ('Health', 'medical care wellbeing clinic', '<path d="M8 3.5h4v4.5h4.5v4H12v4.5H8V12H3.5V8H8V3.5Z"/>'),
+    ('Food', 'nutrition meal agriculture', '<circle cx="10" cy="10.5" r="5"/><path d="M2.5 4v4.5a1.5 1.5 0 0 0 3 0V4M4 8.5V17M17.5 4c-1.3.6-2 2-2 4v2h2V17"/>'),
+    ('ID card', 'identity citizenship membership', '<rect x="2.5" y="4.5" width="15" height="11" rx="1.5"/><circle cx="7" cy="9.5" r="1.8"/><path d="M4.5 13.5c.4-1.3 1.3-2 2.5-2s2.1.7 2.5 2M11.5 8.5h4M11.5 11.5h3"/>'),
+    ('Certificate', 'badge diploma recognition certification', '<circle cx="10" cy="8" r="4.5"/><path d="M7.5 11.7 6.5 17.5 10 15.5l3.5 2-1-5.8"/>'),
+    ('Sparkle', 'new highlight special inspiration', '<path d="M10 3c.6 3.6 2.4 5.4 6 6-3.6.6-5.4 2.4-6 6-.6-3.6-2.4-5.4-6-6 3.6-.6 5.4-2.4 6-6Z"/>'),
+]
+ACT_ICONS = [d for _n, _k, d in ACT_ICON_SET]
 PILLAR_STEPS = [('Learn', 'Non-formal education and practical training build knowledge and skills.'),
                 ('Practise', 'Workshops, mentoring and hands-on activities turn skills into action.'),
                 ('Lead', 'Participants design and run their own initiatives in their communities.'),
@@ -918,6 +1000,7 @@ def pillars():
             return (t_ or '') + (f' <span class="sh-soft">{s_}</span>' if s_ else '')
         extra_acts, extra_groups = sp.get('extraActivities') or [], sp.get('extraGroups') or []
         work_items, audience = sp.get('workItems') or [], sp.get('audience') or []   # edited in Studio: replace the picks above
+        how = sp.get('how') or {}   # How we work's own heading, lead and list titles (escaped by Studio); empty = the site's wording
         # -- overview: flagship programmes (the pillar's highlights) link to their project page when it exists
         def flag(name):
             pr = proj_by_name.get(name); href = pr.get('file') if pr and pr.get('detail') else None
@@ -1076,9 +1159,9 @@ def pillars():
 {f"""<section id="how-we-work" class="plx-sec py-10 lg:py-14">
   <span id="approach" class="pl-anchor" aria-hidden="true"></span><span id="what-we-do" class="pl-anchor" aria-hidden="true"></span>
   <div class="wrap">
-    <header class="sh"><div class="sh-top"><span class="sh-num">{next(num):02d}</span><span class="sh-label">How We Work</span><span class="sh-rule" aria-hidden="true"></span></div></header>
+    {sec_head(f'{next(num):02d} / How We Work', how['title'] + (f' <span class="sh-soft">{how["soft"]}</span>' if how.get('soft') else ''), desc=how.get('lead') or '') if how.get('title') else f'<header class="sh"><div class="sh-top"><span class="sh-num">{next(num):02d}</span><span class="sh-label">How We Work</span><span class="sh-rule" aria-hidden="true"></span></div></header>'}
     <div class="plx-work{'' if acts and groups else ' plx-work-1'}{' has-pic' if work_pic_html else ''} mt-8 lg:mt-10">
-      {f'<div><p class="plx-k">What it looks like</p><ul class="plx-acts mt-4">{acts}</ul></div>' if acts else ''}{work_pic_html}{f'<div><p class="plx-k">Who we work with</p><ul class="plx-who is-check mt-4">{groups}</ul></div>' if groups else ''}
+      {f'<div><p class="plx-k">{how.get("acts") or "What it looks like"}</p><ul class="plx-acts mt-4">{acts}</ul></div>' if acts else ''}{work_pic_html}{f'<div><p class="plx-k">{how.get("who") or "Who we work with"}</p><ul class="plx-who is-check mt-4">{groups}</ul></div>' if groups else ''}
     </div>
   </div>
 </section>
@@ -1152,7 +1235,7 @@ def project_poster(name, slug, pname):
     pic = next((m for m in (d.get('poster'), d.get('hero'), next(iter(d.get('cover') or []), None)) if m and m.get('src') and m.get('srcset')), None)
     if pic:
         kind = ' is-poster' if pic is d.get('poster') else ''
-        return f'<div class="pj-card-pic{kind}">{media_img(pic, "h-full w-full", "(min-width:1024px) 33vw, (min-width:640px) 50vw, 100vw")}</div>'
+        return f'<div class="pj-card-pic{kind}">{media_img(pic, "h-full w-full", "(min-width:1280px) 25vw, (min-width:1024px) 33vw, (min-width:640px) 50vw, 100vw")}</div>'
     return (f'<div class="pj-card-pic pj-poster" style="--c:{PILLAR_TONE.get(slug, "#E7E5E4")}">'
             f'<span class="pj-poster-k">{pname}</span><span class="pj-poster-t">{name}</span></div>')
 
@@ -1199,14 +1282,14 @@ def projects():
 
 <section id="featured" class="scroll-mt-28 py-14 lg:py-16">
   <div class="wrap">{sec_head('01 / Featured Projects', 'Selected <span class="sh-soft">case studies.</span>', desc='Three projects told in depth: the context, our approach, the activities and the results.')}
-    <ul class="mt-12 grid gap-x-6 gap-y-12 md:grid-cols-3 lg:mt-16">{feat_cards}</ul>
+    <ul class="mt-12 grid gap-x-5 gap-y-10 sm:grid-cols-2 lg:mt-16 lg:grid-cols-3 xl:grid-cols-4">{feat_cards}</ul>
   </div>
 </section>
 
 <section id="by-pillar" class="scroll-mt-28 py-14 lg:py-16">
   <div class="wrap">{sec_head('02 / Projects by Pillar', 'Browse by <span class="sh-soft">area of action.</span>', ('Our pillars', 'pillars.html'), desc='Filter AFCD projects by the pillar they belong to.')}
     <ul class="mt-10 flex flex-wrap gap-2" aria-label="Filter projects by pillar">{filters}</ul>
-    <ul id="proj-grid" class="mt-10 grid gap-x-6 gap-y-12 sm:grid-cols-2 lg:grid-cols-3" aria-live="polite">{all_cards}</ul>
+    <ul id="proj-grid" class="mt-10 grid gap-x-5 gap-y-10 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4" aria-live="polite">{all_cards}</ul>
     <p id="proj-empty" class="mt-10 hidden text-ink-mid">No projects under this pillar yet.</p>
     {placeholder_note('The current site lists 15 projects. The rest will be added from AFCD’s archive.')}
   </div>
@@ -1427,7 +1510,7 @@ def project_details():
         def act_photos(x, j):
             imgs = [m for m in (x.get('images') or ([x['image']] if x.get('image') else [])) if m]
             if not imgs:
-                return '<div class="pja-ph n1">' + ph(_esc(x['title']) + ' · photo', 'h-full w-full rounded-[14px]', '#E6E6E5') + '</div>'
+                return ''   # no photos uploaded: the activity is shown as text only (see act_row)
             k = min(len(imgs), 3)
             full = lambda m: (m.get('srcset') or '').split(',')[-1].strip().split(' ')[0] or m['src']
             n = len(imgs)
@@ -1451,13 +1534,20 @@ def project_details():
                 f'<span class="pja-pub-t">{p["title"]}</span></span><span aria-hidden="true">↗</span></a>{dl(p)}</li>' for p in pubs) + '</ul>'
         if acts:
             nn = sec('activities', 'Activities')
-            act_block = '<ol class="pja-list mt-8 lg:mt-10">' + ''.join(
-                f'<li class="pja-row"><div class="pja-text"><span class="pjo-n">{j:02d}</span><span class="pja-t">{_esc(x["title"])}</span>'
-                + (f'<p class="pja-d">{x["text"] if x.get("title") == "Programme activities" and not d.get("activities") else _esc(x.get("text") or "")}</p>' if (x.get('text') or '').strip() else '')
-                + act_pubs(x) + f'</div>{act_photos(x, j)}</li>' for j, x in enumerate(acts, 1)) + '</ol>'
+            def act_row(j, x):
+                desc = (f'<p class="pja-d">{x["text"] if x.get("title") == "Programme activities" and not d.get("activities") else _esc(x.get("text") or "")}</p>' if (x.get('text') or '').strip() else '')
+                photos = act_photos(x, j)
+                if photos:
+                    return (f'<li class="pja-row"><div class="pja-text"><span class="pjo-n">{j:02d}</span><span class="pja-t">{_esc(x["title"])}</span>'
+                            + desc + act_pubs(x) + f'</div>{photos}</li>')
+                # no photos: a text row, number and title on one side, the description and publications on the other
+                return (f'<li class="pja-row is-text"><div class="pja-head"><span class="pjo-n">{j:02d}</span><span class="pja-t">{_esc(x["title"])}</span></div>'
+                        + (f'<div class="pja-body">{desc}{act_pubs(x)}</div>' if desc or act_pubs(x) else '') + '</li>')
+            act_block = '<ol class="pja-list mt-8 lg:mt-10">' + ''.join(act_row(j, x) for j, x in enumerate(acts, 1)) + '</ol>'
+            any_photos = any(act_photos(x, 0) for x in acts)
             act_sec = f"""
 <section id="activities" class="pl-sec py-8 lg:py-10">
-  <div class="wrap">{sec_head(f'{nn} / Program Activities', 'The programme <span class="sh-soft">in action.</span>', (f'{len(acts)} activit' + ('ies' if len(acts) != 1 else 'y')) if d.get('activities') else 'Photos to come', desc='What participants do, each activity with its own photos.')}
+  <div class="wrap">{sec_head(f'{nn} / Program Activities', 'The programme <span class="sh-soft">in action.</span>', f'{len(acts)} activit' + ('ies' if len(acts) != 1 else 'y'), desc='What participants do, each activity with its own photos.' if any_photos else 'What participants do in the programme.')}
     {act_block}
   </div>
 </section>"""
@@ -1623,7 +1713,7 @@ def home_pillars():
 
     def related(name):
         x = proj.get(name)
-        return f'<li><a href="{x["file"]}" class="hover:underline">{name}</a></li>' if x and x.get('file') and x.get('detail') else f'<li>{name}</li>'
+        return f'<li><a href="{x["file"]}" class="pl-rel-i is-link">{name}</a></li>' if x and x.get('file') and x.get('detail') else f'<li><span class="pl-rel-i">{name}</span></li>'
 
     step = ('<button type="button" class="pl-step" data-step="-1" aria-label="Previous pillar"><svg class="h-4 w-4 rtl:-scale-x-100" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M10 3 5 8l5 5"/></svg></button>'
             '<button type="button" class="pl-step" data-step="1" aria-label="Next pillar"><svg class="h-4 w-4 rtl:-scale-x-100" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M6 3l5 5-5 5"/></svg></button>')
@@ -1635,20 +1725,23 @@ def home_pillars():
         chips = '<li class="pl-chip">Pillar</li>' + (f'<li class="pl-chip">{count} project{"s" if count != 1 else ""}</li>' if count else '')
         rel_html = ''
         if rel:
-            rel_html = ('\n              <div class="mt-6 lg:mt-4 border-l-2 border-black/15 pl-5 rtl:border-l-0 rtl:border-r-2 rtl:pl-0 rtl:pr-5">'
+            rel_html = ('\n              <div class="pl-rel mt-6 lg:mt-5">'
                         '\n                <p class="text-[11px] font-medium uppercase tracking-[0.16em] text-black/55">Related projects</p>'
-                        f'\n                <ul class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[14px]">{"".join(related(r) for r in rel)}</ul>'
+                        f'\n                <ul class="mt-2.5 flex flex-wrap gap-2">{"".join(related(r) for r in rel)}</ul>'
                         '\n              </div>')
         img = PILLAR_IMAGE.get(slug)
         if img:
-            photo = f'<div class="pl-photo relative h-full min-h-[240px] w-full overflow-hidden rounded-2xl">{media_img(img, "absolute inset-0 h-full w-full", "(min-width: 1024px) 40vw, 100vw")}<span class="pl-tag">{t}</span></div>'
+            # a square (1:1) photo, without a caption: the pillar's name is already the card's title
+            photo = f'<div class="pl-photo relative aspect-square w-full overflow-hidden rounded-[22px]">{media_img(img, "absolute inset-0 h-full w-full", "(min-width: 1024px) 560px, 100vw")}</div>'
         else:
-            photo = f'<div class="ph pl-photo relative h-full min-h-[240px] w-full rounded-2xl" style="--ph-line:rgba(0,0,0,.08)"><span class="ph-cap"><b>Photo</b> · {t}</span><span class="pl-tag">{t}</span></div>'
+            photo = f'<div class="ph pl-photo relative aspect-square w-full rounded-[22px]" style="--ph-line:rgba(0,0,0,.08)"><span class="ph-cap"><b>Photo</b> · {t}</span></div>'
         file = PILLAR_FILE.get(slug, f'pillars.html#{slug}')
         # long names (set in Studio) get a smaller title so the card's buttons stay inside the open panel
         plain_len = len(_html.unescape(re.sub(r'<[^>]+>', '', t)))
         size = 'md:text-[44px]' if plain_len <= 22 else 'md:text-[38px]' if plain_len <= 30 else 'md:text-[32px]'
-        explore = f'Explore {t}' if plain_len <= 26 else 'Explore this pillar'
+        explore = 'Explore this pillar'
+        m1 = re.match(r'(.{30,}?[.!?])(\s|$)', ' '.join(_html.unescape(re.sub(r'<[^>]+>', '', d or '')).split()))
+        lead = _esc(m1.group(1)) if m1 else d   # the first sentence only; the pillar page has the rest
         is_open = ' is-open' if i == 0 else ''
         expanded = 'true' if i == 0 else 'false'
         panels.append(
@@ -1662,19 +1755,17 @@ def home_pillars():
             '\n          </button>'
             '\n        </h3>'
             f'\n        <div class="pl-body" id="pl-body-{i}" role="region" aria-labelledby="pl-head-{i}">'
-            '\n          <div class="pl-content grid h-full gap-6 p-5 pt-0 md:p-8 lg:grid-cols-12 lg:gap-8 lg:p-10">'
-            '\n            <div class="flex min-w-0 flex-col lg:col-span-6">'
-            f'\n              <div class="hidden items-center justify-between lg:flex"><span class="flex items-center gap-3"><span class="text-[26px] font-medium tabular-nums">{num}</span>{ico(slug, True)}</span>'
-            f'<span class="flex items-center gap-2"><span class="mr-1 text-[13px] font-medium tabular-nums text-black/60">{num} / {total:02d}</span>{step}</span></div>'
-            f'\n              <ul class="flex flex-wrap gap-2 lg:mt-6">{chips}</ul>'
-            f'\n              <p class="mt-6 text-[32px] font-semibold leading-[1.02] tracking-tightest {size} lg:mt-auto">{t}</p>'
-            f'\n              <p class="pl-sum mt-4 max-w-[44ch] text-[15px] leading-relaxed text-black/75 md:text-base">{d}</p>{rel_html}'
-            '\n              <div class="mt-8 lg:mt-5 flex flex-wrap items-center gap-x-6 gap-y-3">'
+            # the open card says one thing: the pillar, one sentence, one way in, and a square photo
+            '\n          <div class="pl-content grid h-full gap-6 p-5 pt-0 md:p-8 lg:grid-cols-12 lg:gap-10 lg:p-10">'
+            '\n            <div class="flex min-w-0 flex-col lg:col-span-6 xl:col-span-5">'
+            f'\n              <div class="hidden items-center gap-3 lg:flex"><span class="text-[26px] font-medium tabular-nums">{num}</span>{ico(slug, True)}</div>'
+            f'\n              <p class="pl-big{" is-long" if plain_len > 22 else ""} lg:mt-auto">{t}</p>'
+            f'\n              <p class="pl-one">{lead}</p>'
+            '\n              <div class="mt-7 lg:mt-8">'
             f'\n                <a href="{file}" class="pc-btn">{explore} <span class="pc-arr" aria-hidden="true">→</span></a>'
-            f'\n                <a href="projects.html?pillar={slug}#by-pillar" class="link-arrow">See projects <span class="arr" aria-hidden="true">↗</span></a>'
             '\n              </div>'
             '\n            </div>'
-            '\n            <div class="pl-inner rounded-[22px] p-4 lg:col-span-6 lg:p-5">'
+            '\n            <div class="pl-media lg:col-span-6 xl:col-span-7">'
             f'\n              {photo}'
             '\n            </div>'
             '\n          </div>'
@@ -2418,7 +2509,7 @@ def involved():
              who='International, national and local organisations, institutions and companies.',
              items=['Fund a programme or a pillar', 'Co-design an initiative', 'Share expertise and mentoring'],
              steps=['Tell us about your organisation and goals', f'We explore fit with our {PILLARS_WORD} pillars together', 'Co-design, launch and report on the work'],
-             cta='Start a partnership'),
+             cta='Start a partnership', fixed_steps={2}),
         dict(id='alumni', n='04', tone='#FBE38A', t='Alumni Club', topic='Alumni club',
              d='Stay connected with fellow alumni of AFCD programmes and keep the change going.',
              who='Past participants of AFCD programmes.',
@@ -2426,9 +2517,12 @@ def involved():
              steps=['Tell us your programme and year', 'We reconnect you with the alumni network', 'Mentor, meet and take part'],
              cta='Join the alumni club'),
     ]
+    sf = lambda key, typ=None: f' data-sf="{key}"' + (f' data-sf-type="{typ}"' if typ else '')   # AFCD Studio field markers
+    psf = lambda w, f, typ=None: sf('paths.' + w['id'] + '.' + f, typ)
+    mirror = lambda i: None if i == 0 else 'plain'   # a label repeated in each panel is one field, edited in the first
     def ico(k):
         return f'<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{GI_ICONS[k]}</svg>'
-    tabs = ''.join(f'''<button type="button" class="gi-tab" role="tab" id="tab-{w['id']}" aria-controls="{w['id']}" aria-selected="{'true' if i == 0 else 'false'}" style="--c:{w['tone']}"><span class="gi-tab-ico">{ico(w['id'])}</span><span class="min-w-0 flex-1 text-left"><span class="block text-[11px] font-medium tabular-nums text-ink-mid">{w['n']}</span><span class="block text-[17px] font-semibold tracking-[-0.02em]">{w['t']}</span></span><span class="gi-tab-arr" aria-hidden="true">→</span></button>''' for i, w in enumerate(ways))
+    tabs = ''.join(f'''<button type="button" class="gi-tab" role="tab" id="tab-{w['id']}" aria-controls="{w['id']}" aria-selected="{'true' if i == 0 else 'false'}" style="--c:{w['tone']}"><span class="gi-tab-ico">{ico(w['id'])}</span><span class="min-w-0 flex-1 text-left"><span class="block text-[11px] font-medium tabular-nums text-ink-mid">{w['n']}</span><span class="block text-[17px] font-semibold tracking-[-0.02em]"{psf(w, "title", "plain")}>{w['t']}</span></span><span class="gi-tab-arr" aria-hidden="true">→</span></button>''' for i, w in enumerate(ways))
     check = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 10.5 3.2 3L15 6.5"/></svg>'
     panels = ''.join(f'''
       <article id="{w['id']}" class="gi-panel scroll-mt-32" role="tabpanel" aria-labelledby="tab-{w['id']}" style="--c:{w['tone']}">
@@ -2436,21 +2530,21 @@ def involved():
           <span class="gi-panel-ico">{ico(w['id'])}</span>
           <span class="pl-hero-n">{w['n']}<span class="text-black/40"> / 04</span></span>
         </div>
-        <h2 class="mt-6 text-[34px] font-semibold leading-[1.02] tracking-[-0.045em] md:text-[48px]">{w['t']}</h2>
-        <p class="mt-4 max-w-[52ch] text-[16.5px] leading-relaxed text-black/75">{w['d']}</p>
+        <h2 class="mt-6 text-[34px] font-semibold leading-[1.02] tracking-[-0.045em] md:text-[48px]"{psf(w, "title")}>{w['t']}</h2>
+        <p class="mt-4 max-w-[52ch] text-[16.5px] leading-relaxed text-black/75"{psf(w, "text")}>{w['d']}</p>
         <div class="mt-8 grid gap-3 md:grid-cols-2">
-          <div class="gi-box"><p class="label text-ink-mid">What you’ll do</p><ul class="mt-4 grid gap-2.5">{''.join(f'<li class="gi-check">{check}<span>{x}</span></li>' for x in w['items'])}</ul></div>
-          <div class="gi-box"><p class="label text-ink-mid">How it works</p><ol class="mt-4 grid gap-2.5">{''.join(f'<li class="gi-stepline"><span class="gi-stepline-n">{k}</span><span>{x}</span></li>' for k, x in enumerate(w['steps'], 1))}</ol></div>
+          <div class="gi-box"><p class="label text-ink-mid"{sf('paths.do', mirror(i))}>What you’ll do</p><ul class="mt-4 grid gap-2.5">{''.join(f'<li class="gi-check">{check}<span{psf(w, "item%d" % k)}>{x}</span></li>' for k, x in enumerate(w['items'], 1))}</ul></div>
+          <div class="gi-box"><p class="label text-ink-mid"{sf('paths.how', mirror(i))}>How it works</p><ol class="mt-4 grid gap-2.5">{''.join(f'<li class="gi-stepline"><span class="gi-stepline-n">{k}</span><span{"" if k in w.get("fixed_steps", ()) else psf(w, "step%d" % k)}>{x}</span></li>' for k, x in enumerate(w['steps'], 1))}</ol></div>
         </div>
         <div class="mt-6 flex flex-wrap items-center justify-between gap-4">
-          <p class="max-w-[46ch] text-[14px] leading-relaxed text-black/65"><b class="font-semibold text-black">Who it’s for:</b> {w['who']}</p>
-          <a href="contact.html?topic={w['topic'].replace(' ', '+')}#message" class="btn-dark btn-cta min-h-[50px] px-7">{w['cta']} {ARR}</a>
+          <p class="max-w-[46ch] text-[14px] leading-relaxed text-black/65"{psf(w, "who", "tail")}><b class="font-semibold text-black"{sf('paths.whofor', mirror(i))}>Who it’s for:</b> {w['who']}</p>
+          <a href="contact.html?topic={w['topic'].replace(' ', '+')}#message" class="btn-dark btn-cta min-h-[50px] px-7"{psf(w, "cta", "link")}>{w['cta']} {ARR}</a>
         </div>
-      </article>''' for w in ways)
+      </article>''' for i, w in enumerate(ways))
     journey = [('Choose your path', 'Volunteer, join a programme, partner with us or reconnect as an alumnus.'),
                ('Get in touch', 'Send us a message with the right topic, and it goes straight to the right team.'),
                ('Take part', 'We follow up with next steps, and you join AFCD’s community in action.')]
-    jhtml = ''.join(f'<li class="os-step"><span class="os-step-k">{i:02d}</span><span class="os-step-dot" aria-hidden="true"></span><span class="mt-5 block text-[20px] font-semibold tracking-[-0.025em]">{t}</span><span class="mt-2 block text-[14.5px] leading-relaxed text-ink-dark">{d}</span></li>' for i, (t, d) in enumerate(journey, 1))
+    jhtml = ''.join(f'<li class="os-step"><span class="os-step-k">{i:02d}</span><span class="os-step-dot" aria-hidden="true"></span><span class="mt-5 block text-[20px] font-semibold tracking-[-0.025em]"{sf(f"how.step{i}.title")}>{t}</span><span class="mt-2 block text-[14.5px] leading-relaxed text-ink-dark"{sf(f"how.step{i}.text")}>{d}</span></li>' for i, (t, d) in enumerate(journey, 1))
 
     body = page_header([('Get Involved', 'get-involved.html')], 'Get Involved',
                        'Let’s create change <span class="text-ink-mid">together.</span>',
@@ -2460,12 +2554,12 @@ def involved():
   <div class="wrap">
     <div class="gi-shell">
       <div class="gi-side">
-        <p class="label text-ink-mid">Choose your path</p>
+        <p class="label text-ink-mid" data-sf="paths.kicker">Choose your path</p>
         <div class="gi-tabs mt-4" role="tablist" aria-label="Ways to get involved">{tabs}</div>
         <div class="gi-side-note">
-          <p class="text-[14px] font-semibold">Not sure where you fit?</p>
-          <p class="mt-1 text-[13.5px] leading-relaxed text-ink-dark">Write to us and we’ll suggest the right way to take part.</p>
-          <a href="contact.html#message" class="link-arrow mt-3 text-[13.5px]">Send a message {ARR}</a>
+          <p class="text-[14px] font-semibold" data-sf="paths.note.title">Not sure where you fit?</p>
+          <p class="mt-1 text-[13.5px] leading-relaxed text-ink-dark" data-sf="paths.note.text">Write to us and we’ll suggest the right way to take part.</p>
+          <a href="contact.html#message" class="link-arrow mt-3 text-[13.5px]" data-sf="paths.note.link" data-sf-type="link">Send a message {ARR}</a>
         </div>
       </div>
       <div class="gi-panels">{panels}
@@ -2475,7 +2569,7 @@ def involved():
 </section>
 
 <section id="how" class="py-14 lg:py-16">
-  <div class="wrap">{sec_head('01 / How It Works', 'Three steps <span class="sh-soft">to take part.</span>', 'Simple and personal', desc='Whichever path you choose, getting started looks the same.')}
+  <div class="wrap">{studio_head_fields('how', sec_head('01 / How It Works', 'Three steps <span class="sh-soft">to take part.</span>', 'Simple and personal', desc='Whichever path you choose, getting started looks the same.'))}
     <ol class="os-steps gi-journey mt-8 lg:mt-10">{jhtml}
     </ol>
   </div>
@@ -2483,18 +2577,63 @@ def involved():
 
 <section id="calls" class="pb-6 lg:pb-8">
   <div class="wrap">
-    <a href="news.html" class="gi-calls group">
-      <span class="cta-kicker" style="background:#fff;color:#000"><span class="tb-dot" aria-hidden="true"></span>Open calls</span>
-      <span class="mt-6 block text-[30px] font-semibold leading-[1.05] tracking-[-0.04em] md:text-[44px]">Looking for the next call <span class="text-white/45">for applications?</span></span>
-      <span class="mt-4 block max-w-[52ch] text-[15.5px] leading-relaxed text-white/65">Calls for youth and women’s programmes are published on News &amp; Stories and in our newsletter.</span>
-      <span class="btn-light btn-cta mt-8 min-h-[48px] px-6 text-[14px]">See News &amp; Stories {ARR}</span>
+    <a href="news.html" class="gi-calls group" data-sf="calls.link" data-sf-type="href">
+      <span class="cta-kicker" style="background:#fff;color:#000" data-sf="calls.kicker" data-sf-type="tail"><span class="tb-dot" aria-hidden="true"></span>Open calls</span>
+      <span class="mt-6 block text-[30px] font-semibold leading-[1.05] tracking-[-0.04em] md:text-[44px]" data-sf="calls.title" data-sf-type="split">Looking for the next call <span class="text-white/45">for applications?</span></span>
+      <span class="mt-4 block max-w-[52ch] text-[15.5px] leading-relaxed text-white/65" data-sf="calls.text">Calls for youth and women’s programmes are published on News &amp; Stories and in our newsletter.</span>
+      <span class="btn-light btn-cta mt-8 min-h-[48px] px-6 text-[14px]" data-sf="calls.button" data-sf-type="label">See News &amp; Stories {ARR}</span>
     </a>
   </div>
 </section>
 ''' + cta_band('Not sure where you fit?', 'Write to us and we’ll find the right way for you to take part.',
                ('Contact us', 'contact.html'), ('About AFCD', 'about.html'))
     page('get-involved.html', 'Volunteer with AFCD Foundation · Get Involved',
-         'Volunteer, join a programme, partner with us or join the alumni club at AFCD Foundation.', 'involved', body)
+         'Volunteer, join a programme, partner with us or join the alumni club at AFCD Foundation.', 'involved', studio_involved_fields(body))
+
+
+def studio_head_fields(key, s):
+    """Studio data-sf markers on a sec_head() header: number, label, right-hand caption, heading and description."""
+    for old, new in (('<span class="sh-num">', f'<span class="sh-num" data-sf="{key}.head.num">'), ('<span class="sh-label">', f'<span class="sh-label" data-sf="{key}.head.label">'),
+                     ('<span class="sh-meta">', f'<span class="sh-meta" data-sf="{key}.head.meta">'), ('<h2 class="sh-title reveal">', f'<h2 class="sh-title reveal" data-sf="{key}.title" data-sf-type="split">'),
+                     ('<p class="sh-desc">', f'<p class="sh-desc" data-sf="{key}.desc">')):
+        if s.count(old) != 1:
+            raise SystemExit(f'{key}: Studio field anchor not found once: {old}')
+        s = s.replace(old, new)
+    return s
+
+
+def studio_involved_fields(s):
+    """AFCD Studio edits the Get Involved page like the homepage (Website › Pages › Get Involved page): data-sf markers
+    on the text written above (see lib/page-fields.mjs), and data-sf-section names for the two sections written without
+    an id, so they can be selected, hidden and moved too. build.mjs always removes both, so the built page is unchanged
+    until an edit is reviewed and published. A missing anchor stops the run, so a wording change cannot drop a field."""
+    def r(old, new):
+        nonlocal s
+        if s.count(old) != 1:
+            raise SystemExit(f'get-involved.html: Studio field anchor not found once: {old[:70]}')
+        s = s.replace(old, new)
+    r('<section class="page-head phd">', '<section class="page-head phd" data-sf-section="header">')
+    r('<span class="phd-label">', '<span class="phd-label" data-sf="head.kicker" data-sf-type="tail">')
+    r('<h1 class="sh-title sh-xl phd-title">', '<h1 class="sh-title sh-xl phd-title" data-sf="head.title" data-sf-type="split">')
+    r('<p class="phd-lead">', '<p class="phd-lead" data-sf="head.lead">')
+    # the closing band (cta_band, shared with other pages; only this page's copy is marked)
+    r('<section class="cta-wrap py-10 lg:py-14">', '<section class="cta-wrap py-10 lg:py-14" data-sf-section="closing">')
+    r('<span class="cta-kicker"><span class="tb-dot"', '<span class="cta-kicker" data-sf="closing.kicker" data-sf-type="tail"><span class="tb-dot"')
+    r('lg:text-[64px]" style="text-wrap:balance">', 'lg:text-[64px]" style="text-wrap:balance" data-sf="closing.title">')
+    r('<p class="mt-5 max-w-[52ch] text-[16px] leading-relaxed text-ink-dark md:text-[17px]">', '<p class="mt-5 max-w-[52ch] text-[16px] leading-relaxed text-ink-dark md:text-[17px]" data-sf="closing.text">')
+    r('<a href="contact.html" class="btn-dark btn-cta min-h-[50px] px-7">', '<a href="contact.html" class="btn-dark btn-cta min-h-[50px] px-7" data-sf="closing.cta1" data-sf-type="link">')
+    r('<a href="about.html" class="link-arrow">', '<a href="about.html" class="link-arrow" data-sf="closing.cta2" data-sf-type="link">')
+    n = [0]
+    def way(m):
+        n[0] += 1; i = n[0]; x = m.group(0)
+        x = x.replace('class="cta-way">', f'class="cta-way" data-sf="closing.way{i}.link" data-sf-type="href">', 1)
+        x = x.replace('<span class="block text-[16px] font-semibold tracking-[-0.015em]">', f'<span class="block text-[16px] font-semibold tracking-[-0.015em]" data-sf="closing.way{i}.title">', 1)
+        return x.replace('<span class="mt-0.5 block text-[13.5px] leading-snug text-ink-mid">', f'<span class="mt-0.5 block text-[13.5px] leading-snug text-ink-mid" data-sf="closing.way{i}.text">', 1)
+    s = re.sub(r'<li><a href="[^"]*" class="cta-way">.*?</li>', way, s, flags=re.S)
+    if n[0] != 3:
+        raise SystemExit('get-involved.html: expected 3 ways in the closing band for Studio fields')
+    return s
+
 
 
 # ---------------------------------------------------------------- Careers (About › Careers)
@@ -2665,7 +2804,7 @@ def contact():
 
 
 def studio_contact_fields(s):
-    """AFCD Studio edits the contact page's text: data-sf markers (see lib/page-fields.mjs and Studio's Contact page editor).
+    """AFCD Studio edits the contact page's text and section order: data-sf markers (see lib/page-fields.mjs and Studio's Contact page editor).
     build.mjs always removes them, so the built page is unchanged until an edit is reviewed and published. Each marker
     is placed on text written above; a missing one stops the run, so a wording change here cannot silently drop a field."""
     def r(old, new):
@@ -2673,6 +2812,9 @@ def studio_contact_fields(s):
         if s.count(old) != 1:
             raise SystemExit(f'contact.html: Studio field anchor not found once: {old[:70]}')
         s = s.replace(old, new)
+    # the two sections written without an id get data-sf-section names, so they can be selected, hidden and moved too
+    r('<section class="page-head phd">', '<section class="page-head phd" data-sf-section="header">')
+    r('<section class="border-t border-ink-light py-14 lg:py-16">', '<section class="border-t border-ink-light py-14 lg:py-16" data-sf-section="policy">')
     r('<h1 class="sh-title sh-xl phd-title">', '<h1 class="sh-title sh-xl phd-title" data-sf="head.title" data-sf-type="split">')
     r('<p class="phd-lead">', '<p class="phd-lead" data-sf="head.lead">')
     lab = '<span class="mt-6 block text-[12px] font-medium uppercase tracking-[0.16em] text-ink-mid">'

@@ -11,9 +11,11 @@ type Link = { label: string; href: string };
 type PanelLink = { title: string; desc: string; href: string; dot?: string };
 type Panel = { title: string; text: string; all: Link; links: PanelLink[]; feature: { photo: string; kicker: string; title: string; href: string } | null; prompt: string; pills: Link[] };
 type Item = { label: string; key: string; id?: string; href?: string; phone: Link[]; panel?: Panel };
-type Menu = { version: 1; header: { items: Item[]; cta: Link; phoneExtra: Link[] }; footer: { columns: { title: string; aria?: string; links: (Link & { dot?: string })[] }[] } };
+type Calls = { label: string; sub: string; href: string };
+type Menu = { version: 1; header: { items: Item[]; cta: Link; calls?: Calls; phoneExtra: Link[] }; footer: { columns: { title: string; aria?: string; links: (Link & { dot?: string })[] }[] } };
 type View = { status: string; draft: Menu; published: Menu | null; revision: string | null; publishedAt: string | null; updatedAt: string | null; updatedByName: string | null; submittedBy: string | null; pending: boolean; linkIssues: { path: string; message: string }[]; pages: { file: string; title: string }[]; navKeys: string[] };
-type Sel = number | 'cta' | 'phone';
+type Sel = number | 'cta' | 'calls' | 'phone';
+const NO_CALLS: Calls = { label: '', sub: '', href: '' };
 
 const KEY_LABEL: Record<string, string> = { none: 'No highlight', home: 'Homepage', about: 'About pages', pillars: 'Pillar pages', projects: 'Project pages', news: 'News & Stories', events: 'Events', partners: 'Partners', contact: 'Contact', involved: 'Get Involved' };
 const SWATCHES = ['#FFB2B9', '#A8DDFB', '#82E591', '#FBE38A', '#C4B5FD', '#FDBA74'];
@@ -40,6 +42,7 @@ function changes(pub: Menu | null, d: Menu): string[] {
   const order = (a: Item[]) => a.map(key).filter((k) => pi.some((y) => key(y) === k) && di.some((x) => key(x) === k)).join('|');
   if (order(pi) !== order(di)) out.push('Changed the order of the main menu');
   if (JSON.stringify(pub.header.cta) !== JSON.stringify(d.header.cta)) out.push(`Main button: “${d.header.cta.label}” → ${d.header.cta.href}`);
+  if (JSON.stringify(pub.header.calls ?? NO_CALLS) !== JSON.stringify(d.header.calls ?? NO_CALLS)) out.push(`Top bar button → ${d.header.calls?.href || 'automatic link'}`);
   if (JSON.stringify(pub.header.phoneExtra) !== JSON.stringify(d.header.phoneExtra)) out.push('Edited the phone-only links');
   d.footer.columns.forEach((c, i) => { if (JSON.stringify(c) !== JSON.stringify(pub.footer.columns[i])) out.push(`Edited the footer column “${c.title}”`); });
   return out;
@@ -195,6 +198,7 @@ export function MenusPage() {
           </li>)}</ol>
           {editable && items.length < 9 && <div className="mn-add-row"><button type="button" className="btn btn-sm" onClick={() => addItem('link')}><Icon n="plus" />Link</button><button type="button" className="btn btn-sm" onClick={() => addItem('dropdown')}><Icon n="plus" />Dropdown</button></div>}
           <div className="mn-list-sep">Also in the menu</div>
+          <button type="button" className={`mn-special${sel === 'calls' ? ' on' : ''}`} onClick={() => setSel('calls')}><span className="mn-cta-chip">{m.header.calls?.label || 'Open calls'}</span><span className="min-w-0"><b>Top bar button</b><small>{m.header.calls?.href || 'Automatic: Opportunities page'}</small></span></button>
           <button type="button" className={`mn-special${sel === 'cta' ? ' on' : ''}`} onClick={() => setSel('cta')}><span className="mn-cta-chip">{m.header.cta.label || 'Button'} ↗</span><span className="min-w-0"><b>Main button</b><small>{m.header.cta.href || 'No link yet'}</small></span></button>
           <button type="button" className={`mn-special${sel === 'phone' ? ' on' : ''}`} onClick={() => setSel('phone')}><Icon n="phone" width={16} height={16} /><span className="min-w-0"><b>Phone-only links</b><small>{m.header.phoneExtra.length ? m.header.phoneExtra.map((x) => x.label).join(', ') : 'None'}</small></span></button>
         </section>
@@ -239,6 +243,15 @@ export function MenusPage() {
                 <div className="field"><span>Goes to</span><Href value={m.header.cta.href} pages={v.pages} label="Main button link" onChange={(h) => setM({ ...m, header: { ...m.header, cta: { ...m.header.cta, href: h } } })} /></div>
               </div>
             </>}
+            {sel === 'calls' && (() => { const c = m.header.calls ?? NO_CALLS; const set = (x: Partial<Calls>) => setM({ ...m, header: { ...m.header, calls: { ...c, ...x } } }); return <>
+              <div className="mn-edit-h"><div><h2>Top bar button</h2><p className="muted">The black “Open calls · Apply now” button above the menu. Paste the link of the call people should apply to (for example its Apply page). Leave the link empty to point it automatically at the Opportunities page.</p></div></div>
+              <div className="mn-row2">
+                <label className="field"><span>Text</span><input className="input" value={c.label} maxLength={30} placeholder="Open calls" onChange={(e) => set({ label: e.target.value })} /></label>
+                <label className="field"><span>Second text</span><input className="input" value={c.sub} maxLength={30} placeholder="Apply now" onChange={(e) => set({ sub: e.target.value })} /></label>
+              </div>
+              <div className="field"><span>Goes to</span><Href value={c.href} pages={v.pages} label="Top bar button link" onChange={(h) => set({ href: h })} /></div>
+              {c.href && <button type="button" className="btn btn-ghost btn-sm mt-2" onClick={() => set({ href: '' })}>Use the automatic link again</button>}
+            </>; })()}
             {sel === 'phone' && <>
               <div className="mn-edit-h"><div><h2>Phone-only links</h2><p className="muted">Shown in the phone menu after the main items, for links that do not need a place in the desktop menu (e.g. Contact).</p></div></div>
               <Links rows={m.header.phoneExtra} pages={v.pages} max={6} noun="link" disabled={!editable} onChange={(r) => setM({ ...m, header: { ...m.header, phoneExtra: r } })} />

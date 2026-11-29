@@ -11,6 +11,7 @@ import * as C from './calls.ts';
 import * as F from './forms.ts';
 import { pageStatus } from './publish.ts';
 import * as S from './submissions.ts';
+import * as EX from './export.ts';
 import * as E from './evaluation.ts';
 import * as D from './decisions.ts';
 import * as MSG from './messages.ts';
@@ -52,12 +53,25 @@ export function registerApplyRoutes(api: Hono<Env>) {
     const f = await S.fileForDownload(c.var.db, c.var.cfg, actor(c), c.req.param('id'), c.req.param('file'));
     c.header('Content-Type', f.mime); c.header('Cache-Control', 'private, no-store'); c.header('X-Content-Type-Options', 'nosniff');
     c.header('Content-Security-Policy', "default-src 'none'; sandbox");
-    c.header('Content-Disposition', `attachment; filename="${f.name.replace(/[^\w.\- ()]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(f.name)}`);
+    // ?inline=1 shows a PDF or an image in Studio's viewer (still signed in, still recorded); everything else downloads
+    const inline = c.req.query('inline') === '1' && (f.mime === 'application/pdf' || /^image\/(jpeg|png|webp)$/.test(f.mime));
+    c.header('Content-Disposition', `${inline ? 'inline' : 'attachment'}; filename="${f.name.replace(/[^\w.\- ()]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(f.name)}`);
     return c.body(f.bytes);
   });
+  // Excel export of chosen applications: needs both reading applications and exporting; recorded in the audit log
+  api.post('/apply/submissions/export.xlsx', perm('apply.submission.read'), perm('apply.export'), async (c) => {
+    const x = await EX.exportApplicants(c.var.db, actor(c), await c.req.json().catch(() => ({})));
+    c.header('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); c.header('Cache-Control', 'private, no-store'); c.header('X-Content-Type-Options', 'nosniff');
+    c.header('Content-Disposition', `attachment; filename="${x.filename}"`);
+    return c.body(new Uint8Array(x.bytes));
+  });
+  api.post('/apply/submissions/bulk-eligibility', perm('apply.submission.manage'), async (c) => c.json(await S.bulkEligibility(c.var.db, actor(c), await c.req.json().catch(() => ({})))));
   api.post('/apply/submissions/bulk-status', perm('apply.submission.manage'), async (c) => c.json(await S.bulkStatus(c.var.db, actor(c), await c.req.json().catch(() => ({})))));
   api.post('/apply/submissions/:id/status', perm('apply.submission.manage'), async (c) => c.json(await S.setStatus(c.var.db, actor(c), c.req.param('id'), await c.req.json().catch(() => ({})))));
   api.post('/apply/submissions/:id/eligibility', perm('apply.submission.manage'), async (c) => c.json(await S.setEligibility(c.var.db, actor(c), c.req.param('id'), await c.req.json().catch(() => ({})))));
+  // Delete moves an application to the bin (nothing erased); Restore brings it back. Both are audited.
+  api.delete('/apply/submissions/:id', perm('apply.submission.manage'), async (c) => c.json(await S.deleteSubmission(c.var.db, actor(c), c.req.param('id'), await c.req.json().catch(() => ({})))));
+  api.post('/apply/submissions/:id/restore', perm('apply.submission.manage'), async (c) => c.json(await S.restoreSubmission(c.var.db, actor(c), c.req.param('id'))));
   api.post('/apply/submissions/:id/notes', perm('apply.submission.manage'), async (c) => c.json(await S.addNote(c.var.db, actor(c), c.req.param('id'), await c.req.json().catch(() => ({})))));
   api.get('/apply/calls', perm('apply.read'), async (c) => c.json(await C.listCalls(c.var.db)));
   api.get('/apply/calls/export.csv', perm('apply.export'), async (c) => {

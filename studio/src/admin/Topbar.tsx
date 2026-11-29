@@ -5,9 +5,11 @@ import { createPortal } from 'react-dom';
 import { api } from './api.ts';
 import { Icon, Link, ago, initials, navigate, useCan, useMe } from './ui.tsx';
 import './account-menu.css';
+import './account.css';
 import './topbar.css';
 import { NavIcon } from './navIcons.tsx';
 import { NAV_SHORTCUTS } from './Sidebar.tsx';
+import { ChangeMyPassword } from './pages/Users.tsx';
 
 export type NavLink = { to: string; label: string; icon: string; perm: string; group: string };
 type Hit = { kind: string; id: string; title: string; sub: string; href: string; status: string };
@@ -30,7 +32,9 @@ function usePopover() {
 
 export function Breadcrumbs({ path, title, nav }: { path: string; title: string; nav: NavLink[] }) {
   // the most specific section wins (/studio/apply/calls/… is under Calls, not the Applications overview)
-  const parent = nav.filter((n) => n.to !== '/studio/' && path.startsWith(n.to) && path !== n.to && n.label !== title).sort((a, b) => b.to.length - a.to.length)[0];
+  // a page that is itself a sidebar section (System is under /studio/settings/…, beside Website settings) has no parent
+  const parent = nav.some((n) => n.label === title) ? undefined
+    : nav.filter((n) => n.to !== '/studio/' && path.startsWith(n.to) && path !== n.to).sort((a, b) => b.to.length - a.to.length)[0];
   return <nav className="crumbs" aria-label="Breadcrumb">
     <Link to="/studio/">Studio</Link><NavIcon n="chevRight" width={14} height={14} className="tb-crumb-sep" />
     {parent && <><Link to={parent.to}>{parent.to === '/studio/apply' ? 'Applications' : parent.label}</Link><NavIcon n="chevRight" width={14} height={14} className="tb-crumb-sep" /></>}
@@ -65,7 +69,7 @@ function Palette({ nav, onClose }: { nav: NavLink[]; onClose: () => void }) {
   const pages = nav.filter((n) => !q || n.label.toLowerCase().includes(q.toLowerCase()) || n.group.toLowerCase().includes(q.toLowerCase()));
   const items: { key: string; label: string; sub: string; href: string; icon: string; group: string }[] = [
     ...(!q ? recent.map((h) => nav.find((n) => n.to === h)).filter(Boolean).slice(0, 4).map((n) => ({ key: `r${n!.to}`, label: n!.label, sub: n!.group, href: n!.to, icon: n!.icon, group: 'Recent' })) : []),
-    ...hits.map((h) => ({ key: `h${h.id}`, label: h.title, sub: `${h.kind} · ${h.sub ?? ''} · ${h.status.replace('_', ' ')}`, href: h.href, icon: { Project: 'folder', Story: 'log', Event: 'calendar', Opportunity: 'spark', Publication: 'book', Partner: 'partner', Page: 'layers' }[h.kind] ?? 'search', group: 'Content' })),
+    ...hits.map((h) => ({ key: `h${h.id}`, label: h.title, sub: `${h.kind} · ${h.sub ?? ''} · ${h.status.replace('_', ' ')}`, href: h.href, icon: { Project: 'folder', Story: 'log', Event: 'calendar', Opportunity: 'spark', Publication: 'book', Partner: 'partner', 'Team member': 'users', Page: 'layers' }[h.kind] ?? 'search', group: 'Content' })),
     ...pages.slice(0, q ? 6 : 12).map((n) => ({ key: `n${n.to}`, label: n.label, sub: n.group, href: n.to, icon: n.icon, group: 'Go to' })),
   ];
   useEffect(() => { setI(0); }, [q, hits.length]);
@@ -133,7 +137,7 @@ const typing = (t: EventTarget | null) => { const el = t as HTMLElement | null; 
 
 export function UserMenu({ onLogout }: { onLogout: () => void }) {
   const me = useMe(); const can = useCan();
-  const [open, setOpen] = useState(false); const [keys, setKeys] = useState(false);
+  const [open, setOpen] = useState(false); const [keys, setKeys] = useState(false); const [pwd, setPwd] = useState(false);
   // phones get a bottom sheet; it lives on <body> because the top bar's backdrop blur would trap a fixed element
   const [sheet, setSheet] = useState(() => typeof matchMedia !== 'undefined' && matchMedia('(max-width: 640px)').matches);
   useEffect(() => { const mq = matchMedia('(max-width: 640px)'); const f = () => setSheet(mq.matches); mq.addEventListener('change', f); return () => mq.removeEventListener('change', f); }, []);
@@ -167,6 +171,10 @@ export function UserMenu({ onLogout }: { onLogout: () => void }) {
   const to = (path: string) => () => { close(false); navigate(path); };
   const mod = isMac ? '⌘' : 'Ctrl';
   const groups: { label: string; items: MenuItem[] }[] = [
+    { label: 'Your account', items: [
+      { key: 'profile', label: 'My profile', icon: 'user', run: to('/studio/profile') },
+      { key: 'password', label: 'Change password', icon: 'lock', run: () => { close(false); setPwd(true); } },
+    ] },
     { label: 'Workspace', items: [
       can('users.read') && { key: 'users', label: 'Users & roles', icon: 'users', run: to('/studio/users') },
       can('audit.read') && { key: 'activity', label: 'Activity log', icon: 'log', run: to('/studio/activity') },
@@ -175,7 +183,6 @@ export function UserMenu({ onLogout }: { onLogout: () => void }) {
     { label: 'Help', items: [
       { key: 'search', label: 'Search Studio', icon: 'search', hint: <kbd>{mod} K</kbd>, run: () => { close(false); window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true })); } },
       { key: 'keys', label: 'Keyboard shortcuts', icon: 'dash', hint: <kbd>?</kbd>, run: () => { close(false); setKeys(true); } },
-      ...(me.siteUrl ? [{ key: 'site', label: 'View the website', icon: 'globe', hint: <Icon n="ext" className="am-ext" aria-hidden="true" />, href: me.siteUrl, run: () => close(false) }] : []),
     ] },
   ].filter((g) => g.items.length);
 
@@ -197,10 +204,15 @@ export function UserMenu({ onLogout }: { onLogout: () => void }) {
             : <button key={it.key} role="menuitem" tabIndex={-1} className="am-item" onClick={it.run}><Icon n={it.icon} /><span>{it.label}</span>{it.hint && <span className="am-hint" aria-hidden="true">{it.hint}</span>}</button>)}
         </div>)}
         <div className="am-sep" role="separator" />
-        <button role="menuitem" tabIndex={-1} className="am-item am-danger" onClick={() => { close(false); onLogout(); }}><Icon n="logout" /><span>Sign out</span></button>
+        {/* the public website opens in a new tab, so it stands apart from Studio's own pages */}
+        <div className="am-foot">
+          {me.siteUrl && <a role="menuitem" tabIndex={-1} className="am-site" href={me.siteUrl} target="_blank" rel="noopener" onClick={() => close(false)}><Icon n="globe" /><span><b>View the website</b><small>{me.siteUrl.replace(/^https?:\/\//, '').replace(/\/$/, '')}</small></span><Icon n="ext" className="am-ext" aria-hidden="true" /><span className="sr-only"> (opens in a new tab)</span></a>}
+          <button role="menuitem" tabIndex={-1} className="am-item am-danger" onClick={() => { close(false); onLogout(); }}><Icon n="logout" /><span>Sign out</span></button>
+        </div>
       </div>
     </>)}
     {keys && <ShortcutsDialog onClose={() => { setKeys(false); trigger.current?.focus(); }} />}
+    {pwd && <ChangeMyPassword onClose={() => { setPwd(false); trigger.current?.focus(); }} />}
   </div>;
 }
 

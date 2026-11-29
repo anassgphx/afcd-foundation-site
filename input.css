@@ -3328,3 +3328,14 @@ html[lang="en"] .nav-lang-cur::before { content: "EN"; } html[lang="fr"] .nav-la
 .tb-soc svg { width: 17px; height: 17px; }
 .tb-soc:hover { background: #000; border-color: #000; color: #fff; transform: translateY(-1px); }
 .tb-soc:focus-visible { outline: 2px solid #000; outline-offset: 2px; }
+
+/* Homepage section headers (.hd): a big bold title on the left and, where the section has one, its "All … ↗" link on the
+   right. Nothing else: the old number/label line and the description are no longer shown. */
+.hd { margin: 0; }
+.hd-row { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 24px; }
+.hd .sh-title, #who-we-are .sh-title, #get-involved .sh-title { font-size: clamp(30px, 4.4vw, 44px); font-weight: 700; line-height: 1.05; letter-spacing: -.035em; }
+.hd-more { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-size: 15px; font-weight: 600; color: #0A0A0A; white-space: nowrap; text-decoration: underline; text-decoration-color: #D6D3D1; text-underline-offset: 5px; }
+.hd-more:hover { text-decoration-color: #0A0A0A; }
+.hd-more:focus-visible { outline: 3px solid #0A0A0A; outline-offset: 3px; border-radius: 8px; }
+.on-dark .hd-more { color: #fff; text-decoration-color: rgba(255,255,255,.4); }
+[dir="rtl"] .hd-more .arr { display: inline-block; transform: scaleX(-1); }

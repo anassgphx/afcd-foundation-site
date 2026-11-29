@@ -1,58 +1,53 @@
-// The numbered section headers of the homepage (pill number, label, thin rule, right-hand caption or link) are Studio
-// fields: same data-sf markers, same review and publishing as the rest of the homepage. Uses the real page source.
+// Homepage section headers: a big bold title on the left and, where the section has one, its "All … ↗" link on the right.
+// The old "01 · LABEL ——— caption" lines and the descriptions are no longer shown (their text is kept as comments in the
+// page source, not as Studio fields). Titles and links stay Studio fields with the usual review and publishing. Uses the
+// real page source.
 import { describe, it, expect, afterEach, beforeEach } from 'vitest';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { makeApp, addUser, client } from './helpers.ts';
 import { readFields } from '../src/server/modules/home/fields.ts';
-import { applyFields, renderPage } from '../../lib/page-fields.mjs';
+import { renderPage } from '../../lib/page-fields.mjs';
 
 const SITE = resolve(__dirname, '../..');
 const SOURCE = readFileSync(join(SITE, 'src/pages/index.html'), 'utf8');
 const BODY = SOURCE.replace(/^---\n[\s\S]*?\n---\n/, '').trim();
-const HEAD = / data-sf="[a-z]+\.head\.[a-z]+"(?: data-sf-type="link")?/g;
 
-// What the homepage shows today, header by header (section id, field prefix, number, label, caption or link).
+// section id, field prefix, the "All …" link (or none)
 const HEADERS = [
-  ['who-we-are', 'about', '01', 'About AFCD Foundation', { meta: 'Who we are' }],
-  ['purpose', 'purpose', '02', 'Our Purpose', { meta: 'Mission · Vision · Values' }],
-  ['pillars', 'pillars', '03', 'Our Pillars', { link: { label: 'All pillars', href: 'pillars.html' } }],
-  ['projects', 'projects', '04', 'Featured Projects', { link: { label: 'All projects', href: 'projects.html' } }],
-  ['impact', 'impact', '05', 'Our Impact', { meta: 'Since 2007' }],
-  ['news', 'news', '06', 'News & Stories', { link: { label: 'All stories', href: 'news.html' } }],
-  ['events', 'events', '07', 'Upcoming Events', { link: { label: 'All events', href: 'events.html' } }],
-  ['partners', 'partners', '08', 'Our Partners', { link: { label: 'All partners', href: 'partners.html' } }],
-  ['get-involved', 'involved', '09', 'Get Involved', {}],
+  ['purpose', 'purpose', null],
+  ['pillars', 'pillars', { label: 'All pillars', href: 'pillars.html' }],
+  ['projects', 'projects', { label: 'All projects', href: 'projects.html' }],
+  ['impact', 'impact', null],
+  ['news', 'news', { label: 'All stories', href: 'news.html' }],
+  ['events', 'events', { label: 'All events', href: 'events.html' }],
+  ['partners', 'partners', { label: 'All partners', href: 'partners.html' }],
 ] as const;
 
-describe('homepage section headers: fields', () => {
-  it('every numbered header on the homepage is marked, in its own section, with today’s text as the default', () => {
-    expect(BODY.match(/<div class="sh-top[^"]*">/g)?.length).toBe(HEADERS.length);
+describe('homepage section headers: title and "All …" link only', () => {
+  it('shows no number/label line and no description on any section', () => {
+    const out = renderPage(BODY, undefined);
+    expect(out).not.toMatch(/class="sh-(top|num|label|meta|desc|aside)"/);
+    expect(out.match(/<div class="hd-row">/g)).toHaveLength(HEADERS.length);
+    // the removed text is kept in the source, word for word, as a comment
+    expect(SOURCE).toContain('<!-- header redesign, not shown: "01 · About AFCD Foundation · Who we are" -->');
+    expect(SOURCE).toContain('description: "Four areas of action shape every AFCD programme. Hover or tap a pillar to explore it."');
+  });
+
+  it('keeps each title and link as Studio fields, and drops the hidden ones', () => {
     const fields = readFields(SITE, 'index.html');
-    for (const [sectionId, p, num, label, right] of HEADERS) {
-      const own = fields.filter((f) => f.key.startsWith(`${p}.head.`));
-      expect(own.map((f) => [f.key, f.sectionId, f.default])).toEqual([
-        [`${p}.head.num`, sectionId, num],
-        [`${p}.head.label`, sectionId, label],
-        ...('meta' in right ? [[`${p}.head.meta`, sectionId, right.meta]] : []),
-        ...('link' in right ? [[`${p}.head.link`, sectionId, right.link]] : []),
-      ]);
-      expect(own.find((f) => f.key.endsWith('.num'))!.label).toBe('Header · number');
-      // the header comes first in its section's inspector
-      expect(fields.find((f) => f.sectionId === sectionId)!.key).toBe(`${p}.head.num`);
+    expect(fields.some((f) => /\.head\.(num|label|meta)$|\.desc$/.test(f.key))).toBe(false);
+    for (const [sectionId, p, link] of HEADERS) {
+      expect(fields.find((f) => f.key === `${p}.title`)).toMatchObject({ type: 'split', sectionId });
+      if (link) expect(fields.find((f) => f.key === `${p}.head.link`)).toMatchObject({ type: 'link', sectionId, default: link });
+      else expect(fields.some((f) => f.key === `${p}.head.link`)).toBe(false);
     }
   });
 
-  it('builds exactly today’s markup until something is edited', () => {
-    expect(renderPage(BODY, undefined)).toBe(applyFields(BODY.replace(HEAD, ''), {}));
-    expect(renderPage(BODY, undefined)).toContain('<div class="sh-top"><span class="sh-num">01</span><span class="sh-label">About AFCD Foundation</span><span class="sh-rule" aria-hidden="true"></span><span class="sh-meta">Who we are</span></div>');
-  });
-
-  it('applies edited text, escaped, and keeps the rule and the link arrow', () => {
-    const out = renderPage(BODY, { fields: { 'about.head.num': '1', 'about.head.label': 'About us & our <team>', 'about.head.meta': 'Since 2007', 'pillars.head.link': { label: 'Every pillar', href: 'pillars.html#youth' } } });
-    expect(out).toContain('<div class="sh-top"><span class="sh-num">1</span><span class="sh-label">About us &amp; our &lt;team&gt;</span><span class="sh-rule" aria-hidden="true"></span><span class="sh-meta">Since 2007</span></div>');
-    expect(out).toContain('<a href="pillars.html#youth" class="sh-link">Every pillar <span class="arr" aria-hidden="true">↗</span></a>');
-    expect(out).toContain('<span class="sh-num">02</span><span class="sh-label">Our Purpose</span>');   // others untouched
+  it('builds the title left and the link right; edits are escaped', () => {
+    const out = renderPage(BODY, { fields: { 'pillars.title': { main: 'What we do <today>', soft: '' }, 'pillars.head.link': { label: 'Every pillar', href: 'pillars.html#youth' } } });
+    expect(out).toContain('<div class="hd-row"><h2 class="sh-title">What we do &lt;today&gt;</h2><a href="pillars.html#youth" class="hd-more">Every pillar <span class="arr" aria-hidden="true">↗</span></a></div>');
+    expect(out).toContain('<a href="news.html" class="hd-more">All stories <span class="arr" aria-hidden="true">↗</span></a>');
     expect(out).not.toContain('data-sf');
   });
 });
@@ -66,27 +61,17 @@ describe('homepage section headers: review and publishing', () => {
     writeFileSync(join(h.siteRoot, 'src/pages/index.html'), SOURCE);
   });
 
-  it('the Homepage editor offers the header fields', async () => {
+  it('refuses the removed fields, markup and unsafe links', async () => {
     const ed = await client(h.app, 'ed@afcd.test');
-    const { body } = await ed.get('/home');
-    expect(body.fields.filter((f: any) => f.key.startsWith('about.head.')).map((f: any) => [f.key, f.type, f.default])).toEqual([
-      ['about.head.num', 'text', '01'], ['about.head.label', 'text', 'About AFCD Foundation'], ['about.head.meta', 'text', 'Who we are'],
-    ]);
-  });
-
-  it('refuses markup, empty text and over-long text', async () => {
-    const ed = await client(h.app, 'ed@afcd.test');
-    expect((await ed.put('/home', { 'about.head.num': '12345' })).status).toBe(422);
-    expect((await ed.put('/home', { 'about.head.label': '' })).status).toBe(422);
-    expect((await ed.put('/home', { 'about.head.label': 'x'.repeat(61) })).status).toBe(422);
-    expect((await ed.put('/home', { 'about.head.meta': '<b>Who</b>' })).status).toBe(422);
+    expect((await ed.put('/home', { 'about.head.label': 'About' })).status).toBe(422);   // no longer a field
+    expect((await ed.put('/home', { 'impact.desc': 'Text' })).status).toBe(422);
+    expect((await ed.put('/home', { 'news.title': { main: '<b>News</b>', soft: '' } })).status).toBe(422);
     expect((await ed.put('/home', { 'pillars.head.link': { label: 'All', href: 'javascript:alert(1)' } })).status).toBe(422);
-    expect((await ed.put('/home', { 'involved.head.meta': 'Join' })).status).toBe(422);   // that header has no caption
   });
 
-  it('goes through review before it is published, then back to the page’s own text', async () => {
+  it('a title and a link go through review before they are published', async () => {
     const ed = await client(h.app, 'ed@afcd.test'), rev = await client(h.app, 'rev@afcd.test'), admin = await client(h.app, 'admin@afcd.test');
-    const edits = { 'about.head.num': '1', 'about.head.label': 'About the Foundation', 'about.head.meta': 'Our story', 'news.head.link': { label: 'Every story', href: 'news.html' } };
+    const edits = { 'news.title': { main: 'Latest from the field', soft: '' }, 'news.head.link': { label: 'Every story', href: 'news.html' } };
     expect((await ed.put('/home', edits)).status).toBe(200);
     expect((await admin.post('/home/publish')).status).not.toBe(200);   // not approved yet
     expect((await ed.post('/home/transition', { action: 'submit' })).status).toBe(200);
@@ -96,13 +81,6 @@ describe('homepage section headers: review and publishing', () => {
     expect(pub.status).toBe(200);
     const entry = JSON.parse(readFileSync(join(h.siteRoot, 'src/data/page-fields.json'), 'utf8')).pages['index.html'];
     expect(entry).toMatchObject({ revision: pub.body.revisionId, fields: edits });
-    const out = renderPage(BODY, entry);
-    expect(out).toContain('<span class="sh-num">1</span><span class="sh-label">About the Foundation</span><span class="sh-rule" aria-hidden="true"></span><span class="sh-meta">Our story</span>');
-    expect(out).toContain('class="sh-link">Every story <span class="arr"');
-
-    // a reset field is dropped from the stored values, so that header goes back to the page's own text
-    expect((await ed.put('/home', { ...edits, 'about.head.label': null })).status).toBe(200);
-    expect((await ed.get('/home')).body.content.values).not.toHaveProperty('about.head.label');
-    expect((await admin.post('/home/unpublish')).status).toBe(200);
+    expect(renderPage(BODY, entry)).toContain('<div class="hd-row"><h2 class="sh-title">Latest from the field</h2><a href="news.html" class="hd-more">Every story <span class="arr"');
   });
 });

@@ -3311,3 +3311,17 @@ html[lang="en"] .nav-lang-cur::before { content: "EN"; } html[lang="fr"] .nav-la
 .nav-lang-i:hover { background: #F4F4F3; }
 .nav-lang-i[aria-current="true"] { background: #000; color: rgba(255,255,255,.6); }
 .nav-lang-i[aria-current="true"]::after { color: #fff; }
+
+/* Top bar, stronger: a taller bar, larger contact details, the Open calls button at full size, and the social links as
+   clear round buttons (the top bar now holds only contact, Open calls and social; menus live in the main bar) */
+.topbar > .wrap { height: 52px; }
+.topbar-light .tb-link { height: 36px; gap: 8px; padding: 0 12px; font-size: 13.5px; font-weight: 500; color: #1C1917; }
+.topbar-light .tb-link svg { width: 16px; height: 16px; color: #57534E; }
+.tb-super-in { height: 36px; gap: 10px; padding: 0 16px 0 14px; font-size: 13.5px; }
+.tb-super-pulse { width: 8px; height: 8px; }
+.tb-super-arr { width: 16px; height: 16px; }
+.tb-socs { gap: 8px; }
+.tb-soc { width: 36px; height: 36px; border: 1px solid #E7E5E4; background: #fff; color: #1C1917; transition: background-color .2s ease, color .2s ease, border-color .2s ease, transform .2s ease; }
+.tb-soc svg { width: 17px; height: 17px; }
+.tb-soc:hover { background: #000; border-color: #000; color: #fff; transform: translateY(-1px); }
+.tb-soc:focus-visible { outline: 2px solid #000; outline-offset: 2px; }

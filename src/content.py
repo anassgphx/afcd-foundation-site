@@ -70,10 +70,9 @@ ACTIVITIES = [
     'Intercultural learning and international cooperation activities.',
 ]
 SOCIALS = [
-    ('Facebook', 'https://www.facebook.com/afcdfoundation'),
+    ('Facebook', 'https://www.facebook.com/afcd.foundation'),
     ('Instagram', 'https://www.instagram.com/afcd.foundation'),
     ('LinkedIn', 'https://www.linkedin.com/company/afcd-foundation'),
-    ('X', 'https://x.com/afcd_foundation'),
 ]
 
 PILLARS = [
@@ -2759,7 +2758,7 @@ def contact():
       <fieldset class="ct-step mt-6">
         <legend class="ct-step-h"><span class="ct-step-n">3</span>Your message</legend>
         <label class="ct-field mt-3"><span class="sr-only">Message</span><textarea name="message" rows="4" maxlength="1000" placeholder="Write your message…" required></textarea></label>
-        <div class="mt-2 flex items-start justify-between gap-4"><label class="ct-consent"><input type="checkbox" name="consent" required><span>I agree that AFCD Foundation may use these details to reply to my message. See our <a href="privacy.html" class="underline underline-offset-2">Privacy Policy</a>.</span></label><span class="shrink-0 pt-0.5 text-[12px] text-ink-mid"><span class="ct-count">0</span> / 1000</span></div>
+        <div class="mt-2 flex items-start justify-between gap-4"><label class="ct-consent"><input type="checkbox" name="consent" required><span>I agree that AFCD Foundation may use these details to reply to my message. See our <a href="#privacy" class="underline underline-offset-2">Privacy Policy</a>.</span></label><span class="shrink-0 pt-0.5 text-[12px] text-ink-mid"><span class="ct-count">0</span> / 1000</span></div>
       </fieldset>
 
       <input type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" class="hp">
@@ -2795,7 +2794,7 @@ def contact():
 
 <section class="border-t border-ink-light py-14 lg:py-16">
   <div class="wrap grid gap-4 md:grid-cols-2">
-    <div id="privacy" class="scroll-mt-28 rounded-[28px] border border-ink-light p-6 md:p-8"><p class="label text-ink-mid">Privacy Policy</p><p class="mt-4 text-[15px] leading-relaxed text-ink-dark">How AFCD Foundation handles messages sent through this website is explained on the privacy policy page.</p><a class="link-arrow mt-5" href="privacy.html">Read the privacy policy <span class="arr" aria-hidden="true">↗</span></a></div>
+    <div id="privacy" class="scroll-mt-28 rounded-[28px] border border-ink-light p-6 md:p-8"><p class="label text-ink-mid">Privacy Policy</p><p class="mt-4 text-[15px] leading-relaxed text-ink-dark">AFCD Foundation’s privacy policy will be published here.</p>{placeholder_note('Text to be supplied by AFCD.')}</div>
     <div id="accessibility" class="scroll-mt-28 rounded-[28px] border border-ink-light p-6 md:p-8"><p class="label text-ink-mid">Accessibility</p><p class="mt-4 text-[15px] leading-relaxed text-ink-dark">We aim for this website to meet WCAG 2.2 AA. If something doesn’t work for you, please tell us by phone or using the form above.</p></div>
   </div>
 </section>'''

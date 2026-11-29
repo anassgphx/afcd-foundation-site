@@ -106,8 +106,10 @@ function parse(file) {
 // {{cur:about}} -> "is-current" on the active item; {{aria:about}} -> aria-current on links
 // Top-bar "Open calls" button: the Opportunities page once Studio has published one, else the programmes on Get Involved.
 const OPPS_HREF = existsSync(join(SRC, 'pages', 'opportunities.html')) ? 'opportunities.html' : 'get-involved.html#programs';
-// Top-bar "Publications" button, next to Open calls: only once Studio has published a publication (publications.html exists).
-const PUBS_LINK = existsSync(join(SRC, 'pages', 'publications.html'))
+// Top-bar "Publications" button, next to Open calls: only once Studio has published a publication (publications.html exists),
+// and only while the main menu (Studio → Menus) has no item of its own for the Publications page.
+const MENU_HAS_PUBS = !!MENU?.header?.items?.some((it) => /^publications\.html(#|$)/.test(it.href || ''));
+const PUBS_LINK = !MENU_HAS_PUBS && existsSync(join(SRC, 'pages', 'publications.html'))
   ? '<a class="tb-pub" href="publications.html"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 2H4.5a1.2 1.2 0 0 0-1.2 1.2v9.6A1.2 1.2 0 0 0 4.5 14h7a1.2 1.2 0 0 0 1.2-1.2V5.2Z"/><path d="M9.5 2v3.2h3.2M6 8.5h4M6 11h2.5"/></svg>Publications</a>'
   : '';
 

@@ -767,9 +767,12 @@ body.mega-open #mega-scrim { opacity: 1; visibility: visible; transition-delay: 
   .pcard[data-pos="0"] { left: 0; transform: scale(1); z-index: 30; box-shadow: 0 1px 0 rgba(0,0,0,.04), 0 24px 48px -32px rgba(0,0,0,.35); }
   .pcard[data-pos="1"] { left: 11%; transform: scale(.955); z-index: 20; }
   .pcard[data-pos="2"] { left: 22%; transform: scale(.91); z-index: 10; }
-  [dir="rtl"] .pcard[data-pos="0"] { left: 22%; }
-  [dir="rtl"] .pcard[data-pos="1"] { left: 11%; }
-  [dir="rtl"] .pcard[data-pos="2"] { left: 0; }
+  /* Arabic: the grid starts at the right edge, so the front card sits flush right and the others peek out to its left */
+  [dir="rtl"] .pcard { left: auto; transition: transform .6s cubic-bezier(.2,.7,.2,1), right .6s cubic-bezier(.2,.7,.2,1), filter .6s ease, box-shadow .6s ease; }
+  [dir="rtl"] .pcard[data-pos="0"] { left: auto; right: 0; }
+  [dir="rtl"] .pcard[data-pos="1"] { left: auto; right: 11%; }
+  [dir="rtl"] .pcard[data-pos="2"] { left: auto; right: 22%; }
+  [dir="rtl"] .pcard-spine-arr { transform: scaleX(-1); }   /* the arrow points the way the cards move */
   .pcard .pcard-body { transition: opacity .35s ease; }
   .pcard:not([data-pos="0"]) .pcard-body { opacity: 0; pointer-events: none; }
   .pcard .pcard-spine { opacity: 0; transition: opacity .35s ease .15s; }

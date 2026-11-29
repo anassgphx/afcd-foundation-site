@@ -563,7 +563,7 @@
       '<button class="pcard-spine pcard-spine-btn pointer-events-none absolute inset-y-0 right-0 z-[2] flex w-[14.1%] flex-col justify-between p-6 text-left rtl:left-0 rtl:right-auto rtl:text-right" aria-label="Show project ' + p.n + ': ' + p.name + '" tabindex="-1">' +
         '<span class="text-[22px] font-medium tabular-nums">' + p.n + '</span>' +
         '<span class="block origin-bottom-left text-lg font-semibold tracking-[-0.02em] [writing-mode:vertical-rl] rotate-180 self-start">' + p.name + '</span>' +
-        '<span class="grid h-10 w-10 place-items-center rounded-full bg-white/60 text-base" aria-hidden="true">→</span>' +
+        '<span class="pcard-spine-arr grid h-10 w-10 place-items-center rounded-full bg-white/60 text-base" aria-hidden="true">→</span>' +
       '</button>' +
       '<div class="pcard-body flex h-full flex-col p-6 md:p-8 lg:p-10">' +
         '<header class="flex flex-wrap items-center justify-between gap-4">' +

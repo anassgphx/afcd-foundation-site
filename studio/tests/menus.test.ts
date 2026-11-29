@@ -37,6 +37,19 @@ describe('menu model', () => {
     expect(norm(r.header)).toBe(norm(head));
     expect(norm(r.footer)).toBe(norm(foot));
   });
+
+  it('the top bar button: an empty link keeps the automatic one; a set link and texts replace it, escaped', () => {
+    const head = readFileSync(join(SITE, 'src/partials/header.html'), 'utf8'), foot = readFileSync(join(SITE, 'src/partials/footer.html'), 'utf8');
+    const m = readMenus(head, foot) as any;
+    expect(m.header.calls).toEqual({ label: '', sub: '', href: '' });
+    expect(renderMenus(head, foot, m).header).toContain('<a class="tb-super" href="{{opps_href}}">');   // build.mjs fills it in
+    m.header.calls = { label: 'Call for applications', sub: 'Apply by 30 Dec', href: 'https://afcdfoundation.com/apply/youth-lab?x=1&y=2' };
+    const out = renderMenus(head, foot, m).header;
+    expect(out).toContain('<a class="tb-super" href="https://afcdfoundation.com/apply/youth-lab?x=1&amp;y=2">');
+    expect(out).toContain('<span class="tb-super-pulse" aria-hidden="true"></span>Call for applications<span class="tb-super-sep"');
+    expect(out).toContain('<span class="tb-super-sub">Apply by 30 Dec</span>');
+    expect(menuLinks(m)).toContainEqual({ where: 'Top bar button', href: 'https://afcdfoundation.com/apply/youth-lab?x=1&y=2' });
+  });
 });
 
 describe('Menus workflow', () => {

@@ -3339,3 +3339,30 @@ html[lang="en"] .nav-lang-cur::before { content: "EN"; } html[lang="fr"] .nav-la
 .hd-more:focus-visible { outline: 3px solid #0A0A0A; outline-offset: 3px; border-radius: 8px; }
 .on-dark .hd-more { color: #fff; text-decoration-color: rgba(255,255,255,.4); }
 [dir="rtl"] .hd-more .arr { display: inline-block; transform: scaleX(-1); }
+
+/* Hero slider tabs in their pillar colours (the brand colours of the footer dots and pillar cards), by position:
+   01 Youth pink, 02 Women's blue, 03 Environment green, 04 Digital yellow. A dot on the label line of every tab; the
+   active tab adds a coloured top bar and border, and the slider's progress bar fills in its colour. Text stays white. */
+.hxb-ch:nth-child(1), .hx-bars .hx-bar:nth-child(1) { --pc: #FFB2B9; }
+.hxb-ch:nth-child(2), .hx-bars .hx-bar:nth-child(2) { --pc: #A8DDFB; }
+.hxb-ch:nth-child(3), .hx-bars .hx-bar:nth-child(3) { --pc: #82E591; }
+.hxb-ch:nth-child(4), .hx-bars .hx-bar:nth-child(4) { --pc: #FBE38A; }
+.hxb-ch b { display: flex; align-items: center; gap: 8px; color: rgba(255,255,255,.8); }
+.hxb-ch b::before { content: ""; flex: none; width: 9px; height: 9px; border-radius: 9999px; background: var(--pc, #fff); box-shadow: 0 0 0 2px rgba(0,0,0,.25); }
+.hxb-ch small { color: rgba(255,255,255,.8); }
+.hxb-ch.is-on { border-color: var(--pc, rgba(255,255,255,.5)); box-shadow: inset 0 3px 0 var(--pc, transparent); }
+.hxb-ch.is-on b { color: #fff; }
+.hx-bars .hx-bar i { background: var(--pc, #fff); }
+.hxb-ch:focus-visible { outline: 3px solid var(--pc, #fff); outline-offset: 3px; }
+/* darker glass behind the tabs so their text keeps WCAG AA contrast over bright photos */
+.hxb-ch { background: rgba(12,10,9,.46); border-color: rgba(255,255,255,.16); }
+.hxb-ch:hover { background: rgba(12,10,9,.56); }
+.hxb-ch.is-on { background: rgba(12,10,9,.58); }
+
+/* a calmer hero: about 18% smaller title, intro and buttons (tap targets stay 44px+) */
+.hx-title { font-size: clamp(32px, 3.6vw, 54px); margin-top: 16px; }
+.hx-text { margin-top: 14px; font-size: 16px; }
+.hx-ctas { margin-top: 22px; gap: 12px 22px; }
+.hx-btn { min-height: 46px; padding: 0 20px; font-size: 14.5px; }
+.hx-link { min-height: 44px; font-size: 14.5px; }
+@media (max-width: 767px) { .hx-text { font-size: 15px; } }

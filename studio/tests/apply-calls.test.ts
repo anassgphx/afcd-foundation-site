@@ -170,8 +170,13 @@ describe('apply calls', () => {
     await mgr.post(`/apply/calls/${id}/transition`, { action: 'close', reason: 'Done' });
     expect((await mgr.post(`/apply/calls/${id}/transition`, { action: 'pause', reason: 'x y z' })).status).toBe(409);
     expect((await mgr.post(`/apply/calls/${id}/transition`, { action: 'start_evaluation' })).body.status).toBe('under_evaluation');
-    expect((await mgr.post(`/apply/calls/${id}/transition`, { action: 'reopen', reason: 'Nope', closesLocal: '2099-04-01T23:59' })).status).toBe(409);
+    // a call under evaluation can still be reopened on purpose (a second intake), with a reason and a new deadline
+    expect((await mgr.post(`/apply/calls/${id}/transition`, { action: 'reopen', reason: 'Second intake', closesLocal: '2099-04-01T23:59' })).body.status).toBe('open');
+    expect((await detail(id)).history.events[0]).toMatchObject({ kind: 'reopen', reason: 'Second intake' });
+    await mgr.post(`/apply/calls/${id}/transition`, { action: 'close', reason: 'Done' });
+    expect((await mgr.post(`/apply/calls/${id}/transition`, { action: 'start_evaluation' })).body.status).toBe('under_evaluation');
     expect((await mgr.post(`/apply/calls/${id}/transition`, { action: 'complete' })).body.status).toBe('completed');
+    expect((await mgr.post(`/apply/calls/${id}/transition`, { action: 'reopen', reason: 'Nope', closesLocal: '2099-04-01T23:59' })).status).toBe(409);   // not once completed
     expect((await mgr.post(`/apply/calls/${id}/transition`, { action: 'archive' })).body.status).toBe('archived');
     expect((await mgr.post(`/apply/calls/${id}/transition`, { action: 'restore' })).body.status).toBe('completed');
   });

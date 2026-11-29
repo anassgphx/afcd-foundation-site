@@ -237,7 +237,7 @@ export const ACTIONS: Record<string, Rule> = {
   resume: { from: ['paused'], perm: 'apply.call.publish', label: 'Resume' },
   extend: { from: ['open', 'paused'], perm: 'apply.call.publish', label: 'Extend deadline', reason: 'required', deadline: true },
   close: { from: ['open', 'paused'], perm: 'apply.call.publish', label: 'Close now', reason: 'required' },
-  reopen: { from: ['closed'], perm: 'apply.call.publish', label: 'Reopen', reason: 'required', deadline: true },
+  reopen: { from: ['closed', 'under_evaluation'], perm: 'apply.call.publish', label: 'Reopen', reason: 'required', deadline: true },
   start_evaluation: { from: ['closed'], perm: 'apply.call.manage', label: 'Start evaluation' },
   complete: { from: ['under_evaluation'], perm: 'apply.call.manage', label: 'Mark completed' },
   archive: { from: ['draft', 'changes_requested', 'approved', 'completed'], perm: 'apply.call.manage', label: 'Archive' },

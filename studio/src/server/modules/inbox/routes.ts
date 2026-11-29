@@ -57,6 +57,7 @@ export function registerInboxRoutes(api: Hono<Env>) {
   api.put('/inbox/mail/settings', perm('forms.manage'), async (c) => c.json(await MAIL.saveMailSettings(c.var.db, c.var.cfg, me(c), await c.req.json())));
   api.post('/inbox/mail/test', perm('forms.manage'), async (c) => c.json(await MAIL.sendTest(c.var.db, c.var.cfg, me(c))));
   api.post('/inbox/messages/:id/send', perm('forms.manage'), async (c) => c.json(await MAIL.sendReply(c.var.db, c.var.cfg, me(c), c.req.param('id'), await c.req.json())));
+  api.post('/inbox/messages/:id/preview', perm('forms.manage'), async (c) => c.json(await MAIL.previewReply(c.var.db, me(c), c.req.param('id'), await c.req.json())));
 
   // Contact form confirmation ("we received your message"): texts, on/off, preview with example values, a test to yourself
   api.get('/inbox/ack', perm('forms.read'), async (c) => c.json({ ...(await ACK.view(c.var.db, c.var.cfg)), canEdit: can(c.var.user!.role, 'forms.manage') }));

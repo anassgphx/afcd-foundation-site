@@ -159,3 +159,16 @@ export async function sendReply(db: DB, cfg: Config, me: Me, id: string, raw: un
   await audit(db, me, 'inbox.reply_sent', { type: 'submission', id }, 'Sent an email reply to a contact message');   // never the text or address
   return { ok: true };
 }
+
+/** The reply as it will be sent (subject, branded HTML and text), for the composer's preview. Sends and records nothing. */
+export async function previewReply(db: DB, me: Me, id: string, raw: unknown) {
+  const r = replySchema.safeParse(raw);
+  if (!r.success) throw new AppError(422, r.error.issues[0]?.message ?? 'Check the reply.');
+  if (!z.string().uuid().safeParse(id).success) throw new AppError(404, 'Message not found.');
+  const [m] = await db.select({ id: formSubmissions.id }).from(formSubmissions).where(and(eq(formSubmissions.id, id), eq(formSubmissions.formKey, 'contact')));
+  if (!m) throw new AppError(404, 'Message not found.');
+  const [u] = await db.select({ name: users.name }).from(users).where(eq(users.id, me.id));
+  const msg = await compose(db, { subject: r.data.subject, body: r.data.body, heading: r.data.heading, preheader: r.data.preheader, button: r.data.button ?? null, details: r.data.details ?? null },
+    await senderVars(db, { name: u?.name ?? '' }));
+  return { subject: r.data.subject, ...msg };
+}

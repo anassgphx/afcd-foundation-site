@@ -44,6 +44,14 @@
 .cm-box { display: grid; gap: 8px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-sm); }
 .cm-box h3 { margin: 0; font-size: 14px; }
 .cm-box p { margin: 0; font-size: 12.5px; }
+.cm-stages { display: flex; flex-wrap: wrap; gap: 6px; }
+.cm-stage { padding: 6px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface, #fff); font: inherit; font-size: 13px; color: var(--ink-2); cursor: pointer; }
+.cm-stage:hover { border-color: var(--faint); }
+.cm-stage.on { background: var(--ink, #0C0A09); border-color: var(--ink, #0C0A09); color: #fff; }
+.cm-group { display: grid; gap: 6px; }
+.cm-group + .cm-group { margin-top: 8px; }
+.cm-group h3 { margin: 0; font-size: 14px; }
+.cm-group > p { margin: 0; font-size: 12.5px; }
 .cm-body { white-space: pre-wrap; font: inherit; font-size: 13px; background: var(--sunken); border-radius: var(--r-sm); padding: 10px 12px; margin: 0; max-height: 320px; overflow: auto; }
 .cm-sent { background: var(--ok-bg); color: var(--ok); }
 .cm-queued, .cm-sending { background: var(--info-bg); color: var(--info); }

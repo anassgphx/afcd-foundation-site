@@ -1146,7 +1146,7 @@ export type MessageVariant = { subject: string; body: string };
 export const applyMessageTemplates = pgTable('apply_message_templates', {
   id: id(),
   callId: uuid('call_id').references(() => applyCalls.id, { onDelete: 'cascade' }),   // null = default for every call
-  key: text('key').notNull(),                                    // receipt | decision_selected | decision_waitlisted | decision_not_selected
+  key: text('key').notNull(),                                    // receipt | stage_* | decision_selected | decision_waitlisted | decision_not_selected
   variants: jsonb('variants').$type<Partial<Record<'en' | 'fr' | 'ar', MessageVariant>>>().notNull(),
   rev: integer('rev').notNull().default(1),
   updatedBy: uuid('updated_by').references(() => users.id, { onDelete: 'set null' }),
@@ -1156,7 +1156,7 @@ export const applyMessageTemplates = pgTable('apply_message_templates', {
 export const applyMessageBatches = pgTable('apply_message_batches', {
   id: id(),
   callId: uuid('call_id').notNull().references(() => applyCalls.id, { onDelete: 'cascade' }),
-  kind: text('kind').notNull(),                                  // decision | custom
+  kind: text('kind').notNull(),                                  // decision | stage | custom
   count: integer('count').notNull(),
   subject: text('subject').notNull().default(''),
   queuedBy: uuid('queued_by').references(() => users.id, { onDelete: 'set null' }),
@@ -1169,7 +1169,7 @@ export const applyMessages = pgTable('apply_messages', {
   submissionId: uuid('submission_id').notNull().references(() => applySubmissions.id, { onDelete: 'cascade' }),
   decisionId: uuid('decision_id').references(() => applyDecisions.id, { onDelete: 'set null' }),
   batchId: uuid('batch_id').references(() => applyMessageBatches.id, { onDelete: 'set null' }),
-  kind: text('kind').notNull(),                                  // receipt | decision | custom
+  kind: text('kind').notNull(),                                  // receipt | decision | stage | custom
   dedupeKey: text('dedupe_key').notNull(),
   toEmail: text('to_email').notNull(),
   lang: text('lang').notNull().default('en'),

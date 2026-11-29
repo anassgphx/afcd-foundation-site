@@ -20,6 +20,7 @@ async function openCall() {
   await mgr.post(`/apply/calls/${id}/transition`, { action: 'submit' });
   await rev.post(`/apply/calls/${id}/transition`, { action: 'approve' });
   expect((await mgr.post(`/apply/calls/${id}/transition`, { action: 'schedule' })).body.status).toBe('open');
+  await mgr.put(`/apply/calls/${id}/receipts`, { enabled: false });   // only the emails each test queues are counted
   return { id, mgr };
 }
 

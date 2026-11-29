@@ -274,6 +274,13 @@
       "when": 1795963095816,
       "tag": "0038_user_avatar",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1795970294686,
+      "tag": "0039_apply_receipts_default_on",
+      "breakpoints": true
     }
   ]
 }

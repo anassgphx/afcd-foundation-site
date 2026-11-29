@@ -1,9 +1,10 @@
 // AFCD Apply communications: templates with escaped variables, receipts, decision notices only after approval, bulk
 // messages one per applicant, a queue with retries, delivery status and no duplicates. No real email is ever sent.
 import { describe, it, expect, afterEach, beforeEach } from 'vitest';
-import { eq } from 'drizzle-orm';
+import { readFileSync } from 'node:fs';
+import { eq, inArray, sql } from 'drizzle-orm';
 import { makeApp, addUser, client } from './helpers.ts';
-import { applyDecisions, applyMessages, applySubmissions, users } from '../src/server/db/schema.ts';
+import { applyCalls, applyDecisions, applyMessages, applySubmissions, auditLog, users } from '../src/server/db/schema.ts';
 import { saveMailSettings, setSender, type SendInput } from '../src/server/modules/inbox/mail.ts';
 import { processQueue, render } from '../src/server/modules/apply/messages.ts';
 
@@ -38,6 +39,7 @@ describe('apply communications', () => {
     await mgr.post(`/apply/calls/${callId}/transition`, { action: 'submit' });
     await rv.post(`/apply/calls/${callId}/transition`, { action: 'approve' });
     await mgr.post(`/apply/calls/${callId}/transition`, { action: 'schedule' });
+    await mgr.put(`/apply/calls/${callId}/receipts`, { enabled: false });   // each test switches receipts on when it needs them
   });
   const smtpOn = async () => {
     const [u] = await h!.db.select().from(users).where(eq(users.email, 'mgr@afcd.test'));
@@ -68,6 +70,51 @@ describe('apply communications', () => {
     expect(sent[0].html).toContain('&lt;b&gt;Bold&lt;/b&gt; &amp; Co');
     expect(sent[0].html).toContain('<html lang="fr"');                       // the layout follows the applicant's language
     expect((await h!.db.select().from(applyMessages))[0]).toMatchObject({ status: 'sent', attempts: 1 });
+  });
+
+  it('the confirmation email is on for new and copied calls, switchable, and never sent for applications already in', async () => {
+    // a new call and a copy of one with receipts off both start with the confirmation email on
+    const fresh = (await mgr.post('/apply/calls', { title: 'Youth 2100', slug: 'youth-2100', summary: 'A programme.', description: DESC, eligibility: ['Aged 18 to 30'], opensLocal: '2026-01-01T09:00',
+      closesLocal: '2099-02-15T23:59', contactEmail: 'apply@afcd.test', privacyNotice: 'We collect your name, contact details and answers to assess your application, then delete them after a year.' })).body.id;
+    expect((await mgr.get(`/apply/calls/${fresh}`)).body.receiptEnabled).toBe(true);
+    expect((await mgr.get(`/apply/calls/${callId}`)).body.receiptEnabled).toBe(false);
+    const copy = (await mgr.post(`/apply/calls/${callId}/duplicate`)).body.id;
+    expect((await mgr.get(`/apply/calls/${copy}`)).body.receiptEnabled).toBe(true);
+    // switching it on later sends nothing for applications already in; only new ones get it
+    const before = await apply(30);
+    expect(await h!.db.select().from(applyMessages)).toEqual([]);
+    expect((await mgr.put(`/apply/calls/${callId}/receipts`, { enabled: true })).body.enabled).toBe(true);
+    expect(await h!.db.select().from(applyMessages)).toEqual([]);
+    const after = await apply(31);
+    const ms = await h!.db.select().from(applyMessages);
+    expect(ms.map((m) => [m.kind, m.toEmail])).toEqual([['receipt', 'a31@example.org']]);
+    expect(ms[0].body).toContain(after);
+    expect(ms[0].body).not.toContain(before);
+  });
+
+  it('migration 0039: switches receipts on for calls not closed yet unless someone chose, and its rollback undoes exactly that', async () => {
+    const mk = async (slug: string, status: string, receipt = false) => {
+      const [c] = await h!.db.insert(applyCalls).values({ reference: `AFCD-T-${slug}`, slug, title: slug, summary: 's', description: DESC, contactEmail: 'apply@afcd.test', privacyNotice: 'p', status: status as never, receiptEnabled: receipt }).returning();
+      return c.id;
+    };
+    const ids = { draft: await mk('m-draft', 'draft'), open: await mk('m-open', 'open'), paused: await mk('m-paused', 'paused'), scheduled: await mk('m-sched', 'scheduled'),
+      chose: await mk('m-chose', 'open'), closed: await mk('m-closed', 'closed'), evaluating: await mk('m-eval', 'under_evaluation'), completed: await mk('m-done', 'completed'), archived: await mk('m-arch', 'archived') };
+    // someone switched receipts off on purpose for "chose" (the toggle records apply.receipts in the audit log)
+    await mgr.put(`/apply/calls/${ids.chose}/receipts`, { enabled: false });
+    const [, update] = readFileSync(new URL('../drizzle/0039_apply_receipts_default_on.sql', import.meta.url), 'utf8').split('--> statement-breakpoint');
+    await h!.db.execute(sql.raw(update));
+    const state = async () => Object.fromEntries((await h!.db.select({ id: applyCalls.id, on: applyCalls.receiptEnabled }).from(applyCalls).where(inArray(applyCalls.id, Object.values(ids))))
+      .map((r) => [Object.entries(ids).find(([, v]) => v === r.id)![0], r.on]));
+    expect(await state()).toEqual({ draft: true, open: true, paused: true, scheduled: true, chose: false, closed: false, evaluating: false, completed: false, archived: false });
+    const [log] = await h!.db.select().from(auditLog).where(eq(auditLog.action, 'apply.receipts.default_on'));
+    expect(((log.meta as { calls: string[] }).calls).sort()).toEqual([ids.draft, ids.open, ids.paused, ids.scheduled].sort());
+    expect(await h!.db.select().from(applyMessages)).toEqual([]);                                   // nothing is sent by the migration
+    // after the migration someone switches "open" off and on again: the rollback leaves that choice alone
+    await mgr.put(`/apply/calls/${ids.open}/receipts`, { enabled: false });
+    await mgr.put(`/apply/calls/${ids.open}/receipts`, { enabled: true });
+    const down = readFileSync(new URL('../drizzle/recovery/0039_apply_receipts_default_on_down.sql', import.meta.url), 'utf8');
+    await (h!.db as unknown as { $client: { exec: (q: string) => Promise<unknown> } }).$client.exec(down.replace(/^DELETE FROM "drizzle".*$/m, ''));
+    expect(await state()).toMatchObject({ draft: false, paused: false, scheduled: false, open: true, chose: false, closed: false });
   });
 
   it('waits while email is not set up, retries with backoff, then marks failures', async () => {

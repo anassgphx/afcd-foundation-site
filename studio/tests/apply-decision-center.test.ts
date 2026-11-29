@@ -38,6 +38,7 @@ describe('decision center', () => {
     await mgr.post(`/apply/calls/${callId}/transition`, { action: 'submit' });
     await rv.post(`/apply/calls/${callId}/transition`, { action: 'approve' });
     await mgr.post(`/apply/calls/${callId}/transition`, { action: 'schedule' });
+    await mgr.put(`/apply/calls/${callId}/receipts`, { enabled: false });   // only the decision email is counted here
   });
 
   it('shows the whole application with its decisions and the call’s places', async () => {

@@ -968,7 +968,7 @@ export const applyCalls = pgTable('apply_calls', {
   seoTitle: text('seo_title').notNull().default(''),
   seoDescription: text('seo_description').notNull().default(''),
   unlisted: boolean('unlisted').notNull().default(false),      // reachable by link only: noindex, not in the sitemap
-  receiptEnabled: boolean('receipt_enabled').notNull().default(false),   // email a receipt after each application (0032)
+  receiptEnabled: boolean('receipt_enabled').notNull().default(true),    // email a receipt after each application (0032; on by default since 0039)
   status: applyCallStatusEnum('status').notNull().default('draft'),
   rev: integer('rev').notNull().default(1),                     // optimistic concurrency: every save must send the rev it loaded
   approvedRevisionId: uuid('approved_revision_id'),

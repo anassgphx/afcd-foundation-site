@@ -9,6 +9,7 @@ import type { Config } from '../../config.ts';
 import { passwordResets, sessions, users } from '../../db/schema.ts';
 import { AppError } from '../../http.ts';
 import { audit, type Actor } from '../../audit.ts';
+import { avatarUrl, publicCrop } from './avatar.ts';
 import { ROLE_DESCRIPTIONS, ROLE_LABELS, type Role } from '../../rbac.ts';
 import { hashPassword, validatePasswordStrength, verifyPassword } from '../../auth/session.ts';
 import { deliver, mailSettings } from '../inbox/mail.ts';
@@ -105,9 +106,10 @@ export async function changeOwn(db: DB, me: Me, sessionId: string | null, raw: u
 
 /** Your own profile: what the "My profile" page shows. */
 export async function profile(db: DB, me: Me) {
-  const [u] = await db.select({ id: users.id, email: users.email, name: users.name, role: users.role, lastLoginAt: users.lastLoginAt, createdAt: users.createdAt }).from(users).where(eq(users.id, me.id));
-  if (!u) throw new AppError(404, 'User not found.');
-  return { ...u, roleLabel: ROLE_LABELS[u.role as Role], roleDescription: ROLE_DESCRIPTIONS[u.role as Role] };
+  const [r] = await db.select({ id: users.id, email: users.email, name: users.name, role: users.role, lastLoginAt: users.lastLoginAt, createdAt: users.createdAt, avatarKey: users.avatarKey, avatarCrop: users.avatarCrop }).from(users).where(eq(users.id, me.id));
+  if (!r) throw new AppError(404, 'User not found.');
+  const { avatarKey, avatarCrop, ...u } = r;
+  return { ...u, avatarUrl: avatarUrl(avatarKey), avatarCrop: publicCrop(avatarCrop), roleLabel: ROLE_LABELS[u.role as Role], roleDescription: ROLE_DESCRIPTIONS[u.role as Role] };
 }
 
 /** Your own name and email. A new email (it is how you sign in, and where password links go) needs your current password

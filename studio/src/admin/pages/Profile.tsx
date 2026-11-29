@@ -1,15 +1,15 @@
 // My profile: the signed-in user's own name, sign-in email, role and password. Everyone can open it, whatever their role.
 // The server checks it all (PATCH /me): a new email needs the current password and must not belong to another account.
-import { useEffect, useState, type FormEvent } from 'react';
-import { api, patch, ApiError } from '../api.ts';
-import { Icon, ago, useMe, useReloadMe, useToast } from '../ui.tsx';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { api, del, patch, put, ApiError } from '../api.ts';
+import { Avatar, Icon, Modal, ago, useMe, useReloadMe, useToast } from '../ui.tsx';
+import { AvatarCropper, type Crop } from '../AvatarCropper.tsx';
 import { ChangeMyPassword, PasswordInput } from './Users.tsx';
 import { Loading } from './Dashboard.tsx';
 import '../account.css';
 
-type Profile = { id: string; email: string; name: string; role: string; roleLabel: string; roleDescription: string; lastLoginAt: string | null; createdAt: string };
+type Profile = { id: string; email: string; name: string; role: string; roleLabel: string; roleDescription: string; lastLoginAt: string | null; createdAt: string; avatarUrl: string | null; avatarCrop: Crop | null };
 type Errs = Partial<Record<'name' | 'email' | 'current' | 'form', string>>;
-const initials = (n: string) => n.split(/\s+/).map((x) => x[0]).slice(0, 2).join('').toUpperCase();
 // addresses that look made up for local testing: Studio can't deliver mail to them
 const undeliverable = (e: string) => /\.(local|test|example|invalid|localhost)$/i.test(e.trim());
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -54,7 +54,7 @@ export function ProfilePage() {
 
     <section className="card">
       <div className="card-b profile-who">
-        <span className="avatar profile-avatar" aria-hidden="true">{initials(p.name)}</span>
+        <PhotoControl p={p} onChanged={async () => { await Promise.all([load(), reloadMe()]); }} />
         <div className="profile-id">
           <b>{p.name}</b><span>{p.email}</span>
           <small className="muted">Signed in {p.lastLoginAt ? ago(p.lastLoginAt) : 'now'} · Member since {new Date(p.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}</small>
@@ -93,5 +93,63 @@ export function ProfilePage() {
       </div>
     </section>
     {pwd && <ChangeMyPassword onClose={() => setPwd(false)} />}
+  </div>;
+}
+
+// ---------------------------------------------------------------- Profile photo: add, crop, re-crop, replace, remove
+const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/avif', 'image/heic', 'image/heif'];
+const PHOTO_MAX = 8 * 1024 * 1024;
+type Editing = { kind: 'new'; file: File; url: string } | { kind: 'recrop' };
+
+function PhotoControl({ p, onChanged }: { p: Profile; onChanged: () => Promise<void> }) {
+  const toast = useToast();
+  const input = useRef<HTMLInputElement>(null);
+  const [edit, setEdit] = useState<Editing | null>(null);
+  const [busy, setBusy] = useState(false); const [err, setErr] = useState(''); const [ask, setAsk] = useState(false);
+  useEffect(() => () => { if (edit?.kind === 'new') URL.revokeObjectURL(edit.url); }, [edit]);
+
+  const pick = () => { setErr(''); input.current?.click(); };
+  const chosen = (f: File | undefined) => {
+    if (input.current) input.current.value = '';
+    if (!f) return;
+    if (f.type && !PHOTO_TYPES.includes(f.type)) { toast('Use a JPEG, PNG or WebP photo.', true); return; }
+    if (f.size > PHOTO_MAX) { toast('The photo is larger than 8 MB.', true); return; }
+    setErr(''); setEdit({ kind: 'new', file: f, url: URL.createObjectURL(f) });
+  };
+  async function save(c: Crop) {
+    if (!edit) return;
+    setBusy(true); setErr('');
+    try {
+      if (edit.kind === 'new') {
+        const fd = new FormData(); fd.set('file', edit.file); fd.set('crop', JSON.stringify(c));
+        await api('/me/avatar', { method: 'POST', body: fd });
+      } else await put('/me/avatar/crop', c);
+      await onChanged(); setEdit(null);
+      toast(edit.kind === 'new' ? (p.avatarUrl ? 'Photo replaced.' : 'Photo added.') : 'Photo cropped.');
+    } catch (x) { setErr((x as Error).message); } finally { setBusy(false); }
+  }
+  async function remove() {
+    setBusy(true);
+    try { await del('/me/avatar'); await onChanged(); setAsk(false); toast('Photo removed. Your initials show instead.'); }
+    catch (x) { toast((x as Error).message, true); } finally { setBusy(false); }
+  }
+
+  return <div className="profile-photo">
+    <button type="button" className="profile-photo-btn" onClick={p.avatarUrl ? () => setEdit({ kind: 'recrop' }) : pick} aria-label={p.avatarUrl ? 'Crop your photo' : 'Add a photo'} title={p.avatarUrl ? 'Crop your photo' : 'Add a photo'}>
+      <Avatar className="avatar profile-avatar" name={p.name} src={p.avatarUrl} />
+      <span className="profile-photo-cam" aria-hidden="true"><Icon n={p.avatarUrl ? 'image' : 'plus'} width={13} height={13} /></span>
+    </button>
+    <div className="profile-photo-actions">
+      <button type="button" className="btn btn-sm" onClick={pick}>{p.avatarUrl ? 'Replace' : 'Add photo'}</button>
+      {p.avatarUrl && <><button type="button" className="btn btn-sm btn-ghost" onClick={() => setEdit({ kind: 'recrop' })}>Crop</button>
+        <button type="button" className="btn btn-sm btn-ghost" onClick={() => setAsk(true)}>Remove</button></>}
+    </div>
+    <input ref={input} type="file" accept="image/jpeg,image/png,image/webp,image/avif,image/heic,image/heif" hidden onChange={(e) => chosen(e.target.files?.[0])} />
+    {edit && <AvatarCropper key={edit.kind === 'new' ? edit.url : 'recrop'} title={edit.kind === 'new' ? 'Crop your new photo' : 'Crop your photo'}
+      src={edit.kind === 'new' ? edit.url : `/studio/api/me/avatar/original?v=${encodeURIComponent(p.avatarUrl ?? '')}`}
+      initial={edit.kind === 'recrop' ? p.avatarCrop : null} busy={busy} error={err}
+      onCancel={() => { if (!busy) { setEdit(null); setErr(''); } }} onSave={save} onReplace={pick} />}
+    {ask && <Modal size="sm" title="Remove your photo?" onClose={() => setAsk(false)}><div className="modal-b"><p>Studio shows your initials instead. You can add a photo again at any time.</p></div>
+      <div className="modal-f"><button type="button" className="btn" onClick={() => setAsk(false)}>Cancel</button><button type="button" className="btn btn-danger" disabled={busy} onClick={remove}>{busy ? 'Removing…' : 'Remove photo'}</button></div></Modal>}
   </div>;
 }

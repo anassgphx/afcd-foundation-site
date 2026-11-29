@@ -2,7 +2,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 
 // ---------------------------------------------------------------- Session
-export type Me = { user: { id: string; email: string; name: string; role: string; roleLabel: string }; permissions: string[]; csrf: string; siteUrl: string };
+export type Me = { user: { id: string; email: string; name: string; role: string; roleLabel: string; avatarUrl?: string | null }; permissions: string[]; csrf: string; siteUrl: string };
 export const MeCtx = createContext<Me | null>(null);
 export const useMe = () => useContext(MeCtx)!;
 /** Reloads the signed-in user (after editing your own profile, so the top bar shows the new name and email). */
@@ -68,6 +68,12 @@ export const ago = (d: string | Date) => {
   return `${Math.floor(s / 86400)} d ago`;
 };
 export const initials = (n: string) => n.split(/\s+/).map((x) => x[0]).slice(0, 2).join('').toUpperCase();
+/** A person's photo, or their initials when they have none (or it fails to load). Decorative: the name is always next to it. */
+export function Avatar({ name, src, className = 'avatar', children }: { name: string; src?: string | null; className?: string; children?: ReactNode }) {
+  const [bad, setBad] = useState<string | null>(null);
+  const photo = !!src && bad !== src;
+  return <span className={`${className}${photo ? ' has-photo' : ''}`} aria-hidden="true">{photo ? <img src={src!} alt="" loading="lazy" decoding="async" onError={() => setBad(src!)} /> : initials(name)}{children}</span>;
+}
 
 // ---------------------------------------------------------------- Icons (stroke, 20px grid)
 const PATHS: Record<string, string> = {

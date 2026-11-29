@@ -267,6 +267,13 @@
       "when": 1795948304836,
       "tag": "0037_contact_ack",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1795963095816,
+      "tag": "0038_user_avatar",
+      "breakpoints": true
     }
   ]
 }

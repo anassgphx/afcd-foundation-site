@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from './api.ts';
-import { Icon, Link, ago, initials, navigate, useCan, useMe } from './ui.tsx';
+import { Avatar, Icon, Link, ago, navigate, useCan, useMe } from './ui.tsx';
 import './account-menu.css';
 import './account.css';
 import './topbar.css';
@@ -189,12 +189,12 @@ export function UserMenu({ onLogout }: { onLogout: () => void }) {
   return <div className="tb-pop am" ref={wrap} onKeyDown={onKey}>
     <button ref={trigger} className="user-chip am-trigger" onClick={() => setOpen(!open)} onKeyDown={(e) => { if (e.key === 'ArrowDown' && !open) { e.preventDefault(); e.stopPropagation(); setOpen(true); } }}
       aria-expanded={open} aria-haspopup="menu" aria-controls={open ? 'am-menu' : undefined} aria-label={`Account menu for ${me.user.name}`}>
-      <span className="avatar">{initials(me.user.name)}</span><span className="user-chip-t">{me.user.name}<small>{me.user.roleLabel}</small></span><NavIcon n="chevDown" width={15} height={15} className="am-caret" /></button>
+      <Avatar name={me.user.name} src={me.user.avatarUrl} /><span className="user-chip-t">{me.user.name}<small>{me.user.roleLabel}</small></span><NavIcon n="chevDown" width={15} height={15} className="am-caret" /></button>
     {open && (sheet ? (x: React.ReactNode) => createPortal(<div className="am-sheet">{x}</div>, document.body) : (x: React.ReactNode) => x)(<>
       <div className="am-scrim" aria-hidden="true" onMouseDown={() => close(false)} />
       <div className="am-menu" id="am-menu" role="menu" aria-label="Account" ref={menu}>
         <div className="am-head">
-          <span className="am-avatar" aria-hidden="true">{initials(me.user.name)}<i title="Signed in" /></span>
+          <Avatar className="am-avatar" name={me.user.name} src={me.user.avatarUrl}><i title="Signed in" /></Avatar>
           <span className="am-who"><b>{me.user.name}</b><small>{me.user.email}</small><span className="am-role">{me.user.roleLabel}</span></span>
         </div>
         {groups.map((g) => <div key={g.label} className="am-group" role="group" aria-label={g.label}>

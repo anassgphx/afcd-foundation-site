@@ -48,7 +48,6 @@
 /* My profile */
 .profile { max-width: 760px; gap: 16px; }
 .profile-who { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
-.avatar.profile-avatar { width: 56px; height: 56px; font-size: 19px; flex: none; }
 .profile-id { flex: 1; min-width: 200px; display: flex; flex-direction: column; gap: 2px; }
 .profile-id b { font-size: 16px; }
 .profile-id span { color: var(--ink-2); overflow-wrap: anywhere; }
@@ -62,3 +61,29 @@
 .profile-pw p { margin: 0; }
 @media (max-width: 640px) { .profile-role { max-width: none; } .profile-actions .btn { flex: 1; } }
 .profile-form .field small.err { color: var(--bad); }
+
+/* My profile: the photo */
+.profile-photo { display: flex; flex-direction: column; align-items: center; gap: 8px; flex: none; }
+.profile-photo-btn { position: relative; padding: 0; border: 0; background: none; border-radius: 50%; cursor: pointer; }
+.profile-photo-btn:focus-visible { outline: none; box-shadow: var(--focus); }
+.avatar.profile-avatar { width: 72px; height: 72px; font-size: 24px; }
+.profile-photo-cam { position: absolute; right: -2px; bottom: -2px; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: #fff; color: var(--ink); border: 1px solid var(--line-strong); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+.profile-photo-btn:hover .profile-photo-cam { background: var(--hover); }
+.profile-photo-actions { display: flex; gap: 4px; flex-wrap: wrap; justify-content: center; }
+
+/* Crop tool */
+.ac { display: grid; gap: 14px; }
+.ac-row { display: flex; gap: 20px; align-items: flex-start; flex-wrap: wrap; }
+.ac-view { position: relative; flex: none; overflow: hidden; border-radius: 12px; background: var(--sunken) repeating-conic-gradient(var(--hover) 0 25%, transparent 0 50%) 0 0 / 16px 16px; cursor: grab; touch-action: none; user-select: none; }
+.ac-view:active { cursor: grabbing; }
+.ac-view:focus-visible { outline: none; box-shadow: var(--focus); }
+.ac-view img { position: absolute; left: 0; top: 0; max-width: none; transform-origin: 0 0; pointer-events: none; }
+.ac-ring { position: absolute; inset: 0; border-radius: 50%; box-shadow: 0 0 0 999px rgba(0, 0, 0, .5); outline: 2px solid rgba(255, 255, 255, .9); outline-offset: -1px; pointer-events: none; }
+.ac-side { display: grid; gap: 10px; align-content: start; min-width: 140px; flex: 1; }
+.ac-label { font-size: 12.5px; font-weight: 500; color: var(--ink-2); }
+.ac-previews { display: flex; align-items: flex-end; gap: 12px; }
+.ac-prev { display: block; flex: none; border-radius: 50%; background-color: var(--sunken); background-repeat: no-repeat; box-shadow: 0 0 0 1px var(--line); }
+.ac-zoom { display: flex; align-items: center; gap: 10px; color: var(--muted); max-width: 280px; }
+.ac-zoom input { flex: 1; accent-color: var(--ink); }
+.modal-f .ac-replace { margin-right: auto; }
+@media (max-width: 640px) { .modal-f:has(.ac-replace) { flex-wrap: wrap; } .modal-f .ac-replace { order: 3; width: 100%; margin-right: 0; } }

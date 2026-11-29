@@ -8,6 +8,7 @@ import type { PgTable } from 'drizzle-orm/pg-core';
 import type { DB } from '../../db/client.ts';
 import * as t from '../../db/schema.ts';
 import { AppError } from '../../http.ts';
+import { avatarUrl } from '../account/avatar.ts';
 import { can, type Role } from '../../rbac.ts';
 import { TEXT_PAGES } from '../home/service.ts';
 
@@ -44,13 +45,13 @@ const SETTINGS: { key: string; type: string; label: string; title: string; perm:
 
 export type QueueItem = {
   uid: string; type: string; label: string; id: string; title: string; status: string; href: string; api: string;
-  submittedBy: { id: string; name: string } | null; at: string; live: boolean;
+  submittedBy: { id: string; name: string; avatarUrl?: string | null } | null; at: string; live: boolean;
   own: boolean; canApprove: boolean; canPublish: boolean; blocked: string | null;
 };
 
 export async function queue(db: DB, user: { id: string; role: Role }) {
   const role = user.role;
-  const names = new Map((await db.select({ id: t.users.id, name: t.users.name }).from(t.users)).map((u) => [u.id, u.name]));
+  const people = new Map((await db.select({ id: t.users.id, name: t.users.name, avatarKey: t.users.avatarKey }).from(t.users)).map((u) => [u.id, u]));
   const items: QueueItem[] = [];
   const push = (src: { type: string; label: string; perm: Perms }, r: { id: string; title: string; status: string; submittedBy: string | null; updatedAt: Date; live: boolean }, href: string, api: string) => {
     const own = r.submittedBy === user.id;
@@ -58,7 +59,7 @@ export async function queue(db: DB, user: { id: string; role: Role }) {
     const blocked = r.status === 'in_review' && mayApprove && own && role !== 'super_admin' ? 'You submitted this. Someone else must review it.' : null;
     items.push({
       uid: `${src.type}:${r.id}`, type: src.type, label: src.label, id: r.id, title: r.title || 'Untitled', status: r.status, href, api,
-      submittedBy: r.submittedBy ? { id: r.submittedBy, name: names.get(r.submittedBy) ?? 'Former user' } : null,
+      submittedBy: r.submittedBy ? { id: r.submittedBy, name: people.get(r.submittedBy)?.name ?? 'Former user', avatarUrl: avatarUrl(people.get(r.submittedBy)?.avatarKey) } : null,
       at: r.updatedAt.toISOString(), live: r.live, own,
       canApprove: r.status === 'in_review' && mayApprove && !blocked, canPublish: r.status === 'approved' && can(role, src.perm.publish as never), blocked,
     });

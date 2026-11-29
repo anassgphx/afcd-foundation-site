@@ -3,11 +3,11 @@
 // required when sending back, publishing checks the built site).
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError, post } from '../api.ts';
-import { Badge, Icon, Link, ago, fmtDate, initials, useCan, useMe, useToast } from '../ui.tsx';
+import { Avatar, Badge, Icon, Link, ago, fmtDate, useCan, useMe, useToast } from '../ui.tsx';
 import { Loading } from './Dashboard.tsx';
 import '../approvals.css';
 
-type Item = { uid: string; type: string; label: string; id: string; title: string; status: string; href: string; api: string; submittedBy: { id: string; name: string } | null; at: string; live: boolean; own: boolean; canApprove: boolean; canPublish: boolean; blocked: string | null };
+type Item = { uid: string; type: string; label: string; id: string; title: string; status: string; href: string; api: string; submittedBy: { id: string; name: string; avatarUrl?: string | null } | null; at: string; live: boolean; own: boolean; canApprove: boolean; canPublish: boolean; blocked: string | null };
 type Change = { path: string; before: string | null; after: string | null };
 type Diff = { kind: 'new' | 'changed' | 'same'; changes: Change[]; note?: string; submitted?: { number: number; at: string }; live?: { number: number; at: string } | null };
 type Tab = 'review' | 'publish' | 'back' | 'mine' | 'all';
@@ -137,7 +137,7 @@ export function ApprovalsPage() {
             <span className="aq-pick" onClick={(e) => e.stopPropagation()}>{x.canPublish && <input type="checkbox" aria-label={`Select ${x.title}`} checked={picked.has(x.uid)} onChange={(e) => setPicked((p) => { const n = new Set(p); e.target.checked ? n.add(x.uid) : n.delete(x.uid); return n; })} />}</span>
             <span className="aq-type" title={x.label}><Icon n={ICON[x.type] ?? 'log'} width={16} height={16} /></span>
             <span className="aq-main"><b>{x.title}</b><small>{x.label}{x.live ? ' · live version on the website' : ' · new, not on the website yet'}</small></span>
-            <span className="aq-who">{x.submittedBy ? <><span className="avatar sm">{initials(x.submittedBy.name)}</span><span>{x.own ? 'You' : x.submittedBy.name}</span></> : <span className="muted">—</span>}</span>
+            <span className="aq-who">{x.submittedBy ? <><Avatar className="avatar sm" name={x.submittedBy.name} src={x.submittedBy.avatarUrl} /><span>{x.own ? 'You' : x.submittedBy.name}</span></> : <span className="muted">—</span>}</span>
             <span className={`aq-age ${age(x.at)}`} title={fmtDate(x.at)}>{ago(x.at)}</span>
             <span className="aq-st"><Badge s={x.status} /></span>
           </li>)}</ol>}

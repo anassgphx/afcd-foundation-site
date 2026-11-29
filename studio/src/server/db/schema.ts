@@ -24,6 +24,10 @@ export const users = pgTable('users', {
   // Set only by `npm run user:password -- --local-only`: a short password that works only while Studio runs on localhost.
   localOnlyPassword: boolean('local_only_password').notNull().default(false),
   lastLoginAt: timestamp('last_login_at', { withTimezone: true }),
+  // file name of the profile photo in <data>/avatars (Studio only, never published); null shows initials
+  avatarKey: text('avatar_key'),
+  // that photo's kept original (file stem) and the square cut from it (fractions), so it can be re-cropped later
+  avatarCrop: jsonb('avatar_crop').$type<{ orig: string; x: number; y: number; size: number }>(),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (t) => [uniqueIndex('users_email_uq').on(t.email)]);   // emails are stored lower-cased

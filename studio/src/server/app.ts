@@ -16,6 +16,7 @@ import { SESSION_COOKIE, createSession, deleteSession, hashPassword, recordAttem
 import { ROLE_DESCRIPTIONS, ROLE_LABELS, ROLE_PERMISSIONS, ROLES, can, type Role } from './rbac.ts';
 import { audit } from './audit.ts';
 import * as ACC from './modules/account/service.ts';
+import * as AV from './modules/account/avatar.ts';
 import * as P from './modules/projects/service.ts';
 import * as M from './modules/media/service.ts';
 import * as G from './modules/pages/service.ts';
@@ -163,14 +164,33 @@ export function createApp(db: DB, cfg: Config, opts: { runner?: BuildRunner; goo
   api.post('/auth/reset', async (c) => c.json(await ACC.completeReset(db, await c.req.json().catch(() => ({})), clientIp(c))));
   api.get('/me/profile', async (c) => { requireUser(c); return c.json(await ACC.profile(db, actor(c))); });
   api.patch('/me', async (c) => { requireUser(c); return c.json(await ACC.updateOwn(db, cfg, actor(c), await c.req.json().catch(() => ({})), clientIp(c))); });
+  // your profile photo (multipart: "file", optional "crop" as JSON {x, y, size}); see modules/account/avatar.ts
+  api.post('/me/avatar', bodyLimit({ maxSize: AV.AVATAR_MAX_BYTES + 64 * 1024, onError: () => { throw new AppError(422, 'The photo is larger than 8 MB.'); } }), async (c) => {
+    requireUser(c);
+    const form = await c.req.parseBody();
+    const f = form.file;
+    if (!(f instanceof File)) throw new AppError(422, 'Choose a photo.');
+    const crop = AV.parseCrop(form.crop);
+    return c.json(await AV.setOwn(db, cfg, actor(c), { name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) }, crop));
+  });
+  api.put('/me/avatar/crop', async (c) => { requireUser(c); return c.json(await AV.recropOwn(db, cfg, actor(c), await c.req.json().catch(() => null))); });
+  api.get('/me/avatar/original', async (c) => {
+    requireUser(c);
+    const b = await AV.originalOwn(db, cfg, actor(c));
+    if (!b) throw new AppError(404, 'No photo yet.');
+    c.header('Content-Type', 'image/webp'); c.header('Cache-Control', 'private, no-store');
+    return c.body(new Uint8Array(b));
+  });
+  api.delete('/me/avatar', async (c) => { requireUser(c); return c.json(await AV.removeOwn(db, cfg, actor(c))); });
   api.post('/me/password', async (c) => { requireUser(c); return c.json(await ACC.changeOwn(db, actor(c), c.var.sessionId ?? null, await c.req.json().catch(() => ({})))); });
 
   // Public, non-sensitive settings for the sign-in screen (passwordReset: whether "Forgot password" can email a link).
   api.get('/public-config', (c) => c.json({ siteUrl: cfg.publicSiteUrl, passwordReset: ACC.mailReady(cfg) }));
 
-  api.get('/me', (c) => {
+  api.get('/me', async (c) => {
     const u = requireUser(c);
-    return c.json({ user: { ...u, roleLabel: ROLE_LABELS[u.role] }, permissions: ROLE_PERMISSIONS[u.role], csrf: c.var.csrf, siteUrl: cfg.publicSiteUrl });
+    const [a] = await db.select({ k: t.users.avatarKey }).from(t.users).where(eq(t.users.id, u.id));
+    return c.json({ user: { ...u, roleLabel: ROLE_LABELS[u.role], avatarUrl: AV.avatarUrl(a?.k) }, permissions: ROLE_PERMISSIONS[u.role], csrf: c.var.csrf, siteUrl: cfg.publicSiteUrl });
   });
 
   // ---------------------------------------------------------------- Dashboard (all counts from the database)
@@ -671,8 +691,8 @@ export function createApp(db: DB, cfg: Config, opts: { runner?: BuildRunner; goo
     return c.json(await db.select().from(t.auditLog).orderBy(desc(t.auditLog.at)).limit(limit));
   });
   api.get('/users', perm('users.read'), async (c) => {
-    const rows = await db.select({ id: t.users.id, email: t.users.email, name: t.users.name, role: t.users.role, active: t.users.active, lastLoginAt: t.users.lastLoginAt }).from(t.users).orderBy(asc(t.users.name));
-    return c.json({ users: rows, roles: ROLES.map((r) => ({ id: r, label: ROLE_LABELS[r], description: ROLE_DESCRIPTIONS[r], permissions: ROLE_PERMISSIONS[r] })), mailReady: ACC.mailReady(cfg) });
+    const rows = await db.select({ id: t.users.id, email: t.users.email, name: t.users.name, role: t.users.role, active: t.users.active, lastLoginAt: t.users.lastLoginAt, avatarKey: t.users.avatarKey }).from(t.users).orderBy(asc(t.users.name));
+    return c.json({ users: rows.map(({ avatarKey, ...u }) => ({ ...u, avatarUrl: AV.avatarUrl(avatarKey) })), roles: ROLES.map((r) => ({ id: r, label: ROLE_LABELS[r], description: ROLE_DESCRIPTIONS[r], permissions: ROLE_PERMISSIONS[r] })), mailReady: ACC.mailReady(cfg) });
   });
   api.post('/users', perm('users.manage'), async (c) => {
     // either a temporary password to share, or sendLink: they get an email to choose their own (needs email set up)
@@ -737,6 +757,14 @@ export function createApp(db: DB, cfg: Config, opts: { runner?: BuildRunner; goo
     // The preview is the real public template; it only needs its own scripts and styles.
     c.header('Content-Security-Policy', "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; script-src 'self'; frame-ancestors 'self'");
     return sendFile(c, p, { private: true });
+  });
+
+  // Profile photos: signed-in Studio users only, never public (modules/account/avatar.ts)
+  app.get('/studio/avatar/:name', (c) => {
+    requireUser(c);
+    const name = c.req.param('name');
+    if (!AV.AVATAR_FILE.test(name)) return c.notFound();
+    return sendFile(c, resolve(AV.avatarDir(cfg), name), { private: true });
   });
 
   // Brand files for the sign-in screen (public; allow-listed names only).

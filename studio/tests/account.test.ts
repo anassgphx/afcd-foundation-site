@@ -2,7 +2,10 @@
 // changing your own password, administrators setting a password or emailing a link. No real email is sent.
 import { describe, it, expect, afterEach, beforeEach } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { makeApp, addUser, client, ORIGIN, PW } from './helpers.ts';
+import { makeApp, addUser, client, ORIGIN, PW, pngBytes } from './helpers.ts';
+import sharp from 'sharp';
+import { existsSync, readdirSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { auditLog, passwordResets, sessions, users } from '../src/server/db/schema.ts';
 import { saveMailSettings, setSender, type SendInput } from '../src/server/modules/inbox/mail.ts';
 
@@ -144,5 +147,59 @@ describe('accounts', () => {
     expect(a.meta).toEqual({ email: { from: 'ed@afcd.test', to: 'edith@afcd.test' } });
     // signed out: no access
     expect((await h!.app.request('/studio/api/me/profile')).status).toBe(401);
+  });
+
+  it('lets you add, crop, re-crop, replace and remove your own profile photo, seen only inside Studio', async () => {
+    const ed = await client(h!.app, 'ed@afcd.test');
+    const admin = await client(h!.app, 'admin@afcd.test');
+    const upload = async (bytes: Uint8Array | Buffer, crop?: unknown, name = 'me.png') => {
+      const fd = new FormData();
+      fd.set('file', new File([new Uint8Array(bytes)], name, { type: 'image/png' }));
+      if (crop !== undefined) fd.set('crop', typeof crop === 'string' ? crop : JSON.stringify(crop));
+      const r = await h!.app.request('/studio/api/me/avatar', { method: 'POST', headers: { Cookie: ed.cookie, Origin: ORIGIN, 'X-CSRF-Token': ed.csrf }, body: fd });
+      return { status: r.status, body: await r.json().catch(() => null) as any };
+    };
+    const file = async (url: string, cookie?: string) => h!.app.request(url, { headers: cookie ? { Cookie: cookie } : {} });
+    const dir = resolve(h!.cfg.dataDir, 'avatars');
+    expect((await ed.get('/me')).body.user.avatarUrl).toBeNull();
+    // not an image, a bad crop
+    expect((await upload(new TextEncoder().encode('hello'), undefined, 'x.png')).status).toBe(422);
+    expect((await upload(await pngBytes(), '{nope')).status).toBe(422);
+    expect((await upload(await pngBytes(), { x: 0, y: 0, size: 2 })).status).toBe(422);
+    // 800x600 picture, the square on the right half: 320x320 webp
+    const a = await upload(await pngBytes(), { x: 0.25, y: 0, size: 1 });
+    expect(a.status).toBe(200);
+    expect(a.body.avatarUrl).toMatch(/^\/studio\/avatar\/[0-9a-f]{24}\.webp$/);
+    expect(a.body.crop).toEqual({ x: 0.25, y: 0, size: 1 });
+    const img = await file(a.body.avatarUrl, ed.cookie);
+    expect(img.status).toBe(200);
+    expect(await sharp(Buffer.from(await img.arrayBuffer())).metadata()).toMatchObject({ format: 'webp', width: 320, height: 320 });
+    expect((await file(a.body.avatarUrl, admin.cookie)).status).toBe(200);   // other Studio users see it
+    expect((await file(a.body.avatarUrl)).status).toBe(401);                 // nobody signed out
+    expect((await ed.get('/me')).body.user.avatarUrl).toBe(a.body.avatarUrl);
+    expect((await admin.get('/users')).body.users.find((u: any) => u.email === 'ed@afcd.test').avatarUrl).toBe(a.body.avatarUrl);
+    expect((await ed.get('/me/profile')).body.avatarCrop).toEqual({ x: 0.25, y: 0, size: 1 });
+    // re-crop from the kept original: a new file, the old one goes, the original stays
+    expect((await ed.get('/me/avatar/original')).status).toBe(200);
+    expect((await ed.raw('PUT', '/me/avatar/crop', { x: 0.1, y: 0.1, size: 3 })).status).toBe(422);
+    const b = await ed.raw('PUT', '/me/avatar/crop', { x: 0.5, y: 0.5, size: 0.5 });
+    expect(b.status).toBe(200);
+    expect(b.body.avatarUrl).not.toBe(a.body.avatarUrl);
+    expect((await file(a.body.avatarUrl, ed.cookie)).status).toBe(404);
+    expect(readdirSync(dir).sort()).toHaveLength(2);   // the original + the current square
+    // replace: the old original goes too
+    const c = await upload(await pngBytes());
+    expect(c.body.crop).toEqual({ x: 0.125, y: 0, size: 1 });   // centred by default
+    expect(readdirSync(dir)).toHaveLength(2);
+    // remove: no files left, initials again
+    expect((await ed.raw('DELETE', '/me/avatar')).body).toEqual({ ok: true, avatarUrl: null });
+    expect(readdirSync(dir)).toHaveLength(0);
+    expect((await ed.get('/me')).body.user.avatarUrl).toBeNull();
+    expect((await ed.raw('PUT', '/me/avatar/crop', { x: 0, y: 0, size: 1 })).status).toBe(409);
+    expect((await ed.get('/me/avatar/original')).status).toBe(404);
+    const acts = (await h!.db.select().from(auditLog)).map((x) => x.action).filter((x) => x.startsWith('account.photo'));
+    expect(acts).toEqual(['account.photo_added', 'account.photo_cropped', 'account.photo_replaced', 'account.photo_removed']);
+    // only your own: there is no way to set someone else's
+    expect(existsSync(resolve(h!.siteRoot, 'assets', 'avatars'))).toBe(false);
   });
 });

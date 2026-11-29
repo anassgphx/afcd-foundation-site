@@ -2,15 +2,15 @@
 // details and role, set a password or email them a link to choose one, and deactivate accounts. The server enforces it all.
 import { Fragment, useEffect, useState, type FormEvent } from 'react';
 import { api, patch, post, ApiError } from '../api.ts';
-import { Icon, Modal, ago, useCan, useMe, useToast } from '../ui.tsx';
+import { Avatar, Icon, Modal, ago, useCan, useMe, useToast } from '../ui.tsx';
 import { DataTable, EmptyState, ListToolbar, useUrlState, type Column } from '../DataTable.tsx';
 import { Loading } from './Dashboard.tsx';
 import '../account.css';
 
 type Role = { id: string; label: string; description: string; permissions: string[] };
-type UserRow = { id: string; email: string; name: string; role: string; active: boolean; lastLoginAt: string | null };
+type UserRow = { id: string; email: string; name: string; role: string; active: boolean; lastLoginAt: string | null; avatarUrl?: string | null };
 type Data = { users: UserRow[]; roles: Role[]; mailReady: boolean };
-const initials = (n: string) => n.split(/\s+/).map((x) => x[0]).slice(0, 2).join('').toUpperCase();
+
 const errText = (e: unknown) => (e instanceof ApiError && e.details?.length ? e.details.map((d) => d.message).join(' ') : (e as Error).message);
 
 /** A random, readable password of 20 characters (letters and digits, no look-alikes). */
@@ -42,7 +42,7 @@ export function Users() {
   const tabs: [string, string, number][] = [['active', 'Active'], ['inactive', 'Inactive'], ['all', 'All']].map(([k, l]) => [k, l, base.filter((u) => is(k, u)).length]);
   const manage = (u: UserRow) => can('users.manage') && u.id !== me.user.id;
   const columns: Column<UserRow>[] = [
-    { key: 'name', header: 'Name', sort: (u) => u.name, csv: (u) => u.name, render: (u) => <div className="dt-main"><span className="avatar">{initials(u.name)}</span><span className="min-w-0"><b>{u.name}{u.id === me.user.id ? ' (you)' : ''}</b><span className="sub">{u.email}</span></span></div> },
+    { key: 'name', header: 'Name', sort: (u) => u.name, csv: (u) => u.name, render: (u) => <div className="dt-main"><Avatar name={u.name} src={u.avatarUrl} /><span className="min-w-0"><b>{u.name}{u.id === me.user.id ? ' (you)' : ''}</b><span className="sub">{u.email}</span></span></div> },
     { key: 'role', header: 'Role', sort: (u) => roleLabel(u.role), csv: (u) => roleLabel(u.role), render: (u) => <span className="pill" title={d?.roles.find((r) => r.id === u.role)?.description}>{roleLabel(u.role)}</span> },
     { key: 'last', header: 'Last sign-in', sort: (u) => (u.lastLoginAt ? -new Date(u.lastLoginAt).getTime() : 0), csv: (u) => u.lastLoginAt ?? 'never', hideBelow: 800, render: (u) => <span className="sub">{u.lastLoginAt ? ago(u.lastLoginAt) : 'Never'}</span> },
     { key: 'access', header: 'Access', sort: (u) => (u.active ? 0 : 1), csv: (u) => (u.active ? 'active' : 'inactive'), align: 'right',
@@ -134,7 +134,7 @@ function EditUser({ u, roles, onClose, onDone, onPassword }: { u: UserRow; roles
     try { await patch(`/users/${u.id}`, body); toast('User updated'); onDone(); } catch (x) { setErr(errText(x)); } finally { setBusy(false); }
   }
   return <Modal title="Edit user" onClose={onClose}><form onSubmit={submit}><div className="modal-b stack">
-    <div className="um-head"><span className="avatar">{initials(u.name)}</span><span><b>{u.name}</b><small>{u.lastLoginAt ? `Last signed in ${ago(u.lastLoginAt)}` : 'Has never signed in'}</small></span></div>
+    <div className="um-head"><Avatar name={u.name} src={u.avatarUrl} /><span><b>{u.name}</b><small>{u.lastLoginAt ? `Last signed in ${ago(u.lastLoginAt)}` : 'Has never signed in'}</small></span></div>
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
       <label className="field"><span>Name</span><input className="input" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required minLength={2} /></label>
       <label className="field"><span>Email</span><input className="input" type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} required /></label>

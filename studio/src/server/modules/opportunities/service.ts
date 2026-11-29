@@ -1,6 +1,6 @@
 // Opportunities: calls for applications, volunteering, jobs, internships, consultancies and calls for partners.
 // Real opportunities only; nothing is imported. Same editorial workflow; only published revisions reach the website.
-import { and, asc, desc, eq, max } from 'drizzle-orm';
+import { and, asc, desc, eq, max, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { DB } from '../../db/client.ts';
 import { opportunities, opportunityRevisions, pillars, projects, media, reviewComments, applyCalls } from '../../db/schema.ts';
@@ -192,7 +192,7 @@ export async function restoreOpportunityRevision(db: DB, actor: NonNullable<Acto
 
 export async function listOpportunities(db: DB) {
   return db.select({ id: opportunities.id, slug: opportunities.slug, title: opportunities.title, type: opportunities.type, deadline: opportunities.deadline, opensOn: opportunities.opensOn, location: opportunities.location, status: opportunities.status, publishedRevisionId: opportunities.publishedRevisionId, updatedAt: opportunities.updatedAt, pillarName: pillars.name })
-    .from(opportunities).leftJoin(pillars, eq(pillars.id, opportunities.pillarId)).orderBy(desc(opportunities.updatedAt), asc(opportunities.title));
+    .from(opportunities).leftJoin(pillars, eq(pillars.id, opportunities.pillarId)).orderBy(sql`${opportunities.deadline} desc nulls last`, sql`${opportunities.opensOn} desc nulls last`, asc(opportunities.title));   // by deadline, then opening date, not by when it was added
 }
 
 export async function opportunityHistory(db: DB, id: string) {

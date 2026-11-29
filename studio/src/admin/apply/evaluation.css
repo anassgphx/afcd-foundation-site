@@ -58,3 +58,21 @@
 .cm-failed { background: var(--bad-bg); color: var(--bad); }
 .cm-cancelled { background: var(--canvas); color: var(--muted); }
 .cm-err { display: block; color: var(--bad); max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Emails tab: the confirmation email switch */
+.cm-receipt { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; padding: 14px 16px; border-left: 4px solid var(--line-strong); }
+.cm-receipt.on { border-left-color: var(--ok); }
+.cm-receipt.off { border-left-color: var(--warn); background: var(--warn-bg); }
+.cm-receipt-t { flex: 1; min-width: 0; }
+.cm-receipt h3 { margin: 0 0 3px; font-size: 14.5px; font-weight: 600; }
+.cm-receipt.on h3 b { color: var(--ok); }
+.cm-receipt.off h3 b { color: var(--warn); }
+.cm-receipt p { margin: 0; font-size: 12.5px; color: var(--muted); }
+.cm-switch { position: relative; flex: none; width: 44px; height: 26px; padding: 0; border: 0; border-radius: 999px; background: var(--line-strong); cursor: pointer; transition: background .15s; }
+.cm-switch span { position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.25); transition: transform .15s; }
+.cm-switch[aria-checked=true] { background: var(--ok); }
+.cm-switch[aria-checked=true] span { transform: translateX(18px); }
+.cm-switch:focus-visible { outline: none; box-shadow: var(--focus); }
+.cm-switch:disabled { opacity: .5; cursor: default; }
+@media (max-width: 640px) { .cm-receipt { flex-wrap: wrap; } .cm-receipt-t { flex-basis: 100%; } }
+@media (prefers-reduced-motion: reduce) { .cm-switch, .cm-switch span { transition: none; } }

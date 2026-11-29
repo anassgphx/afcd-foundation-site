@@ -45,11 +45,34 @@ export function CallEmails({ callId }: { callId: string }) {
   const [tab, setTab] = useState(() => { const t = new URLSearchParams(location.search).get('tab'); return t === 'send' || t === 'templates' ? t : 'outbox'; });
   return <>
     <NotReady />
+    <ReceiptSetting callId={callId} onEditText={() => setTab('templates')} />
     <section className="card">
       <div className="ev-bar"><div className="in-tabs ev-tabs" role="tablist">{[['outbox', 'Outbox'], ['send', 'Send'], ['templates', 'Email texts']].map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div></div>
       {tab === 'outbox' ? <Outbox callId={callId} /> : tab === 'send' ? <Send callId={callId} /> : <Templates callId={callId} />}
     </section>
   </>;
+}
+
+/** The "Application received" email: on by default, switchable per call. Sent when an application is submitted, never
+ *  afterwards for applications already in. */
+function ReceiptSetting({ callId, onEditText }: { callId: string; onEditText: () => void }) {
+  const toast = useToast();
+  const [on, setOn] = useState<boolean | null>(null); const [busy, setBusy] = useState(false);
+  useEffect(() => { api(`/apply/calls/${callId}`).then((c) => setOn(c.receiptEnabled ?? false)).catch(() => {}); }, [callId]);
+  async function flip() {
+    if (on === null) return; setBusy(true);
+    try { const r = await put<{ enabled: boolean }>(`/apply/calls/${callId}/receipts`, { enabled: !on }); setOn(r.enabled); toast(r.enabled ? 'Confirmation email on: each new applicant gets it right after applying.' : 'Confirmation email off for this call.'); }
+    catch (x) { toast(errText(x), true); } finally { setBusy(false); }
+  }
+  return <section className={`card cm-receipt${on ? ' on' : on === false ? ' off' : ''}`} aria-busy={on === null}>
+    <div className="cm-receipt-t">
+      <h3 id="cm-receipt-h">Confirmation email to applicants: <b>{on === null ? '…' : on ? 'On' : 'Off'}</b></h3>
+      <p>{on === false ? 'Applicants to this call get no email when they apply. Switch it on so each one is told their application arrived.'
+        : 'Right after applying, each applicant gets an “Application received” email in their language, with their reference. It is never sent again for applications already in.'}</p>
+    </div>
+    <button type="button" className="btn btn-sm btn-ghost" onClick={onEditText}>Edit the text</button>
+    <button type="button" role="switch" aria-checked={!!on} aria-labelledby="cm-receipt-h" className="cm-switch" disabled={on === null || busy} onClick={flip}><span /></button>
+  </section>;
 }
 
 export function MessagesTable({ callId, submissionId }: { callId?: string; submissionId?: string }) {
@@ -84,14 +107,12 @@ function Send({ callId }: { callId: string }) {
   const toast = useToast();
   const [decisions, setDecisions] = useState<{ id: string; outcome: string; reference: string; applicantName: string; notifiedAt: string | null; submissionId: string }[] | null>(null);
   const [selD, setSelD] = useState<Set<string>>(new Set());
-  const [receipt, setReceipt] = useState<boolean | null>(null);
   const [status, setStatus] = useState('shortlisted'); const [subject, setSubject] = useState(''); const [body, setBody] = useState('');
   const [stageKey, setStageKey] = useState(STAGES[1][0]);
   const [stageN, setStageN] = useState<number | null>(null);
   const [dlg, setDlg] = useState<null | { kind: 'decisions' | 'custom' | 'stage'; n: number; ids: string[]; sample: { to: string; subject: string; body: string } | null }>(null);
   const load = useCallback(async () => {
     setDecisions((await api(`/apply/decisions?call=${callId}&status=approved`)).filter((d: { notifiedAt: string | null }) => !d.notifiedAt));
-    setReceipt((await api(`/apply/calls/${callId}`)).receiptEnabled ?? false);
   }, [callId]);
   useEffect(() => { load().catch((e) => toast(e.message, true)); }, [load]);
   async function recipients(st = status) {
@@ -103,8 +124,6 @@ function Send({ callId }: { callId: string }) {
   useEffect(() => { setStageN(null); recipients(stage[1]).then((ids) => setStageN(ids.length)).catch(() => setStageN(0)); }, [stageKey, callId]);
   const OUT: Record<string, string> = { selected: 'Selected', waitlisted: 'Waitlisted', not_selected: 'Not selected' };
   return <div className="ev-pad stack">
-    <label className="ap-check"><input type="checkbox" checked={!!receipt} disabled={receipt === null} onChange={async (e) => { try { const r = await put<{ enabled: boolean }>(`/apply/calls/${callId}/receipts`, { enabled: e.target.checked }); setReceipt(r.enabled); toast(r.enabled ? 'Applicants now get a receipt email after applying.' : 'Receipts are off.'); } catch (x) { toast(errText(x), true); } }} />
-      Send an “Application received” email after each application</label>
     <div className="cm-box"><h3>Stage emails</h3><p className="muted">Tell applicants where their application is. Each one goes to the applications at that stage now, in the applicant’s language, and nobody gets the same stage email twice. Edit the texts in Email texts.</p>
       <div className="cm-stages" role="radiogroup" aria-label="Stage email">{STAGES.map(([k, , l]) => <button key={k} type="button" role="radio" aria-checked={stageKey === k} className={`cm-stage${stageKey === k ? ' on' : ''}`} onClick={() => setStageKey(k)}>{l}</button>)}</div>
       <div className="ap-row"><span className="muted">{stageN === null ? 'Counting…' : `${stageN} application${stageN === 1 ? '' : 's'} at “${APP_STATUS[stage[1]]}”`}</span><span style={{ flex: 1 }} />

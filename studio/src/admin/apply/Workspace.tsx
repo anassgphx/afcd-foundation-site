@@ -80,7 +80,7 @@ function CallOverview({ c }: { c: Summary }) {
     { label: 'Application form published', done: !!form?.published, note: form?.published && form.changes ? 'Changes not published yet' : undefined, to: '/form', go: 'Form' },
     { label: 'Approved and scheduled', done: RELEASED.includes(c.status), to: '/details', go: 'Details' },
     ...(rubric !== null ? [{ label: 'Scoring rubric published', done: rubric, to: '/reviews?tab=rubric', go: 'Reviews' }] : []),
-    ...(can('apply.message') && c.receiptEnabled !== undefined ? [{ label: 'Receipt email to applicants', done: c.receiptEnabled, optional: true, note: c.receiptEnabled ? undefined : 'Off', to: '/emails?tab=send', go: 'Emails' }] : []),
+    ...(can('apply.message') && c.receiptEnabled !== undefined ? [{ label: 'Confirmation email to applicants', done: c.receiptEnabled, optional: true, note: c.receiptEnabled ? undefined : 'Off', to: '/emails', go: 'Emails' }] : []),
   ];
   const left = checks.filter((x) => !x.done && !x.optional).length;
   const decided = stageCount(counts, ['selected', 'waitlisted', 'not_selected']) ?? 0;

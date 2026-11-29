@@ -1,7 +1,9 @@
 // Visual page builder: block library + layers (left), live canvas with the real site styles (center), inspector (right).
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api, post, put, ApiError } from '../api.ts';
-import { Badge, Icon, LiveBadge, Modal, fmtDate, navigate, useCan, useMe, useToast } from '../ui.tsx';
+import { Icon, Modal, ago, fmtDate, useCan, useMe, useToast } from '../ui.tsx';
+import { EditorBar } from '../PageShell.tsx';
+import { liveLine, stateOf } from '../pageStatus.tsx';
 import { MediaPicker, type MediaItem } from './Media.tsx';
 import { Loading } from './Dashboard.tsx';
 
@@ -11,7 +13,7 @@ type Block = { id: string; type: string; v: number; hidden: boolean; props: Reco
 export type Design = { bg: 'none' | 'soft' | 'line'; show: 'all' | 'desktop' | 'mobile'; anchor: string };
 type Doc = { version: number; blocks: Block[] };
 type Settings = { title: string; slug: string; description: string; navSection: string; noindex: boolean };
-type PageData = Settings & { id: string; status: string; publishedRevisionId: string | null; publishedAt: string | null; doc: Doc; problems: string[];
+type PageData = Settings & { id: string; route: string; status: string; publishedRevisionId: string | null; publishedAt: string | null; updatedAt: string; doc: Doc; problems: string[];
   history: { revisions: { id: string; number: number; reason: string; createdAt: string }[]; comments: { id: string; kind: string; body: string; createdAt: string }[] } };
 
 const NAV_OPTIONS: [string, string][] = [['none', 'None'], ['about', 'About Us'], ['pillars', 'Our Pillars'], ['projects', 'Projects'], ['news', 'News & Stories'], ['partners', 'Partners'], ['involved', 'Get Involved'], ['contact', 'Contact']];
@@ -58,6 +60,8 @@ export function Builder({ id }: { id: string }) {
   const live = !!page?.publishedRevisionId;
   const locked = status === 'in_review' || status === 'archived';
   const editable = !locked && can('page.update');
+  // the saved address (an unsaved new address shows once saved)
+  const route = page?.route ?? '';
 
   // ---- document edits with undo/redo
   const change = (next: Doc) => { setPast((p) => [...p.slice(-60), doc]); setFuture([]); setDoc(next); setDirty(true); };
@@ -146,21 +150,27 @@ export function Builder({ id }: { id: string }) {
 
   return (
     <div className="builder">
-      <div className="b-bar">
-        <button className="btn btn-ghost icon-btn" onClick={() => navigate('/studio/pages')} aria-label="Back to pages"><Icon n="chev" style={{ transform: 'rotate(180deg)' }} /></button>
-        <div className="b-title"><b>{settings.title || 'Untitled page'}</b><span className="mono muted">{settings.slug}.html</span></div>
-        <span className="pills">{live && status !== 'published' && <LiveBadge />}<Badge s={status} /></span>
-        {dirty && <span className="muted" style={{ fontSize: 12 }}>Unsaved</span>}
-        <span style={{ flex: 1 }} />
-        <div className="seg" role="group" aria-label="Device">{DEVICES.map(([w, ic, l]) => <button key={w} className={device === w ? 'on' : ''} onClick={() => setDevice(w)} title={l} aria-label={l}><Icon n={ic} width={15} height={15} style={{ verticalAlign: -3 }} /></button>)}</div>
-        <button className="btn btn-ghost icon-btn" onClick={undo} disabled={!past.length || !editable} title="Undo (⌘Z)" aria-label="Undo"><Icon n="undo" /></button>
-        <button className="btn btn-ghost icon-btn" onClick={redo} disabled={!future.length || !editable} title="Redo (⇧⌘Z)" aria-label="Redo"><Icon n="undo" style={{ transform: 'scaleX(-1)' }} /></button>
-        <button className="btn" onClick={preview} disabled={!!busy}><Icon n="eye" />{busy === 'preview' ? 'Building…' : 'Preview'}</button>
-        {editable && <button className="btn btn-primary" onClick={save} disabled={!dirty || !!busy}><Icon n="save" />{busy === 'save' ? 'Saving…' : 'Save'}</button>}
-        {['draft', 'changes_requested'].includes(status) && can('page.update') && <button className="btn" onClick={() => act('submit')} disabled={!!busy}><Icon n="send" />Submit for review</button>}
-        {status === 'in_review' && can('page.approve') && <><button className="btn" onClick={() => setDialog('changes')}>Request changes</button><button className="btn btn-ok" onClick={() => setDialog('approve')}><Icon n="check" />Approve</button></>}
-        {status === 'approved' && can('page.publish') && <button className="btn btn-ok" onClick={() => setDialog('publish')}><Icon n="rocket" />Publish</button>}
-      </div>
+      <EditorBar title={settings.title || 'Untitled page'} route={route} state={{ ...stateOf(status, live), publishedAt: page.publishedAt }}
+        saveState={busy === 'save' ? 'Saving…' : dirty ? 'Unsaved changes' : `Saved ${ago(page.updatedAt)}`}
+        tools={<>
+          <div className="seg" role="group" aria-label="Device">{DEVICES.map(([w, ic, l]) => <button key={w} className={device === w ? 'on' : ''} onClick={() => setDevice(w)} title={l} aria-label={l}><Icon n={ic} width={15} height={15} style={{ verticalAlign: -3 }} /></button>)}</div>
+          <button className="btn btn-ghost icon-btn" onClick={undo} disabled={!past.length || !editable} title="Undo (⌘Z)" aria-label="Undo"><Icon n="undo" /></button>
+          <button className="btn btn-ghost icon-btn" onClick={redo} disabled={!future.length || !editable} title="Redo (⇧⌘Z)" aria-label="Redo"><Icon n="undo" style={{ transform: 'scaleX(-1)' }} /></button>
+        </>}
+        onPreview={preview} previewBusy={busy === 'preview'}
+        save={editable ? { run: () => { void save(); }, disabled: !dirty || !!busy, busy: busy === 'save' } : null}
+        primary={<>
+          {['draft', 'changes_requested'].includes(status) && can('page.update') && <button className="btn btn-primary" onClick={() => act('submit')} disabled={!!busy}><Icon n="send" /><span className="pm-lbl">Submit for review</span></button>}
+          {status === 'in_review' && can('page.approve') && <><button className="btn" onClick={() => setDialog('changes')}>Request changes</button><button className="btn btn-ok" onClick={() => setDialog('approve')}><Icon n="check" />Approve</button></>}
+          {status === 'approved' && can('page.publish') && <button className="btn btn-primary" onClick={() => setDialog('publish')}><Icon n="rocket" />Publish</button>}
+        </>}
+        more={[
+          ...(live && me.siteUrl ? [{ label: 'View on the website', icon: 'ext', run: () => window.open(me.siteUrl.replace(/\/$/, '') + route, '_blank', 'noopener') }] : []),
+          ...(['in_review', 'approved'].includes(status) && can('page.update') ? [{ label: 'Withdraw to draft', icon: 'undo', run: () => act('withdraw') }] : []),
+          ...(status === 'archived' && can('page.update') ? [{ label: 'Restore as draft', icon: 'undo', run: () => act('restore') }] : []),
+          ...(live && can('page.publish') ? [{ label: 'Unpublish', hint: 'Takes the page off the website.', icon: 'eyeoff', danger: true, sep: true, run: () => setDialog('unpublish') }] : []),
+          ...(!live && status !== 'archived' && can('page.update') ? [{ label: 'Archive', icon: 'archive', danger: true, sep: true, run: () => { if (confirm('Archive this page?')) act('archive'); } }] : []),
+        ]} />
 
       {errors.length > 0 && <div className="notice n-warn b-notice" role="alert"><div><b>Before this page can go to review</b><ul>{errors.map((x) => <li key={x}>{x}</li>)}</ul></div><button className="btn btn-ghost icon-btn btn-sm" onClick={() => setErrors([])} aria-label="Dismiss"><Icon n="x" /></button></div>}
       {locked && <div className="notice n-info b-notice">{status === 'in_review' ? 'In review: the layout is read-only. Withdraw it to edit.' : 'Archived. Restore it to edit.'}</div>}
@@ -213,18 +223,13 @@ export function Builder({ id }: { id: string }) {
             <div className="b-insp-h"><small className="muted">Page</small><h2>Page settings</h2></div>
             <fieldset disabled={!editable} className="b-insp stack">
               <Labeled label="Page title"><input className="input" maxLength={80} value={settings.title} onChange={(e) => { setSettings({ ...settings, title: e.target.value }); setDirty(true); }} aria-label="Page title" /></Labeled>
-              <Labeled label="Address" hint={live ? 'A live page’s address cannot change here.' : undefined}><div style={{ display: 'flex', gap: 6, alignItems: 'center' }}><input className="input mono" aria-label="Address" disabled={live} value={settings.slug} onChange={(e) => { setSettings({ ...settings, slug: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-') }); setDirty(true); }} /><span className="mono muted">.html</span></div></Labeled>
+              <Labeled label="Address" hint={live ? `${route} · A live page’s address cannot change here.` : `The page will be at ${route}`}><div style={{ display: 'flex', gap: 6, alignItems: 'center' }}><input className="input mono" aria-label="Address" disabled={live} value={settings.slug} onChange={(e) => { setSettings({ ...settings, slug: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-') }); setDirty(true); }} /><span className="mono muted">.html</span></div></Labeled>
               <Labeled label="Search description" hint={`${settings.description.length} / 170 · shown in search results and when shared.`}><textarea className="textarea" style={{ minHeight: 70 }} maxLength={170} value={settings.description} onChange={(e) => { setSettings({ ...settings, description: e.target.value }); setDirty(true); }} aria-label="Search description" /></Labeled>
               <Labeled label="Highlighted menu item"><select className="select" value={settings.navSection} onChange={(e) => { setSettings({ ...settings, navSection: e.target.value }); setDirty(true); }} aria-label="Highlighted menu item">{NAV_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Labeled>
               <label className="check"><input type="checkbox" checked={settings.noindex} onChange={(e) => { setSettings({ ...settings, noindex: e.target.checked }); setDirty(true); }} /><span>Hide from search engines</span></label>
             </fieldset>
             <div className="b-insp stack" style={{ borderTop: '1px solid var(--line)' }}>
-              <dl className="kv"><dt>Website</dt><dd>{live ? `Live${status !== 'published' ? ' · newer draft' : ''}` : 'Not on the website'}</dd>{page.publishedAt && <><dt>Published</dt><dd>{fmtDate(page.publishedAt)}</dd></>}</dl>
-              {live && <a className="btn btn-sm" href={me.siteUrl + settings.slug + '.html'} target="_blank" rel="noopener"><Icon n="ext" />Open live page</a>}
-              {['in_review', 'approved'].includes(status) && can('page.update') && <button className="btn btn-sm btn-ghost" onClick={() => act('withdraw')}><Icon n="undo" />Withdraw to draft</button>}
-              {live && can('page.publish') && <button className="btn btn-sm btn-ghost btn-danger" onClick={() => setDialog('unpublish')}>Remove from website</button>}
-              {!live && status !== 'archived' && can('page.update') && <button className="btn btn-sm btn-ghost" onClick={() => { if (confirm('Archive this page?')) act('archive'); }}><Icon n="archive" />Archive</button>}
-              {status === 'archived' && <button className="btn btn-sm" onClick={() => act('restore')}>Restore as draft</button>}
+              <dl className="kv"><dt>Website</dt><dd>{liveLine(stateOf(status, live).published, live ? 'studio' : null, page.publishedAt)}</dd>{page.publishedAt && <><dt>Published</dt><dd>{fmtDate(page.publishedAt)}</dd></>}</dl>
               {page.problems.length > 0 && status !== 'archived' && <div className="notice n-warn"><div><b>Before review</b><ul>{page.problems.slice(0, 6).map((p) => <li key={p}>{p}</li>)}</ul></div></div>}
               <small className="muted">History</small>
               <ol className="timeline">{page.history.revisions.slice(0, 6).map((r) => <li key={r.id}><b>Revision {r.number} · {r.reason}{r.id === page.publishedRevisionId ? ' · live' : ''}</b><small>{fmtDate(r.createdAt)}</small>

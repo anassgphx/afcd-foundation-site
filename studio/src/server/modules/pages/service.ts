@@ -12,10 +12,15 @@ import { audit, type Actor } from '../../audit.ts';
 import type { Role } from '../../rbac.ts';
 import { BLOCK_MAP, DOC_VERSION, validateDoc, type Doc } from './blocks.ts';
 import { docMediaIds, type PageSnapshot } from './render.ts';
+import { SECTIONS, pillarStems } from '../../../../../lib/urls.mjs';
 
 type Status = typeof pages.$inferSelect['status'];
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const RESERVED = new Set(['index', '404', 'studio', 'assets', 'sitemap', 'robots']);
+const RESERVED = new Set(['index', '404', 'studio', 'assets', 'sitemap', 'robots',
+  // language folders and the website's section addresses (/projects/x, /news/x, /about/x, /pillars/x…)
+  'fr', 'ar', 'en', 'about', 'pillars', ...SECTIONS.map(([, s]) => s)]);
+/** Detail pages of other modules are named <prefix><slug>.html (project-, news-, event-…); a page may not take one. */
+const RESERVED_PREFIXES = SECTIONS.map(([p]) => p);
 const NO_MARKUP = (v: string) => !/[<>\r\n]/.test(v);
 
 export const settingsSchema = z.object({
@@ -43,7 +48,8 @@ export const TEMPLATES: Record<string, { label: string; description: string; bui
 
 /** A slug may not collide with any existing site page that Studio does not own (projects, pillars, about…). */
 export async function assertSlugAllowed(db: DB, cfg: Config, slug: string, exceptId?: string) {
-  if (RESERVED.has(slug) || slug.startsWith('project-')) throw new AppError(409, 'This address is reserved.');
+  if (RESERVED.has(slug) || RESERVED_PREFIXES.some((p) => slug.startsWith(p))) throw new AppError(409, 'This address is reserved for another part of the website.');
+  if (pillarStems(cfg.siteRoot).includes(slug)) throw new AppError(409, 'A pillar page already uses this address.');
   const own = await db.select({ id: pages.id }).from(pages).where(eq(pages.slug, slug));
   if (own.some((r) => r.id !== exceptId)) throw new AppError(409, 'Another Studio page already uses this address.');
   if (own.length === 0 || own.every((r) => r.id === exceptId)) {

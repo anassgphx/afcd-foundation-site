@@ -13,7 +13,7 @@ import type { Config } from './config.ts';
 import * as t from './db/schema.ts';
 import { AppError, clientIp, csrfGuard, loadSession, perm, requirePerm, requireUser, securityHeaders, type Env } from './http.ts';
 import { SESSION_COOKIE, createSession, deleteSession, hashPassword, recordAttempt, tooManyAttempts, validatePasswordStrength, verifyPassword, isLocalOrigin } from './auth/session.ts';
-import { ROLE_DESCRIPTIONS, ROLE_LABELS, ROLE_PERMISSIONS, ROLES, type Role } from './rbac.ts';
+import { ROLE_DESCRIPTIONS, ROLE_LABELS, ROLE_PERMISSIONS, ROLES, can, type Role } from './rbac.ts';
 import { audit } from './audit.ts';
 import * as ACC from './modules/account/service.ts';
 import * as P from './modules/projects/service.ts';
@@ -49,6 +49,8 @@ import { contentDeleteRoutes } from './modules/content/delete.ts';
 import { documentsDir } from './modules/publications/documents.ts';
 import * as NOTIFY from './modules/settings/notify.ts';
 import * as HM from './modules/home/service.ts';
+import * as PI from './modules/pages/directory.ts';
+import { pillarStems, prettyPath } from '../../../lib/urls.mjs';
 import * as WS from './modules/workspace/service.ts';
 import { overview as dashboardOverview } from './modules/workspace/overview.ts';
 import * as HEALTH from './modules/health/service.ts';
@@ -269,11 +271,25 @@ export function createApp(db: DB, cfg: Config, opts: { runner?: BuildRunner; goo
     templates: Object.entries(G.TEMPLATES).map(([id, t]) => ({ id, label: t.label, description: t.description })),
     links: readdirSync(cfg.siteRoot).filter((f) => /^[a-z0-9-]+\.html$/.test(f) && f !== '404.html').sort(),
   }));
+  // Every website page Studio edits, in one list (builder, fixed and homepage), searched, filtered and sorted here.
+  api.get('/pages/index', async (c) => {
+    const u = requireUser(c);
+    if (!can(u.role, 'page.read') && !can(u.role, 'about.read')) requirePerm(c, 'page.read');
+    const q = c.req.query();
+    return c.json(PI.filterIndex(await PI.pageIndex(db, cfg, u.role), { q: (q.q ?? '').slice(0, 100), status: q.status, type: q.type, sort: q.sort }));
+  });
+  // Whether a new custom page may use this address (the same check as creating it).
+  api.get('/pages/route-check', perm('page.create'), async (c) => {
+    const slug = (c.req.query('slug') ?? '').trim();
+    if (!G.settingsSchema.shape.slug.safeParse(slug).success || !slug) return c.json({ ok: false, message: 'Use lower-case letters, numbers and hyphens.' });
+    try { await G.assertSlugAllowed(db, cfg, slug); return c.json({ ok: true, route: prettyPath(`${slug}.html`, pillarStems(cfg.siteRoot)) }); }
+    catch (e) { if (e instanceof AppError) return c.json({ ok: false, message: e.message }); throw e; }
+  });
   api.post('/pages', perm('page.create'), async (c) => c.json(await G.createPage(db, cfg, actor(c), await c.req.json()), 201));
   api.get('/pages/:id', perm('page.read'), async (c) => {
     const [p] = await db.select().from(t.pages).where(eq(t.pages.id, c.req.param('id')));
     if (!p) throw new AppError(404, 'Page not found.');
-    return c.json({ ...p, problems: await G.pageProblems(db, p), history: await G.pageHistory(db, p.id) });
+    return c.json({ ...p, route: prettyPath(`${p.slug}.html`, pillarStems(cfg.siteRoot)), problems: await G.pageProblems(db, p), history: await G.pageHistory(db, p.id) });
   });
   api.put('/pages/:id', perm('page.update'), async (c) => c.json(await G.savePage(db, cfg, actor(c), c.req.param('id'), await c.req.json())));
   api.post('/pages/:id/transition', async (c) => {
@@ -375,7 +391,7 @@ export function createApp(db: DB, cfg: Config, opts: { runner?: BuildRunner; goo
     const p = await AB.loadAbout(db, c.req.param('ref'));
     const ids = p.content ? AB.contentMediaIds(p.key, p.content) : [];
     const mediaRows = ids.length ? await db.select().from(t.media).where(inArray(t.media.id, ids)) : [];
-    return c.json({ ...p, draft: undefined, meta: AB.ABOUT_META[p.key], media: mediaRows.map(withUrl), problems: await AB.aboutProblems(db, p), history: await AB.aboutHistory(db, p.id), context: { ...(await AB.aboutContext(db)), sections: AB.sectionDefaults(cfg)[p.key] ?? {} } });
+    return c.json({ ...p, draft: undefined, meta: AB.ABOUT_META[p.key], route: prettyPath(AB.ABOUT_META[p.key].file, pillarStems(cfg.siteRoot)), media: mediaRows.map(withUrl), problems: await AB.aboutProblems(db, p), history: await AB.aboutHistory(db, p.id), context: { ...(await AB.aboutContext(db)), sections: AB.sectionDefaults(cfg)[p.key] ?? {} } });
   });
   // live canvas of the unsaved working copy (nothing written to the site)
   api.post('/about/:ref/canvas', perm('about.read'), bodyLimit({ maxSize: 512 * 1024, onError: () => { throw new AppError(422, 'The page is too large.'); } }), async (c) => {
@@ -611,7 +627,7 @@ export function createApp(db: DB, cfg: Config, opts: { runner?: BuildRunner; goo
       const layout = page.layout ? currentLayout(cfg.siteRoot, file, content?.layout ?? null) : sections.map((x) => ({ kind: 'section' as const, id: x.id, hidden: false }));
       const blockIds = layout.flatMap((e) => (e.kind === 'block' ? docMediaIds({ blocks: [e] }) : []));
       const extra = blockIds.length ? await db.select().from(t.media).where(inArray(t.media.id, blockIds)) : [];
-      return c.json({ page: { file, ...page }, fields, sections: SECTION_LABEL, siteSections: sections, layout, content, media: [...mediaRows, ...extra].map(withUrl),
+      return c.json({ page: { file, ...page, route: prettyPath(file, pillarStems(cfg.siteRoot)) }, fields, sections: SECTION_LABEL, siteSections: sections, layout, content, media: [...mediaRows, ...extra].map(withUrl),
         catalog: page.blocks ? blockCatalog().filter((b) => HOME_BLOCKS.includes(b.type)) : [],
         problems: content ? await HM.contentProblems(db, cfg, content.values, content.layout, file) : [],
         issues: content ? await HM.contentIssues(db, cfg, content.values, content.layout, file) : [], history: content ? await HM.contentHistory(db, content.id) : { revisions: [], comments: [] } });

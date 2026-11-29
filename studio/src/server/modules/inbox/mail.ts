@@ -83,7 +83,7 @@ export function passwordState(cfg: Config): 'none' | 'readable' | 'unreadable' {
 }
 
 // ---------------------------------------------------------------- Transport
-export type SendInput = { from: string; to: string; replyTo?: string; subject: string; text: string; html?: string; inReplyTo?: string };
+export type SendInput = { from: string; to: string; replyTo?: string; subject: string; text: string; html?: string; inReplyTo?: string; headers?: Record<string, string> };
 export type Sender = (s: Stored & { password: string }, m: SendInput) => Promise<{ messageId: string; response?: string }>;
 const smtpSender: Sender = async (s, m) => {
   const t = nodemailer.createTransport({

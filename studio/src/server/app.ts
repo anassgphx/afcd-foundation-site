@@ -37,6 +37,8 @@ import { registerMenuRoutes } from './modules/menus/routes.ts';
 import { registerReviewRoutes } from './modules/review/routes.ts';
 import { registerMediaLibraryRoutes } from './modules/media/routes.ts';
 import { registerInboxRoutes } from './modules/inbox/routes.ts';
+import { registerMailingRoutes } from './modules/mailing/routes.ts';
+import { registerMailingPublicRoutes } from './modules/mailing/public.ts';
 import { registerSettingsRoutes } from './modules/settings/routes.ts';
 import { registerOnPageRoutes } from './modules/seo/onpage-routes.ts';
 import { registerPublicationRoutes } from './modules/publications/routes.ts';
@@ -106,6 +108,8 @@ export function createApp(db: DB, cfg: Config, opts: { runner?: BuildRunner; goo
   });
   // AFCD Apply applicant API (/apply/v1): outside /studio, no staff session or cookie (modules/apply/public.ts)
   registerApplyPublicRoutes(app, db, cfg);
+  // Mailing list: confirm and unsubscribe pages for subscribers (/mail/v1; modules/mailing/public.ts)
+  registerMailingPublicRoutes(app, db, cfg);
   app.use('/studio/*', loadSession);
   app.use('/studio/api/*', csrfGuard);
 
@@ -470,6 +474,7 @@ export function createApp(db: DB, cfg: Config, opts: { runner?: BuildRunner; goo
 
   // ---------------------------------------------------------------- Inbox: website messages and newsletter list (personal data, forms.read / forms.manage)
   registerInboxRoutes(api);   // modules/inbox
+  registerMailingRoutes(api);   // modules/mailing (Mailing list: subscribers and campaigns)
   registerSettingsRoutes(api);   // Settings Center (modules/settings)
   registerOnPageRoutes(api);     // SEO on-page checklist (modules/seo/onpage)
 

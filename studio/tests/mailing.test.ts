@@ -1,0 +1,238 @@
+// Mailing list: double opt-in from the website, confirm/unsubscribe pages, one-click unsubscribe, staff list/import/
+// export with permissions and audit, campaigns (EN/FR/AR, one email per person, List-Unsubscribe), throttling, bounces.
+// No real email is sent: the SMTP connection is replaced by a recorder.
+import { describe, it, expect, afterEach, beforeEach } from 'vitest';
+import { eq } from 'drizzle-orm';
+import { makeApp, addUser, client } from './helpers.ts';
+import { auditLog, newsletterMessages, newsletterSubscribers } from '../src/server/db/schema.ts';
+import { setSender, type SendInput } from '../src/server/modules/inbox/mail.ts';
+import { processQueue } from '../src/server/modules/mailing/queue.ts';
+import { parseCsv, purgeUnconfirmed } from '../src/server/modules/mailing/service.ts';
+
+let h: Awaited<ReturnType<typeof makeApp>>;
+let sent: SendInput[] = [];
+let fail: ((m: SendInput) => string | null) | null = null;
+afterEach(async () => { setSender(null); delete process.env.MAILING_PER_MINUTE; delete process.env.MAILING_PER_DAY; await h?.close(); h = undefined as never; });
+
+const SITE = 'http://localhost:4321';
+const SMTP = { enabled: true, host: 'smtp.example.org', port: 587, security: 'starttls', user: 'mailer@example.org', password: 'fake-app-password-123', fromName: 'AFCD Foundation', fromEmail: 'contact@example.org', replyTo: '' };
+const signup = (email: string, over: Record<string, unknown> = {}, ip = '203.0.113.7') => h.app.request('/forms/v1/newsletter', {
+  method: 'POST', headers: { 'Content-Type': 'application/json', Origin: SITE, 'X-Forwarded-For': ip }, body: JSON.stringify({ email, website: '', t: 5000, page: '/index.html', ...over }),
+});
+const run = (now?: Date) => processQueue(h.db, h.cfg, now);
+const linkIn = (m: SendInput, kind: 'confirm' | 'unsubscribe') => m.text.match(new RegExp(`http://localhost:4400/mail/v1/${kind}/[\\w-]+`))![0].replace('http://localhost:4400', '');
+const subscribe = async (email: string, lang = 'en') => {
+  await signup(email, { lang });
+  const before = sent.length; await run();
+  const m = sent.slice(before).find((x) => x.to === email)!;
+  expect((await h.app.request(linkIn(m, 'confirm'), { method: 'POST' })).status).toBe(200);
+};
+
+let admin: Awaited<ReturnType<typeof client>>, ed: Awaited<ReturnType<typeof client>>;
+beforeEach(async () => {
+  h = await makeApp();
+  await addUser(h.db, 'admin@afcd.test', 'website_admin'); await addUser(h.db, 'ed@afcd.test', 'content_editor');
+  admin = await client(h.app, 'admin@afcd.test'); ed = await client(h.app, 'ed@afcd.test');
+  sent = []; fail = null;
+  setSender(async (_s, m) => { const f = fail?.(m); if (f) throw new Error(f); sent.push(m); return { messageId: `<fake-${sent.length}@example.org>` }; });
+  expect((await admin.put('/inbox/mail/settings', SMTP)).status).toBe(200);
+});
+
+describe('website sign-up (double opt-in)', () => {
+  it('stores an unconfirmed address, emails a confirmation in the visitor’s language, and subscribes only after the click', async () => {
+    const r = await signup('Amina@Example.org', { lang: 'ar', page: '/ar/index.html' });
+    expect(r.status).toBe(200);
+    expect((await r.json()).message).toMatch(/check your inbox/i);
+    const [s] = await h.db.select().from(newsletterSubscribers);
+    expect(s).toMatchObject({ email: 'amina@example.org', status: 'unconfirmed', lang: 'ar', source: '/ar/index.html' });
+    expect(s.consent).toMatchObject({ method: 'double_opt_in', form: 'newsletter', page: '/ar/index.html', lang: 'ar' });
+    expect(s.consent!.ipHash).toMatch(/^[0-9a-f]{64}$/);
+    expect(JSON.stringify(s)).not.toContain('203.0.113.7');
+
+    await run();
+    expect(sent).toHaveLength(1);
+    expect(sent[0].to).toBe('amina@example.org');
+    expect(sent[0].subject).toBe('أكّد اشتراكك في النشرة الإخبارية لـ AFCD');
+    expect(sent[0].html).toContain('lang="ar" dir="rtl"');
+    const link = linkIn(sent[0], 'confirm');
+
+    // opening the link (or a mail scanner fetching it) only shows a button
+    const page = await h.app.request(link);
+    expect(page.status).toBe(200);
+    expect(await page.text()).toContain('<form method="post"');
+    expect((await h.db.select().from(newsletterSubscribers))[0].status).toBe('unconfirmed');
+    const done = await h.app.request(link, { method: 'POST' });
+    expect(done.status).toBe(200);
+    expect(await done.text()).toContain('تم اشتراكك');
+    const [after] = await h.db.select().from(newsletterSubscribers);
+    expect(after.status).toBe('subscribed');
+    expect(after.confirmedAt).toBeTruthy();
+    expect((await h.app.request(link, { method: 'POST' })).status).toBe(404);   // used once
+  });
+
+  it('does not flood an inbox and says the same thing whether or not the address is on the list', async () => {
+    await signup('x@example.org'); await signup('x@example.org', {}, '198.51.100.1');
+    await run(); expect(sent).toHaveLength(1);
+    expect((await h.db.select().from(newsletterMessages)).filter((m) => m.kind === 'confirm')).toHaveLength(1);
+    await h.app.request(linkIn(sent[0], 'confirm'), { method: 'POST' });
+    const again = await signup('x@example.org', {}, '198.51.100.2');
+    expect((await again.json()).message).toMatch(/check your inbox/i);
+    await run(); expect(sent).toHaveLength(1);
+  });
+
+  it('keeps honeypot sign-ups out of the list and deletes addresses that never confirmed after 30 days', async () => {
+    await signup('bot@example.org', { website: 'http://spam' });
+    expect(await h.db.select().from(newsletterSubscribers)).toHaveLength(0);
+    await signup('late@example.org');
+    expect(await purgeUnconfirmed(h.db, new Date(Date.now() + 31 * 864e5))).toBe(1);
+    expect(await h.db.select().from(newsletterSubscribers)).toHaveLength(0);
+  });
+
+  it('confirmation links expire after 7 days', async () => {
+    await signup('slow@example.org'); await run();
+    const link = linkIn(sent[0], 'confirm');
+    await h.db.update(newsletterSubscribers).set({ confirmSentAt: new Date(Date.now() - 8 * 864e5) });
+    expect((await h.app.request(link, { method: 'POST' })).status).toBe(404);
+  });
+});
+
+describe('campaigns', () => {
+  it('sends one email per person in their language, with a working one-click unsubscribe, and skips people who left', async () => {
+    await subscribe('en@example.org', 'en'); await subscribe('ar@example.org', 'ar'); await subscribe('fr@example.org', 'fr'); await subscribe('gone@example.org', 'en');
+    sent = [];
+    const c = (await admin.post('/mailing/campaigns', { title: 'November news' })).body;
+    expect((await admin.post(`/mailing/campaigns/${c.id}/send`, {})).status).toBe(422);   // nothing written yet
+    expect((await admin.put(`/mailing/campaigns/${c.id}`, { title: 'November news', content: {
+      en: { subject: 'Our November news', body: 'Hello from Ait Ourir. Applications are open.', buttonLabel: 'Read more', buttonUrl: 'https://afcdfoundation.com/news.html' },
+      ar: { subject: 'أخبار نونبر', body: 'مرحبًا من آيت أورير. الترشيحات مفتوحة الآن.' },
+    } })).status).toBe(200);
+    expect((await ed.post(`/mailing/campaigns/${c.id}/send`, {})).status).toBe(403);
+    const pv = (await admin.get(`/mailing/campaigns/${c.id}/preview?lang=ar`)).body;
+    expect(pv.html).toContain('dir="rtl"');
+
+    const go = await admin.post(`/mailing/campaigns/${c.id}/send`, {});
+    expect(go.status).toBe(200);
+    expect(go.body.audienceCount.total).toBe(4);
+    // someone leaves after the campaign was queued: they must not get it
+    await run();
+    const gone = await h.db.select().from(newsletterSubscribers).where(eq(newsletterSubscribers.email, 'gone@example.org'));
+    await h.db.update(newsletterSubscribers).set({ status: 'unsubscribed' }).where(eq(newsletterSubscribers.id, gone[0].id));
+    sent = sent.filter((m) => m.to !== 'gone@example.org');
+    await h.db.update(newsletterMessages).set({ status: 'queued' }).where(eq(newsletterMessages.toEmail, 'gone@example.org'));
+    for (let i = 0; i < 3; i++) await run(new Date(Date.now() + (i + 1) * 61_000));
+
+    expect(sent.map((m) => m.to).sort()).toEqual(['ar@example.org', 'en@example.org', 'fr@example.org']);
+    for (const m of sent) {
+      expect(m.to).not.toContain(',');
+      expect(m).not.toHaveProperty('cc'); expect(m).not.toHaveProperty('bcc');
+      expect(m.headers!['List-Unsubscribe']).toMatch(/^<http:\/\/localhost:4400\/mail\/v1\/unsubscribe\/[a-f0-9]{64}>$/);
+      expect(m.headers!['List-Unsubscribe-Post']).toBe('List-Unsubscribe=One-Click');
+    }
+    expect(sent.find((m) => m.to === 'ar@example.org')!.subject).toBe('أخبار نونبر');
+    expect(sent.find((m) => m.to === 'fr@example.org')!.subject).toBe('Our November news');   // no French version: English
+    const rec = (await admin.get(`/mailing/campaigns/${c.id}/recipients`)).body;
+    expect(rec.total).toBe(4);
+    expect(rec.rows.find((r: any) => r.email === 'gone@example.org').status).toBe('skipped');
+    expect((await admin.get(`/mailing/campaigns/${c.id}`)).body.status).toBe('sent');
+    expect((await admin.put(`/mailing/campaigns/${c.id}`, { title: 'x' })).status).toBe(409);
+
+    // one-click unsubscribe from the email app
+    const url = sent.find((m) => m.to === 'en@example.org')!.headers!['List-Unsubscribe'].slice(1, -1).replace('http://localhost:4400', '');
+    const r = await h.app.request(url, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'List-Unsubscribe=One-Click' });
+    expect(r.status).toBe(200);
+    const [en] = await h.db.select().from(newsletterSubscribers).where(eq(newsletterSubscribers.email, 'en@example.org'));
+    expect(en).toMatchObject({ status: 'unsubscribed', unsubscribeReason: 'one_click' });
+    // staff can't put them back
+    expect((await admin.post('/mailing/subscribers', { email: 'en@example.org', mode: 'consented', note: 'met at event' })).status).toBe(409);
+  });
+
+  it('keeps to the sending pace and the daily budget', async () => {
+    process.env.MAILING_PER_MINUTE = '6'; process.env.MAILING_PER_DAY = '5';
+    for (let i = 0; i < 8; i++) await h.db.insert(newsletterSubscribers).values({ email: `p${i}@example.org`, status: 'subscribed', consentAt: new Date(), confirmedAt: new Date() });
+    const c = (await admin.post('/mailing/campaigns', { title: 'Pace', content: { en: { subject: 'Pace test', body: 'A fake message for the pace test.' } } })).body;
+    await admin.post(`/mailing/campaigns/${c.id}/send`, {});
+    expect((await run()).sent).toBe(1);   // ceil(6/6) per 10-second tick
+    let t = Date.now();
+    for (let i = 0; i < 10; i++) { t += 61_000; await run(new Date(t)); }
+    expect(sent).toHaveLength(5);         // daily budget reached; the rest wait
+    expect((await admin.get('/mailing/overview')).body.queue.queued).toBe(3);
+  });
+
+  it('marks an address the server refuses as bounced and never mails it again', async () => {
+    await h.db.insert(newsletterSubscribers).values({ email: 'nobody@example.org', status: 'subscribed', consentAt: new Date(), confirmedAt: new Date() });
+    fail = (m) => (m.to === 'nobody@example.org' ? '550 5.1.1 The email account that you tried to reach does not exist' : null);
+    const c = (await admin.post('/mailing/campaigns', { title: 'B', content: { en: { subject: 'Bounce test', body: 'A fake message for the bounce test.' } } })).body;
+    await admin.post(`/mailing/campaigns/${c.id}/send`, {});
+    const r = await run();
+    expect(r.failed).toBe(1);
+    const [s] = await h.db.select().from(newsletterSubscribers);
+    expect(s.status).toBe('bounced');
+    expect((await admin.get(`/mailing/campaigns/${c.id}/recipients`)).body.rows[0]).toMatchObject({ status: 'failed', bounced: true });
+  });
+
+  it('sends a test only to the signed-in person', async () => {
+    await h.db.insert(newsletterSubscribers).values({ email: 'someone@example.org', status: 'subscribed', consentAt: new Date(), confirmedAt: new Date() });
+    const c = (await admin.post('/mailing/campaigns', { title: 'T', content: { en: { subject: 'Test me', body: 'A fake message for the test email.' } } })).body;
+    const r = await admin.post(`/mailing/campaigns/${c.id}/test`, { lang: 'en' });
+    expect(r.status).toBe(200);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ to: 'admin@afcd.test', subject: '[Test] Test me' });
+    expect((await ed.post(`/mailing/campaigns/${c.id}/test`, {})).status).toBe(403);
+  });
+
+  it('can be scheduled, unscheduled and stopped', async () => {
+    await h.db.insert(newsletterSubscribers).values({ email: 's@example.org', status: 'subscribed', consentAt: new Date(), confirmedAt: new Date() });
+    const c = (await admin.post('/mailing/campaigns', { title: 'Later', content: { en: { subject: 'Later news', body: 'A fake message for later.' } } })).body;
+    const at = new Date(Date.now() + 3600_000).toISOString();
+    expect((await admin.post(`/mailing/campaigns/${c.id}/send`, { at })).body.status).toBe('scheduled');
+    await run(); expect(sent).toHaveLength(0);
+    expect((await admin.post(`/mailing/campaigns/${c.id}/cancel`)).body.status).toBe('draft');
+    await admin.post(`/mailing/campaigns/${c.id}/send`, { at });
+    await run(new Date(Date.now() + 2 * 3600_000));
+    expect(sent).toHaveLength(1);
+  });
+});
+
+describe('subscribers (staff)', () => {
+  it('needs mailing permissions, and views, imports and exports are audited without email addresses', async () => {
+    for (const p of ['/mailing/overview', '/mailing/subscribers', '/mailing/campaigns', '/mailing/subscribers/export.csv']) expect((await ed.get(p)).status, p).toBe(403);
+    await h.db.insert(newsletterSubscribers).values({ email: 'old@example.org', status: 'unsubscribed', consentAt: new Date() });
+    const csv = 'email,name,language,tags\nnew.one@example.org,New One,fr,volunteers\nbad-address,,,\nold@example.org,,,\nNEW.one@example.org,,,\n';
+    const dry = (await admin.post('/mailing/import', { csv, mode: 'consented', note: 'Signed the paper list at the community day', tags: ['event'] })).body;
+    expect(dry).toMatchObject({ dryRun: true, added: 1, unsubscribed: 1, duplicates: 1, invalidCount: 1 });
+    expect(await h.db.select().from(newsletterSubscribers)).toHaveLength(1);
+    expect((await admin.post('/mailing/import', { csv, mode: 'consented' })).status).toBe(422);   // must say how they agreed
+    expect((await admin.post('/mailing/import', { csv, mode: 'consented', note: 'Signed the paper list at the community day', tags: ['event'], dryRun: false })).body.added).toBe(1);
+    const [n] = await h.db.select().from(newsletterSubscribers).where(eq(newsletterSubscribers.email, 'new.one@example.org'));
+    expect(n).toMatchObject({ status: 'subscribed', lang: 'fr', name: 'New One', source: 'import' });
+    expect(n.tags.sort()).toEqual(['event', 'volunteers']);
+
+    const list = (await admin.get('/mailing/subscribers?status=subscribed&tag=event')).body;
+    expect(list.total).toBe(1);
+    expect(JSON.stringify(list)).not.toContain(n.token);
+    const out = await (await h.app.request('/studio/api/mailing/subscribers/export.csv?status=subscribed', { headers: { Cookie: admin.cookie } })).text();
+    expect(out).toContain('new.one@example.org'); expect(out).not.toContain('old@example.org');
+    const logs = await h.db.select().from(auditLog);
+    const mine = logs.filter((l) => l.action.startsWith('mailing.'));
+    expect(mine.map((l) => l.action)).toEqual(expect.arrayContaining(['mailing.import', 'mailing.subscribers_view', 'mailing.export']));
+    expect(JSON.stringify(mine)).not.toContain('@example.org');
+
+    expect((await admin.post('/mailing/subscribers/tags', { ids: [n.id], add: ['board'], remove: ['event'] })).body.changed).toBe(1);
+    expect((await admin.post('/mailing/subscribers/delete', { ids: [n.id] })).body.deleted).toBe(1);
+  });
+
+  it('adds a person by confirmation email, or as already agreed with a note', async () => {
+    expect((await admin.post('/mailing/subscribers', { email: 'p@example.org', mode: 'consented' })).status).toBe(422);
+    const a = await admin.post('/mailing/subscribers', { email: 'p@example.org', mode: 'consented', note: 'Asked at the bootcamp', lang: 'ar' });
+    expect(a.body.subscriber).toMatchObject({ status: 'subscribed', lang: 'ar' });
+    expect(a.body.subscriber.consent).toMatchObject({ method: 'staff_added', by: 'admin@afcd.test', note: 'Asked at the bootcamp' });
+    const b = await admin.post('/mailing/subscribers', { email: 'q@example.org', mode: 'confirm' });
+    expect(b.body).toMatchObject({ queued: true, subscriber: { status: 'unconfirmed' } });
+    await run();
+    expect(sent.map((m) => m.to)).toEqual(['q@example.org']);
+  });
+
+  it('reads CSV with quotes, semicolons and a BOM', () => {
+    expect(parseCsv('﻿email;name\n"a@x.org";"Doe; ""Jo"""\r\nb@x.org;\n')).toEqual([['email', 'name'], ['a@x.org', 'Doe; "Jo"'], ['b@x.org', '']]);
+  });
+});

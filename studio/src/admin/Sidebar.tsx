@@ -44,6 +44,7 @@ export const NAV: { group: string; items: NavItem[] }[] = [
   ] },
   { group: 'Engagement', items: [
     { to: '/studio/inbox', label: 'Inbox', icon: 'inbox', perm: 'forms.read', match: /^\/studio\/(inbox|forms)/, key: 'i' },
+    { to: '/studio/mailing', label: 'Mailing list', icon: 'mail', perm: 'mailing.read', match: /^\/studio\/mailing/ },
     { to: '/studio/opportunities', label: 'Opportunities', icon: 'spark', perm: 'opportunity.read', match: /^\/studio\/opportunities/, key: 'o' },
   ] },
   { group: 'Optimization', items: [

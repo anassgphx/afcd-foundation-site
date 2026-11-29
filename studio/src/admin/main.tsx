@@ -19,6 +19,7 @@ const SCREENS = {
   events: () => import('./pages/Events.tsx'), opportunities: () => import('./pages/Opportunities.tsx'), publications: () => import('./pages/Publications.tsx'), inbox: () => import('./pages/Inbox.tsx'), seo: () => import('./pages/Seo.tsx'),
   translations: () => import('./pages/Translations.tsx'), menus: () => import('./pages/Menus.tsx'), home: () => import('./pages/Home.tsx'), media: () => import('./pages/Media.tsx'),
   admin: () => import('./pages/Admin.tsx'), approvals: () => import('./pages/Approvals.tsx'),
+  mailing: () => import('./pages/Mailing.tsx'),
   open: () => import('./pages/OpenPage.tsx'), profile: () => import('./pages/Profile.tsx'), settings: () => import('./pages/Settings.tsx'),
   applyOverview: () => import('./apply/Overview.tsx'), applyCalls: () => import('./apply/Calls.tsx'), applyForms: () => import('./apply/Forms.tsx'), applySubmissions: () => import('./apply/Submissions.tsx'), applyEvaluation: () => import('./apply/Evaluation.tsx'), applyComms: () => import('./apply/Communications.tsx'),
   applyWorkspace: () => import('./apply/Workspace.tsx'), applyApplicants: () => import('./apply/Applicants.tsx'),
@@ -34,6 +35,7 @@ const OpportunityEditor = screen('opportunities', 'OpportunityEditor'), InboxPag
 const TranslationsPage = screen('translations', 'TranslationsPage'), MenusPage = screen('menus', 'MenusPage'), HomeEditor = screen('home', 'HomeEditor');
 const MediaLibrary = screen('media', 'MediaLibrary'), Publishing = screen('admin', 'Publishing'), ActivityLog = screen('admin', 'ActivityLog'), Users = screen('admin', 'Users');
 const ApprovalsPage = screen('approvals', 'ApprovalsPage');
+const MailingPage = screen('mailing', 'MailingPage');
 const ApplyOverview = screen('applyOverview', 'ApplyOverview'), CallsList = screen('applyCalls', 'CallsList'), CallWorkspace = screen('applyWorkspace', 'CallWorkspace');
 const TemplatesPage = screen('applyForms', 'TemplatesPage'), TemplateBuilder = screen('applyForms', 'TemplateBuilder'), SubmissionDetail = screen('applySubmissions', 'SubmissionDetail');
 const ApplicantsPage = screen('applyApplicants', 'ApplicantsPage'), MyReviewsPage = screen('applyEvaluation', 'MyReviewsPage'), ReviewScreen = screen('applyEvaluation', 'ReviewScreen');
@@ -220,6 +222,7 @@ function route(path: string): { title: string; el: React.ReactElement; full?: bo
   if (path.startsWith('/studio/translations')) return { title: 'Translations', el: <TranslationsPage /> };
   if (path.startsWith('/studio/menus')) return { title: 'Menus', el: <MenusPage /> };
   if (path.startsWith('/studio/inbox') || path.startsWith('/studio/forms')) return { title: 'Inbox', el: <InboxPage /> };
+  if (path.startsWith('/studio/mailing')) return { title: 'Mailing list', el: <MailingPage /> };
   if (path.startsWith('/studio/apply/')) { const r = applyRoute(path); if (r) return r; }
   if (/^\/studio\/apply\/?$/.test(path)) return { title: 'Applications', el: <ApplyOverview /> };
   const op = path.match(/^\/studio\/opportunities\/([0-9a-f-]{36})$/);

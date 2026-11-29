@@ -453,39 +453,16 @@ function Composer({ m, mail, template, onCancel, onSent }: { m: Msg; mail: MailI
   </form>;
 }
 
-// ================================================================ Newsletter subscribers
-type Sub = { id: string; email: string; status: 'subscribed' | 'unsubscribed'; source: string; consentAt: string; unsubscribedAt: string | null; createdAt: string };
-function Subscribers({ onChange }: { onChange: () => void }) {
-  const can = useCan(); const toast = useToast();
-  const [st, set] = useUrlState({ subs: 'subscribed', sq: '' });
-  const [q, setQ] = useState(st.sq);
-  const [data, setData] = useState<{ rows: Sub[]; counts: { subscribed: number; unsubscribed: number } } | null>(null);
-  const [delSub, setDelSub] = useState<Sub | null>(null);
-  useEffect(() => { const t = setTimeout(() => set('sq', q), 250); return () => clearTimeout(t); }, [q]);
-  const load = useCallback(() => api<typeof data>(`/inbox/subscribers?${new URLSearchParams({ status: st.subs === 'all' ? '' : st.subs, q: st.sq })}`).then(setData), [st.subs, st.sq]);
-  useEffect(() => { load().catch((e) => toast(e.message, true)); }, [load]);
-  async function act(s: Sub, a: 'unsubscribe' | 'delete') {
-    try { await post(`/inbox/subscribers/${s.id}/${a}`); setDelSub(null); await load(); onChange(); toast(a === 'delete' ? 'Subscriber deleted' : `${s.email} unsubscribed`); } catch (e) { toast((e as Error).message, true); }
-  }
-  const cols: Column<Sub>[] = [
-    { key: 'email', header: 'Email', render: (s) => <span className="mono">{s.email}</span>, sort: (s) => s.email },
-    { key: 'status', header: 'Status', render: (s) => <span className={`ix-st ${s.status === 'subscribed' ? 's-replied' : 's-closed'}`}>{s.status === 'subscribed' ? 'Subscribed' : `Unsubscribed${s.unsubscribedAt ? ` · ${ago(s.unsubscribedAt)}` : ''}`}</span>, sort: (s) => s.status },
-    { key: 'date', header: 'Signed up', render: (s) => <span className="sub" title={fmtDate(s.consentAt)}>{fmtDate(s.consentAt)}</span>, sort: (s) => s.consentAt, hideBelow: 640 },
-    { key: 'src', header: 'From page', render: (s) => <span className="sub mono">{s.source || '—'}</span>, sort: (s) => s.source, hideBelow: 860 },
-    ...(can('forms.manage') ? [{ key: 'act', header: '', align: 'right' as const, render: (s: Sub) => <span className="ix-sub-act">{s.status === 'subscribed' && <button className="btn btn-ghost btn-sm" onClick={() => act(s, 'unsubscribe')}>Unsubscribe</button>}<button className="btn btn-ghost btn-sm btn-danger" onClick={() => setDelSub(s)}>Delete</button></span> }] : []),
-  ];
+// ================================================================ Newsletter subscribers → Mailing list
+// The subscriber list moved to its own module (pages/Mailing.tsx): double opt-in, campaigns, import/export.
+function Subscribers({ onChange: _ }: { onChange: () => void }) {
+  const can = useCan();
   return <section className="ix-subs-b card">
     <div className="ix-subs-h">
-      <div><h2>Newsletter subscribers</h2><p className="muted">No mailing service is connected: export the subscribed addresses as CSV for your mailing tool. Unsubscribed people are never exported.</p></div>
-      {can('forms.manage') && <a className="btn" href="/studio/api/inbox/subscribers/export.csv" download><Icon n="upload" style={{ transform: 'rotate(180deg)' }} />Export subscribed</a>}
+      <div><h2>Newsletter subscribers</h2><p className="muted">Sign-ups from the website’s newsletter panel now live in the Mailing list: people confirm by email, and you can send newsletters in English, French and Arabic from Studio.</p></div>
     </div>
-    <ListToolbar tabs={[['subscribed', 'Subscribed', data?.counts.subscribed ?? 0], ['unsubscribed', 'Unsubscribed', data?.counts.unsubscribed ?? 0], ['all', 'All', (data?.counts.subscribed ?? 0) + (data?.counts.unsubscribed ?? 0)]]}
-      value={st.subs} onChange={(v) => set('subs', v)} q={q} setQ={setQ} placeholder="Search email" />
-    {!data ? <Loading /> : <DataTable id="inbox-subs" rows={data.rows} total={data.rows.length} rowKey={(s) => s.id} columns={cols} initialSort={{ key: 'date', dir: 'desc' }}
-      empty={<EmptyState icon="mail" text={st.sq ? 'No subscriber matches.' : 'No subscribers here yet.'} onClear={st.sq ? () => setQ('') : undefined} />}
-      actions={can('forms.manage') ? [{ label: 'Unsubscribe', icon: 'x', applies: (s) => s.status === 'subscribed', run: async (sel) => { for (const s of sel.filter((x) => x.status === 'subscribed')) await post(`/inbox/subscribers/${s.id}/unsubscribe`); await load(); onChange(); toast(`${sel.length} unsubscribed`); } }] : []} />}
-    {delSub && <Modal size="sm" title="Delete this subscriber?" onClose={() => setDelSub(null)} footer={<><button className="btn" onClick={() => setDelSub(null)}>Cancel</button><button className="btn btn-primary" onClick={() => act(delSub, 'delete')}>Delete permanently</button></>}>
-      <div className="modal-b"><p style={{ margin: 0 }}><span className="mono">{delSub.email}</span> is removed for good, for example after a request to erase their data. To stop emails but keep the record, unsubscribe instead.</p></div></Modal>}
+    <EmptyState icon="mail" text="Subscribers are in the Mailing list" sub={can('mailing.read') ? 'Search, filter, import, export and send campaigns there.' : 'Ask an administrator for access to the Mailing list.'}
+      action={can('mailing.read') ? <Link to="/studio/mailing/subscribers" className="btn btn-sm btn-primary">Open the Mailing list</Link> : undefined} />
   </section>;
 }
 

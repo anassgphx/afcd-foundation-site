@@ -8,13 +8,14 @@ import { and, count, eq, gte, lt } from 'drizzle-orm';
 import { z } from 'zod';
 import type { DB } from '../../db/client.ts';
 import type { Config } from '../../config.ts';
-import { formSettings, formSubmissions, newsletterSubscribers } from '../../db/schema.ts';
+import { formSettings, formSubmissions } from '../../db/schema.ts';
+import { signup } from '../mailing/service.ts';
 import { AppError } from '../../http.ts';
 import { audit, type Actor } from '../../audit.ts';
 
 export const FORMS = {
   contact: { label: 'Contact messages', site: 'contact.html', success: 'Thank you. Your message was sent to the AFCD team, and we’ll reply by email.' },
-  newsletter: { label: 'Newsletter sign-ups', site: 'Footer on every page', success: 'Thank you for subscribing to AFCD’s newsletter.' },
+  newsletter: { label: 'Newsletter sign-ups', site: 'Footer on every page', success: 'Almost done: check your inbox and click the link to confirm your subscription.' },
 } as const;
 export type FormKey = keyof typeof FORMS;
 export const isFormKey = (k: string): k is FormKey => k in FORMS;
@@ -34,7 +35,7 @@ const contactSchema = z.object({
   consent: z.literal(true, { message: 'Please agree to how we use your details.' }),
   ...meta,
 }).strict();
-const newsletterSchema = z.object({ email: text(160).pipe(z.string().regex(EMAIL, 'Add a valid email address.')), ...meta }).strict();
+const newsletterSchema = z.object({ email: text(160).pipe(z.string().regex(EMAIL, 'Add a valid email address.')), lang: z.enum(['en', 'fr', 'ar']).catch('en').optional().default('en'), ...meta }).strict();
 
 /** Salt for IP hashes: env FORMS_IP_SALT, or a random value kept in the data folder. */
 export function ipSalt(cfg: Config) {
@@ -78,10 +79,8 @@ export async function receive(db: DB, cfg: Config, key: FormKey, raw: unknown, i
     // a sign-up is a list change, not a message to answer: stored closed and read, for rate limiting and the record
     const now = new Date();
     await db.insert(formSubmissions).values({ formKey: key, email, status: 'closed', closedAt: now, readAt: now, spam, spamReason, consentAt: now, ipHash, page });
-    if (!spam) {
-      await db.insert(newsletterSubscribers).values({ email, source: page, consentAt: now })
-        .onConflictDoUpdate({ target: newsletterSubscribers.email, set: { status: 'subscribed', unsubscribedAt: null, consentAt: now, updatedAt: now } });
-    }
+    // double opt-in: stored unconfirmed, a confirmation email is queued (modules/mailing)
+    if (!spam) await signup(db, cfg, { email, lang: d.lang ?? 'en', page, ipHash }, now);
   }
   return { ok: true, message: FORMS[key].success };
 }

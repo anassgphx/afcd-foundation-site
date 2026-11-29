@@ -246,8 +246,8 @@ export async function subscribers(db: DB, me: Me, raw: { q?: string; status?: st
   const [seen] = await db.select({ id: auditLog.id }).from(auditLog).where(and(eq(auditLog.action, 'inbox.subscribers_view'), eq(auditLog.actorId, me.id), gte(auditLog.at, new Date(Date.now() - 30 * 60_000)))).limit(1);
   if (!seen) await audit(db, me, 'inbox.subscribers_view', { type: 'form', id: 'newsletter' }, 'Viewed the newsletter subscriber list', undefined, ip);
   const [{ subscribed }] = await db.select({ subscribed: count() }).from(newsletterSubscribers).where(eq(newsletterSubscribers.status, 'subscribed'));
-  const [{ all }] = await db.select({ all: count() }).from(newsletterSubscribers);
-  return { rows, counts: { subscribed, unsubscribed: all - subscribed } };
+  const [{ unsubscribed }] = await db.select({ unsubscribed: count() }).from(newsletterSubscribers).where(eq(newsletterSubscribers.status, 'unsubscribed'));
+  return { rows, counts: { subscribed, unsubscribed } };
 }
 
 export async function setSubscriber(db: DB, me: Me, id: string, action: 'unsubscribe' | 'delete') {

@@ -115,7 +115,7 @@ describe('apply communications', () => {
     await smtpOn();
     const sids = await Promise.all([await apply(8), await apply(9, {}, 'fr'), await apply(10)].map(async (r) => (await subOf(r)).id));
     const tpl = (await mgr.get('/apply/email-templates?call=' + callId)).body.templates as { key: string; group: string; stage: string | null }[];
-    expect(tpl.map((t) => t.key)).toEqual(['receipt', 'stage_eligibility_review', 'stage_under_evaluation', 'stage_shortlisted', 'stage_interview', 'stage_withdrawn', 'decision_selected', 'decision_waitlisted', 'decision_not_selected']);
+    expect(tpl.map((t) => t.key)).toEqual(['receipt', 'stage_eligibility_review', 'missing_documents', 'stage_under_evaluation', 'stage_shortlisted', 'stage_interview', 'stage_withdrawn', 'decision_selected', 'decision_waitlisted', 'decision_not_selected']);
     expect(tpl.find((t) => t.key === 'stage_interview')).toMatchObject({ group: 'review', stage: 'interview' });
     for (const id of sids.slice(0, 2)) await mgr.post(`/apply/submissions/${id}/status`, { to: 'under_evaluation' });
     const send = (ids: string[], confirm = ids.length, key = 'stage_under_evaluation') => mgr.post('/apply/messages/stage', { callId, key, submissionIds: ids, confirm });
@@ -130,6 +130,64 @@ describe('apply communications', () => {
     const list = (await mgr.get(`/apply/messages?call=${callId}`)).body as { kind: string }[];
     expect(list.every((m) => m.kind === 'stage')).toBe(true);
     expect((await (await client(h!.app, 'ar@afcd.test')).post('/apply/messages/stage', { callId, key: 'stage_under_evaluation', submissionIds: sids.slice(0, 2), confirm: 2 })).status).toBe(403);
+  });
+
+  it('composer: every template for any stage, the real branded preview, one email each, warns on repeats, gates decisions', async () => {
+    await smtpOn();
+    const ids = await Promise.all([await apply(20), await apply(21, {}, 'ar'), await apply(22, {}, 'fr')].map(async (r) => (await subOf(r)).id));
+    await mgr.post(`/apply/submissions/${ids[0]}/status`, { to: 'under_evaluation' });
+    // the picker: every template whatever the stage, each applicant's stage, language, decision and history
+    const ctx = (await mgr.post('/apply/messages/compose/context', { submissionIds: ids })).body;
+    expect(ctx.templates.map((t: { key: string }) => t.key)).toContain('missing_documents');
+    expect(ctx.templates).toHaveLength(10);
+    expect(ctx.sharedTemplates).toBe(false);
+    expect(ctx.recipients.map((r: { lang: string }) => r.lang).sort()).toEqual(['ar', 'en', 'fr']);
+    expect(ctx.recipients.find((r: { id: string }) => r.id === ids[0])).toMatchObject({ status: 'under_evaluation', decision: null, sent: {} });
+    // the live preview is the real branded email, filled in, right to left in Arabic
+    const pv = (await mgr.post('/apply/messages/compose/preview', { submissionId: ids[1], subject: 'Bonjour {{applicant_name}}', body: 'Votre référence : {{reference}} {{nope}}' })).body;
+    expect(pv.subject).toBe('Bonjour Applicant 21');
+    expect(pv.html).toContain('<html lang="ar"');
+    expect(pv.html).toContain('dir="rtl"');
+    expect(pv.unknown).toEqual(['nope']);
+    const send = (body: Record<string, unknown>) => mgr.post('/apply/messages/compose/send', { key: null, submissionIds: ids, confirm: ids.length, ...body });
+    const mt = ctx.templates.find((t: { key: string }) => t.key === 'missing_documents').variants;
+    expect((await send({ key: 'missing_documents', variants: { en: mt.en } })).status).toBe(422);            // the [placeholder] is still there
+    expect((await send({ variants: { en: { subject: 'Hello {{applicant_name}}', body: 'Some news {{nope}} about it.' } } })).status).toBe(422);
+    expect((await send({ variants: { en: { subject: 'Hello', body: 'Some news about it.' } }, confirm: 2 })).status).toBe(422);
+    const fill = (v: { subject: string; body: string }) => ({ subject: v.subject, body: v.body.replace(/\[[^\]]+\]/, '- a copy of your ID card') });
+    // one email per applicant, each in their own language when that version was written (French falls back to English)
+    expect((await send({ key: 'missing_documents', variants: { en: fill(mt.en), ar: fill(mt.ar) } })).body).toEqual({ queued: 3, skippedNoEmail: 0, sentBefore: 0 });
+    // sending the same template again is allowed, and counted
+    expect((await mgr.post('/apply/messages/compose/send', { key: 'missing_documents', submissionIds: [ids[0]], variants: { en: fill(mt.en) }, confirm: 1 })).body.sentBefore).toBe(1);
+    await processQueue(h!.db, h!.cfg);
+    expect(sent).toHaveLength(4);
+    expect(sent.every((m) => !m.to.includes(','))).toBe(true);
+    expect(sent.find((m) => m.to === 'a21@example.org')!.subject).toBe('معلومات مطلوبة لطلبك في Youth 2099');
+    expect(sent.find((m) => m.to === 'a22@example.org')!.subject).toBe('Information needed for your application to Youth 2099');
+    expect(sent.find((m) => m.to === 'a20@example.org')!.text).toContain('a copy of your ID card');
+    const again = (await mgr.post('/apply/messages/compose/context', { submissionIds: [ids[0]] })).body.recipients[0];
+    expect(Object.keys(again.sent)).toEqual(['missing_documents']);
+    // a stage email from the composer counts for the Stage emails tool: it is not queued a second time there
+    expect((await mgr.post('/apply/messages/compose/send', { key: 'stage_under_evaluation', submissionIds: [ids[0]], variants: { en: { subject: 'In review', body: 'Your application is in review.' } }, confirm: 1 })).body.queued).toBe(1);
+    expect((await mgr.post('/apply/messages/stage', { callId, key: 'stage_under_evaluation', submissionIds: [ids[0]], confirm: 1 })).body).toMatchObject({ queued: 0, skippedAlreadySent: 1 });
+    // a decision email only goes with that approved decision, and is linked to it
+    const sel = { key: 'decision_selected', submissionIds: [ids[0]], variants: { en: { subject: 'Selected', body: 'You are selected for the programme.' } }, confirm: 1 };
+    expect((await mgr.post('/apply/messages/compose/send', sel)).status).toBe(409);
+    await mgr.post('/apply/decisions', { ids: [ids[0]], outcome: 'selected', reason: 'Strong application', confirm: 1 });
+    const [d] = (await mgr.get(`/apply/decisions?call=${callId}`)).body as { id: string }[];
+    expect((await mgr.post('/apply/messages/compose/send', sel)).status).toBe(409);                           // proposed, not approved
+    await (await client(h!.app, 'mgr2@afcd.test')).post('/apply/decisions/decide', { ids: [d.id], approve: true, confirm: 1 });
+    expect((await mgr.post('/apply/messages/compose/send', sel)).body.queued).toBe(1);
+    expect((await mgr.post('/apply/messages/decisions', { callId, decisionIds: [d.id], confirm: 1 })).status).toBe(409);   // already in the outbox
+    await processQueue(h!.db, h!.cfg);
+    expect((await h!.db.select().from(applyDecisions))[0].notifiedAt).not.toBeNull();
+    // the Activity tab records each email once it is sent
+    const det = (await mgr.get(`/apply/submissions/${ids[0]}`)).body as { events: { kind: string }[] };
+    expect(det.events.filter((e) => e.kind === 'email')).toHaveLength(4);
+    // permissions: reviewers cannot use the composer
+    const rv = await client(h!.app, 'ar@afcd.test');
+    expect((await rv.post('/apply/messages/compose/context', { submissionIds: ids })).status).toBe(403);
+    expect((await rv.post('/apply/messages/compose/send', { key: null, submissionIds: ids, variants: { en: { subject: 'Hello', body: 'Some news about it.' } }, confirm: 3 })).status).toBe(403);
   });
 
   it('lets staff write to chosen applicants with checked templates, and keeps roles apart', async () => {

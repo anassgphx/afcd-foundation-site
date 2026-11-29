@@ -12,6 +12,7 @@ import type { Answers, Field, FileRef, FormDef } from '../../server/modules/appl
 import { FIELD_TYPES, evaluate, t } from '../../server/modules/apply/engine.ts';
 import { StatusBadge, stageLabel } from './badges.tsx';
 import { MessagesTable } from './Communications.tsx';
+import { Composer } from './Composer.tsx';
 import './drawer.css';
 
 type Decision = { id: string; outcome: string; status: string; reason: string; decisionNote: string; createdAt: string; decidedAt: string | null; notifiedAt: string | null; proposedBy: string | null; proposer: string | null; decider: string | null };
@@ -45,7 +46,7 @@ export function ApplicationDrawer({ id, ids, onClose, onNav, onChanged }: { id: 
   const [d, setD] = useState<Detail | null>(null); const [err, setErr] = useState('');
   const [tab, setTab] = useState<Tab>('Overview'); const [full, setFull] = useState(false);
   const [dlg, setDlg] = useState<null | { kind: 'move'; to: string } | { kind: 'email'; preset: 'custom' | 'decision'; decisionId?: string }>(null);
-  const panel = useRef<HTMLDivElement>(null); const opener = useRef<Element | null>(null);
+  const panel = useRef<HTMLDivElement>(null); const opener = useRef<Element | null>(null); const emailed = useRef(false);
   // decisions whose email is already in the outbox (queued, sending or accepted), so "Send" is not offered twice
   const [outbox, setOutbox] = useState<Set<string>>(new Set());
   const load = useCallback(async () => {
@@ -129,7 +130,8 @@ export function ApplicationDrawer({ id, ids, onClose, onNav, onChanged }: { id: 
       </div>
     </div>
     {d && dlg?.kind === 'move' && <MoveDialog d={d} to={dlg.to} onClose={() => setDlg(null)} onDone={async (m) => { setDlg(null); await changed(m); }} />}
-    {d && dlg?.kind === 'email' && <EmailDialog d={d} preset={dlg.preset} decisionId={dlg.decisionId} onClose={() => setDlg(null)} onDone={async (m) => { setDlg(null); await changed(m); setTab('Emails'); }} />}
+    {d && dlg?.kind === 'email' && <Composer ids={[d.id]} initialKey={dlg.decisionId ? TEMPLATE_OF[d.decisions.find((x) => x.id === dlg.decisionId)?.outcome ?? ''] : undefined}
+      onClose={() => { setDlg(null); if (emailed.current) { emailed.current = false; setTab('Emails'); } }} onDone={(m) => { emailed.current = true; void changed(m); }} />}
   </div>, document.body);
 }
 
@@ -379,36 +381,4 @@ function Activity({ d, manage, onDone }: { d: Detail; manage: boolean; onDone: (
       <button type="button" className="btn btn-sm" disabled={!note.trim() || busy} onClick={async () => { setBusy(true); try { await post(`/apply/submissions/${d.id}/notes`, { body: note.trim() }); setNote(''); onDone('Note added'); } catch (e) { toast(errText(e), true); } finally { setBusy(false); } }}>Add note</button></div>}
     <ol className="timeline">{d.events.map((e) => <li key={e.id}><b>{EV[e.kind] ?? e.kind}{what(e) ? `: ${what(e)}` : ''}</b>{e.body && <q>{e.body}</q>}<small>{e.actorName ?? (e.kind === 'submitted' ? 'Applicant' : 'System')} · {fmtDate(e.createdAt)}</small></li>)}</ol>
   </section>;
-}
-
-// ---------------------------------------------------------------- email
-function EmailDialog({ d, preset, decisionId, onClose, onDone }: { d: Detail; preset: 'custom' | 'decision'; decisionId?: string; onClose: () => void; onDone: (m: string) => void }) {
-  const toast = useToast();
-  const dec = decisionId ? d.decisions.find((x) => x.id === decisionId) : undefined;
-  const [subject, setSubject] = useState(''); const [body, setBody] = useState('');
-  const [pv, setPv] = useState<{ to: string; subject: string; body: string } | null>(null); const [busy, setBusy] = useState(false); const [ready, setReady] = useState<boolean | null>(null);
-  useEffect(() => { api('/apply/overview').then((o) => setReady(o.outbox?.ready ?? null)).catch(() => {}); }, []);
-  useEffect(() => { if (dec) post<{ to: string; subject: string; body: string }>('/apply/messages/preview', { submissionId: d.id, key: TEMPLATE_OF[dec.outcome] }).then(setPv).catch((e) => toast(errText(e), true)); }, [dec?.id]);
-  async function preview() { try { setPv(await post('/apply/messages/preview', { submissionId: d.id, subject, body })); } catch (e) { toast(errText(e), true); } }
-  async function send() {
-    setBusy(true);
-    try {
-      if (dec) await post('/apply/messages/decisions', { callId: d.call.id, decisionIds: [dec.id], confirm: 1 });
-      else await post('/apply/messages/custom', { callId: d.call.id, submissionIds: [d.id], subject, body, confirm: 1 });
-      onDone(ready === false ? 'Queued. It will be sent when email sending is set up (Settings → Email).' : 'Queued. Follow its delivery in Emails.');
-    } catch (e) { toast(errText(e), true); setBusy(false); }
-  }
-  return <Modal title={dec ? `${OUTCOME[dec.outcome]} email` : 'Email the applicant'} onClose={() => !busy && onClose()} footer={<><button className="btn" onClick={onClose} disabled={busy}>Cancel</button>
-    {!dec && <button className="btn" disabled={busy || subject.trim().length < 3 || body.trim().length < 10} onClick={preview}>Preview</button>}
-    <button className="btn btn-primary" disabled={busy || !pv || (!dec && (subject.trim().length < 3 || body.trim().length < 10))} onClick={send}>{busy ? 'Queuing…' : 'Send'}</button></>}>
-    <div className="modal-b stack">
-      {ready === false && <div className="notice n-warn"><div>Email sending isn’t set up yet: the email waits in the outbox and goes out once it is (Settings → Email).</div></div>}
-      <div className="adr-to"><small>To</small><b>{d.applicantName}</b><span>{d.applicantEmail}</span></div>
-      {dec ? <p className="muted" style={{ margin: 0 }}>The text comes from this call’s “{OUTCOME[dec.outcome]}” template in the applicant’s language ({d.lang.toUpperCase()}). Edit it in the call’s Emails tab.</p> : <>
-        <label className="field"><span>Subject</span><input className="input" maxLength={200} value={subject} onChange={(e) => { setSubject(e.target.value); setPv(null); }} /></label>
-        <label className="field"><span>Message</span><textarea className="textarea" rows={7} maxLength={10000} value={body} onChange={(e) => { setBody(e.target.value); setPv(null); }} /></label>
-        <small className="muted">You can use {'{{applicant_name}} {{reference}} {{call_title}} {{contact_email}} {{submitted_date}}'}. Preview before sending.</small></>}
-      {pv && <div className="adr-preview"><small>Preview, exactly as it will be sent</small><b>{pv.subject}</b><pre>{pv.body}</pre></div>}
-      <small className="muted">One email, to this applicant only. The same decision email is never queued twice.</small>
-    </div></Modal>;
 }

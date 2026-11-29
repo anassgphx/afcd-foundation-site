@@ -8,6 +8,7 @@ import { join, resolve } from 'node:path';
 import { makeApp, addUser, client } from './helpers.ts';
 import { readFields } from '../src/server/modules/home/fields.ts';
 import { renderPage } from '../../lib/page-fields.mjs';
+import { pageContents } from '../src/server/db/schema.ts';
 
 const SITE = resolve(__dirname, '../..');
 const SOURCE = readFileSync(join(SITE, 'src/pages/index.html'), 'utf8');
@@ -67,6 +68,22 @@ describe('homepage section headers: review and publishing', () => {
     expect((await ed.put('/home', { 'impact.desc': 'Text' })).status).toBe(422);
     expect((await ed.put('/home', { 'news.title': { main: '<b>News</b>', soft: '' } })).status).toBe(422);
     expect((await ed.put('/home', { 'pillars.head.link': { label: 'All', href: 'javascript:alert(1)' } })).status).toBe(422);
+  });
+
+  it('a draft that still holds a removed description is cleaned on the next save, not stuck', async () => {
+    const ed = await client(h.app, 'ed@afcd.test');
+    // as on the live Studio: the "Our impact" description was edited before descriptions were removed from the page
+    await h.db.insert(pageContents).values({ file: 'index.html', values: { 'impact.desc': 'Our work connects people, ideas, and communities across Morocco.', 'impact.title': { main: 'Behind every impact', soft: 'is a human story.' } } });
+    const before = (await ed.get('/home')).body;
+    expect(before.staleKeys).toEqual(['impact.desc']);
+    expect(before.content.values).toEqual({ 'impact.title': { main: 'Behind every impact', soft: 'is a human story.' } });   // the editor never sees it
+    expect(before.problems.join(' ')).toContain('impact.desc');
+    expect((await ed.put('/home', { values: before.content.values, baseUpdatedAt: before.content.updatedAt })).status).toBe(200);   // what the editor's autosave sends
+    const after = (await ed.get('/home')).body;
+    expect(after.staleKeys).toEqual([]);
+    expect(after.problems.join(' ')).not.toContain('impact.desc');
+    expect(after.content.values).toEqual({ 'impact.title': { main: 'Behind every impact', soft: 'is a human story.' } });   // the real edit is kept
+    expect((await ed.post('/home/transition', { action: 'submit' })).status).toBe(200);
   });
 
   it('a title and a link go through review before they are published', async () => {

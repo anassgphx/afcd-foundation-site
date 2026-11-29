@@ -624,7 +624,11 @@ export function createApp(db: DB, cfg: Config, opts: { runner?: BuildRunner; goo
     const page = HM.TEXT_PAGES[file];
     api.get(prefix, perm('page.read'), async (c) => {
       const fields = readFields(cfg.siteRoot, file);
-      const content = await HM.loadContent(db, file);
+      const stored = await HM.loadContent(db, file);
+      // values of fields no longer on the page (a header or description removed from the page) are not handed to the editor:
+      // it saves the draft without them, which clears them (saves that still contain them are refused)
+      const staleKeys = Object.keys(stored?.values ?? {}).filter((k) => !fields.some((f) => f.key === k));
+      const content = stored && staleKeys.length ? { ...stored, values: Object.fromEntries(Object.entries(stored.values).filter(([k]) => !staleKeys.includes(k))) } : stored;
       const ids = HM.valueMediaIds(content?.values ?? {});   // image fields and participant-story photos
       const mediaRows = ids.length ? await db.select().from(t.media).where(inArray(t.media.id, ids)) : [];
       // a page without a layout lists its sections that have fields, in page order (selection only)
@@ -632,10 +636,10 @@ export function createApp(db: DB, cfg: Config, opts: { runner?: BuildRunner; goo
       const layout = page.layout ? currentLayout(cfg.siteRoot, file, content?.layout ?? null) : sections.map((x) => ({ kind: 'section' as const, id: x.id, hidden: false }));
       const blockIds = layout.flatMap((e) => (e.kind === 'block' ? docMediaIds({ blocks: [e] }) : []));
       const extra = blockIds.length ? await db.select().from(t.media).where(inArray(t.media.id, blockIds)) : [];
-      return c.json({ page: { file, ...page, route: prettyPath(file, pillarStems(cfg.siteRoot)) }, fields, sections: SECTION_LABEL, siteSections: sections, layout, content, media: [...mediaRows, ...extra].map(withUrl),
+      return c.json({ page: { file, ...page, route: prettyPath(file, pillarStems(cfg.siteRoot)) }, staleKeys, fields, sections: SECTION_LABEL, siteSections: sections, layout, content, media: [...mediaRows, ...extra].map(withUrl),
         catalog: page.blocks ? blockCatalog().filter((b) => HOME_BLOCKS.includes(b.type)) : [],
-        problems: content ? await HM.contentProblems(db, cfg, content.values, content.layout, file) : [],
-        issues: content ? await HM.contentIssues(db, cfg, content.values, content.layout, file) : [], history: content ? await HM.contentHistory(db, content.id) : { revisions: [], comments: [] } });
+        problems: stored ? await HM.contentProblems(db, cfg, stored.values, stored.layout, file) : [],
+        issues: stored ? await HM.contentIssues(db, cfg, stored.values, stored.layout, file) : [], history: content ? await HM.contentHistory(db, content.id) : { revisions: [], comments: [] } });
     });
     api.put(prefix, perm('page.update'), async (c) => c.json(await HM.saveContent(db, cfg, actor(c), await c.req.json(), file)));
     // Live canvas of the unsaved working copy (no files written): the real page, composed by the same code as the build.

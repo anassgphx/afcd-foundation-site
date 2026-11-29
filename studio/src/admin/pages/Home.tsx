@@ -17,7 +17,7 @@ type FieldDef = { key: string; type: 'text' | 'split' | 'rich' | 'link' | 'tail'
 type Entry = { kind: 'section'; id: string; hidden: boolean } | { kind: 'block'; id: string; type: string; v: number; hidden: boolean; props: Record<string, any>; design?: Design };
 type PageInfo = { route?: string; file: string; label: string; noun: string; layout: boolean; blocks?: boolean };
 const HOME_PAGE: PageInfo = { file: 'index.html', label: 'Homepage', noun: 'homepage', layout: true, blocks: true };
-type Data = { page?: PageInfo; fields: FieldDef[]; siteSections: { id: string; label: string }[]; layout: Entry[]; catalog: BlockDef[]; media: MediaItem[]; problems: string[]; issues?: Issue[];
+type Data = { page?: PageInfo; staleKeys?: string[]; fields: FieldDef[]; siteSections: { id: string; label: string }[]; layout: Entry[]; catalog: BlockDef[]; media: MediaItem[]; problems: string[]; issues?: Issue[];
   content: null | { id: string; status: string; values: Record<string, any>; layout: Entry[] | null; publishedRevisionId: string | null; publishedAt: string | null; updatedAt: string };
   history: { revisions: { id: string; number: number; reason: string; createdAt: string }[]; comments: { id: string; kind: string; body: string; createdAt: string }[] } };
 type State = { values: Record<string, any>; layout: Entry[] };
@@ -60,7 +60,12 @@ export function HomeEditor({ path = '/home' }: { path?: string }) {
   const load = useCallback(async () => {
     const [x, cat] = await Promise.all([api<Data>(path), api<{ links: string[] }>('/pages/catalog').catch(() => ({ links: [] }))]);
     setD(x); setLinks(cat.links); setSt({ values: x.content?.values ?? {}, layout: x.layout }); setPast([]); setFuture([]);
-    setMedia(Object.fromEntries(x.media.map((m) => [m.id, m]))); base.current = x.content?.updatedAt ?? null; setSave('saved');
+    setMedia(Object.fromEntries(x.media.map((m) => [m.id, m]))); base.current = x.content?.updatedAt ?? null;
+    // edits of texts that are no longer on the page: the draft is saved once without them (autosave), which clears them
+    const stale = x.staleKeys ?? [];
+    const canClean = stale.length > 0 && can('page.update') && ['draft', 'changes_requested'].includes(x.content?.status ?? '');
+    setSave(canClean ? 'unsaved' : 'saved');
+    if (canClean) toast(`${stale.length} edited text${stale.length === 1 ? ' is' : 's are'} no longer on the page (${stale.join(', ')}). The draft is saved without ${stale.length === 1 ? 'it' : 'them'}.`);
   }, [path]);
   useEffect(() => { load().catch((e) => toast(e.message, true)); }, [load]);
 

@@ -66,6 +66,7 @@ describe('apply communications', () => {
     expect(sent[0].to).toBe('a2@example.org');
     expect(sent[0].html).not.toContain('<b>Bold</b>');
     expect(sent[0].html).toContain('&lt;b&gt;Bold&lt;/b&gt; &amp; Co');
+    expect(sent[0].html).toContain('<html lang="fr"');                       // the layout follows the applicant's language
     expect((await h!.db.select().from(applyMessages))[0]).toMatchObject({ status: 'sent', attempts: 1 });
   });
 
@@ -108,6 +109,27 @@ describe('apply communications', () => {
     expect(sent.every((m) => !m.to.includes(','))).toBe(true);                                // one recipient per email
     expect(sent[0].subject).toBe('Your application to Youth 2099');
     expect((await h!.db.select().from(applyDecisions)).every((d) => d.notifiedAt !== null)).toBe(true);
+  });
+
+  it('sends stage emails (in review, shortlisted…) only to applications at that stage, in their language, once each', async () => {
+    await smtpOn();
+    const sids = await Promise.all([await apply(8), await apply(9, {}, 'fr'), await apply(10)].map(async (r) => (await subOf(r)).id));
+    const tpl = (await mgr.get('/apply/email-templates?call=' + callId)).body.templates as { key: string; group: string; stage: string | null }[];
+    expect(tpl.map((t) => t.key)).toEqual(['receipt', 'stage_eligibility_review', 'stage_under_evaluation', 'stage_shortlisted', 'stage_interview', 'stage_withdrawn', 'decision_selected', 'decision_waitlisted', 'decision_not_selected']);
+    expect(tpl.find((t) => t.key === 'stage_interview')).toMatchObject({ group: 'review', stage: 'interview' });
+    for (const id of sids.slice(0, 2)) await mgr.post(`/apply/submissions/${id}/status`, { to: 'under_evaluation' });
+    const send = (ids: string[], confirm = ids.length, key = 'stage_under_evaluation') => mgr.post('/apply/messages/stage', { callId, key, submissionIds: ids, confirm });
+    expect((await send(sids)).status).toBe(409);                                          // the third one is still New
+    expect((await send(sids.slice(0, 2), 1)).status).toBe(422);                           // count must be confirmed
+    expect((await send(sids.slice(0, 2), 2, 'receipt')).status).toBe(422);                // not a stage email
+    expect((await send(sids.slice(0, 2))).body).toEqual({ queued: 2, skippedAlreadySent: 0, skippedNoEmail: 0 });
+    expect((await send(sids.slice(0, 2))).body).toEqual({ queued: 0, skippedAlreadySent: 2, skippedNoEmail: 0 });   // never twice
+    await processQueue(h!.db, h!.cfg);
+    expect(sent.map((m) => m.subject).sort()).toEqual(['Votre candidature à Youth 2099 est en cours d’examen', 'Your application to Youth 2099 is in review']);
+    expect(sent.find((m) => m.to === 'a8@example.org')!.text).toContain('Dear Applicant 8');
+    const list = (await mgr.get(`/apply/messages?call=${callId}`)).body as { kind: string }[];
+    expect(list.every((m) => m.kind === 'stage')).toBe(true);
+    expect((await (await client(h!.app, 'ar@afcd.test')).post('/apply/messages/stage', { callId, key: 'stage_under_evaluation', submissionIds: sids.slice(0, 2), confirm: 2 })).status).toBe(403);
   });
 
   it('lets staff write to chosen applicants with checked templates, and keeps roles apart', async () => {

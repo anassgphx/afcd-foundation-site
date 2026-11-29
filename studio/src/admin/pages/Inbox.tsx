@@ -1,5 +1,5 @@
 // Inbox: messages sent through the website's contact form, and the newsletter sign-up list.
-// Three panes (filters · list · reading pane) that collapse to one pane at a time on a phone. Personal data: the page
+// A full-screen mail client: folder rail · list · reading pane, collapsing to one pane at a time on a phone. Personal data: the page
 // is for forms.read; changing anything needs forms.manage. Studio sends no email: "Reply by email" opens a mail app.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import '../inbox.css';
@@ -28,6 +28,13 @@ const SPAM_WHY: Record<string, string> = {
   honeypot: 'It filled in the hidden anti-bot field.', too_fast: 'It was sent faster than a person can type.',
   rate_limit: 'Many messages came from the same connection within 10 minutes.', manual: 'A teammate marked it as spam.', legacy: 'It was in spam before the Inbox update.',
 };
+/** The automatic "we received your message" email (Settings → Email templates → Contact form confirmation). */
+const ACK_LANG: Record<string, string> = { en: 'English', fr: 'French', ar: 'Arabic' };
+const ACK_SKIP: Record<string, string> = {
+  spam: 'the message is in Spam', address: 'this address already got one in the last 24 hours', connection: 'too many messages from one connection in the last hour',
+  hourly: 'the hourly limit for confirmations was reached', no_email: 'there is no valid email address', mail_off: 'confirmations were switched off before it was sent',
+  too_old: 'it could not be sent within a day', deleted: 'the message was deleted',
+};
 const SORTS: [string, string][] = [['newest', 'Newest first'], ['oldest', 'Oldest first'], ['unread', 'Unread first'], ['sender', 'Sender A–Z']];
 const PAGE = 50;
 
@@ -41,7 +48,10 @@ const G: Record<string, string> = {
   shield: 'M10 2.5 4 5v4.5c0 3.6 2.6 6.6 6 7.5 3.4-.9 6-3.9 6-7.5V5l-6-2.5ZM7.5 10l2 2 3.5-4',
   dot: 'M10 12a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z', back: 'M12 5 7 10l5 5', tag: 'M3 3h7l7 7-7 7-7-7V3ZM7 7h.01',
   user: 'M10 10a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4ZM4 17c.6-3.2 3-5 6-5s5.4 1.8 6 5',
-  note: 'M4 3h9l3 3v11H4V3ZM7 8h6M7 11h6M7 14h3', filter: 'M3 4h14l-5.5 6.5V16l-3-1.5v-4L3 4Z', gear: 'M10 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M4.7 15.3l1.4-1.4M13.9 6.1l1.4-1.4',
+  note: 'M4 3h9l3 3v11H4V3ZM7 8h6M7 11h6M7 14h3',
+  rail: 'M3 4h14v12H3zM8 4v12', rows2: 'M3 5h14M3 10h14M3 15h14', rows3: 'M3 4h14M3 8h14M3 12h14M3 16h14',
+  kbd: 'M2.5 5.5h15v9h-15zM5.5 8.5h.01M8.5 8.5h.01M11.5 8.5h.01M14.5 8.5h.01M6.5 11.5h7', open: 'M3 8l7-4.5L17 8v8.5H3V8ZM3 8l7 5 7-5',
+  refresh: 'M16 10a6 6 0 1 1-1.8-4.3M16 3.5v3.7h-3.7', prev: 'M5 12l5-5 5 5', next: 'M5 8l5 5 5-5', filter: 'M3 4h14l-5.5 6.5V16l-3-1.5v-4L3 4Z', gear: 'M10 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M4.7 15.3l1.4-1.4M13.9 6.1l1.4-1.4',
 };
 const Glyph = ({ n, solid, ...p }: { n: string; solid?: boolean } & Omit<React.SVGProps<SVGSVGElement>, "fill">) => (G[n]
   ? <svg viewBox="0 0 20 20" fill={solid ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" {...p}><path d={G[n]} /></svg>
@@ -57,67 +67,167 @@ function mailto(m: Msg) {
   return `mailto:${encodeURIComponent(m.email).replace('%40', '@')}?subject=${encodeURIComponent(replySubject(m))}&body=${encodeURIComponent(replyBody(m))}`;
 }
 
-// ================================================================ Page
+// ================================================================ Page: a full-screen mail client
+// Slim toolbar (folders toggle, search with filter chips, density, shortcuts, export, settings), then three panes: a
+// collapsible folder rail, the message list and the reading pane, each scrolling on its own. The list/reader border can
+// be dragged (or moved with the arrow keys). Rail, density and list width are remembered in this browser only.
+const pref = (k: string, d: string) => { try { return localStorage.getItem(`studio.inbox.${k}`) ?? d; } catch { return d; } };
+function usePref(k: string, d: string): [string, (v: string) => void] {
+  const [v, setV] = useState(() => pref(k, d));
+  return [v, (x: string) => { setV(x); try { localStorage.setItem(`studio.inbox.${k}`, x); } catch { /* private mode */ } }];
+}
+const VIEW_LABEL: Record<View, string> = { all: 'All messages', unread: 'Unread', mine: 'Assigned to me', starred: 'Starred', spam: 'Spam', archived: 'Archived', newsletter: 'Subscribers' };
+/** Closes a small menu on a click outside `sel` or on Escape. */
+function useDismiss(open: boolean, sel: string, close: () => void) {
+  useEffect(() => {
+    if (!open) return;
+    const down = (e: MouseEvent) => { if (!(e.target as HTMLElement).closest(sel)) close(); };
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+    document.addEventListener('mousedown', down); document.addEventListener('keydown', key, true);
+    return () => { document.removeEventListener('mousedown', down); document.removeEventListener('keydown', key, true); };
+  }, [open]);
+}
+const typing = (t: EventTarget | null) => !!(t as HTMLElement | null)?.closest?.('input,textarea,select,[contenteditable],.modal,[role="dialog"]');
+
 export function InboxPage() {
   const can = useCan(); const toast = useToast();
   const [st, set] = useUrlState({ view: 'all', topic: '', status: '', q: '', sort: 'newest', m: '' });
   const view = st.view as View;
   const [sum, setSum] = useState<Summary | null>(null);
   const [settings, setSettings] = useState(false);
+  const [help, setHelp] = useState(false);
+  const [rail, setRail] = usePref('rail', 'open');
+  const [drawer, setDrawer] = useState(false);              // phone: the folder rail as a drawer
+  const [density, setDensity] = usePref('density', 'comfortable');
+  const [listW, setListW] = usePref('list', '400');
   const loadSum = useCallback(() => api<Summary>('/inbox/summary').then(setSum).catch((e) => toast(e.message, true)), []);
   const [mail, setMail] = useState<MailInfo>({ ready: false, fromEmail: '', fromName: '' });
   const loadMail = useCallback(() => api<MailInfo>('/inbox/mail').then(setMail).catch(() => undefined), []);
   useEffect(() => { loadSum(); loadMail(); }, [loadSum, loadMail]);
   // new mail arrives while the page is open: refresh when the tab comes back into view
   useEffect(() => { const f = () => { if (document.visibilityState === 'visible') { loadSum(); window.dispatchEvent(new Event('studio:inbox-refresh')); } }; document.addEventListener('visibilitychange', f); return () => document.removeEventListener('visibilitychange', f); }, [loadSum]);
+  // ? shows the shortcuts, [ folds the folder rail
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => { if (e.metaKey || e.ctrlKey || e.altKey || typing(e.target)) return;
+      if (e.key === '?') { e.preventDefault(); setHelp(true); }
+      if (e.key === '[') { e.preventDefault(); setRail(rail === 'open' ? 'closed' : 'open'); } };
+    document.addEventListener('keydown', k); return () => document.removeEventListener('keydown', k);
+  }, [rail]);
   const changed = useCallback(() => { loadSum(); pingBadge(); }, [loadSum]);
-  if (!sum) return <Loading />;
+  if (!sum) return <div className="ix-app"><div className="ix-bar"><h1>Inbox</h1></div><div className="ix-loading"><Loading /></div></div>;
   const contact = sum.forms.find((f) => f.key === 'contact')!;
-  const choose = (k: string, v: string) => { set(k, v); set('m', ''); };
+  const choose = (patch: Record<string, string>) => { for (const [k, v] of Object.entries({ ...patch, m: '' })) set(k, v); setDrawer(false); };
+  const w = Math.min(640, Math.max(300, Number(listW) || 400));
 
-  return <div className="ix-page">
-    <div className="page-h ix-head">
-      <div><h1>Inbox</h1><p>Messages and sign-ups from the website. Visible to administrators only; views and exports are logged.</p></div>
-      <div className="pills">
-        {can('forms.manage') && view !== 'newsletter' && <a className="btn" href={`/studio/api/inbox/export.csv?${new URLSearchParams({ view, topic: st.topic, status: st.status, q: st.q, sort: st.sort })}`} download onClick={() => setTimeout(loadSum, 800)}><Icon n="upload" style={{ transform: 'rotate(180deg)' }} />Export CSV</a>}
-        {can('forms.manage') && <button className="btn" onClick={() => setSettings(true)}><Glyph n="gear" />Settings</button>}
+  return <div className={`ix-app d-${density === 'compact' ? 'compact' : 'comfortable'}${rail === 'closed' ? ' rail-closed' : ''}${drawer ? ' drawer-open' : ''}${st.m ? ' ix-reading' : ''}${view === 'newsletter' ? ' ix-subs' : ''}`}
+    style={{ ['--ix-list' as string]: `${w}px` }}>
+    <header className="ix-bar">
+      <button className="btn btn-ghost icon-btn ix-railbtn" onClick={() => (window.matchMedia('(max-width: 760px)').matches ? setDrawer(!drawer) : setRail(rail === 'open' ? 'closed' : 'open'))}
+        aria-label={rail === 'open' ? 'Hide folders' : 'Show folders'} aria-expanded={rail === 'open'} title="Folders ( [ )"><Glyph n="rail" /></button>
+      <h1>Inbox{sum.views.unread.total > 0 && <span className="ix-bar-n" title="Unread messages">{sum.views.unread.total}</span>}</h1>
+      {view !== 'newsletter' && <SearchBar st={st} sum={sum} choose={choose} />}
+      <div className="ix-bar-tools">
+        <span className="seg ix-density" role="group" aria-label="List density">
+          <button type="button" className={density !== 'compact' ? 'on' : ''} aria-pressed={density !== 'compact'} title="Comfortable list" onClick={() => setDensity('comfortable')}><Glyph n="rows2" /><span className="sr-only">Comfortable</span></button>
+          <button type="button" className={density === 'compact' ? 'on' : ''} aria-pressed={density === 'compact'} title="Compact list" onClick={() => setDensity('compact')}><Glyph n="rows3" /><span className="sr-only">Compact</span></button>
+        </span>
+        <button className="btn btn-ghost icon-btn" onClick={() => setHelp(true)} aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)"><Glyph n="kbd" /></button>
+        {can('forms.manage') && view !== 'newsletter' && <a className="btn btn-ghost btn-sm ix-bar-txt" href={`/studio/api/inbox/export.csv?${new URLSearchParams({ view, topic: st.topic, status: st.status, q: st.q, sort: st.sort })}`} download onClick={() => setTimeout(loadSum, 800)} title="Export these messages as CSV (logged)"><Icon n="upload" style={{ transform: 'rotate(180deg)' }} /><span>Export</span></a>}
+        {can('forms.manage') && <button className="btn btn-ghost btn-sm ix-bar-txt" onClick={() => setSettings(true)} title="Inbox settings: email sending, retention"><Glyph n="gear" /><span>Settings</span></button>}
       </div>
-    </div>
+    </header>
     {!contact.settings.enabled && <div className="notice n-warn ix-notice"><div>The contact form is paused: the website asks people to email contact@afcdteam.com instead.</div></div>}
 
-    <div className={`ix${st.m ? ' ix-reading' : ''}${view === 'newsletter' ? ' ix-subs' : ''}`}>
-      <Filters sum={sum} st={st} choose={choose} />
+    <div className="ix">
+      <Filters sum={sum} st={st} choose={choose} collapsed={rail === 'closed'} onClose={() => setDrawer(false)} />
+      {drawer && <button className="ix-scrim" aria-label="Close folders" onClick={() => setDrawer(false)} />}
       {view === 'newsletter'
         ? <Subscribers onChange={changed} />
-        : <Mail st={st} set={set} sum={sum} onChange={changed} mail={mail} onSetupMail={() => setSettings(true)} />}
+        : <Mail st={st} set={set} sum={sum} onChange={changed} mail={mail} onSetupMail={() => setSettings(true)} density={density} listW={w} setListW={(n) => setListW(String(n))} />}
     </div>
+    {help && <Shortcuts onClose={() => setHelp(false)} />}
     {settings && <SettingsDialog forms={sum.forms} onClose={() => setSettings(false)} onSaved={() => { setSettings(false); loadSum(); loadMail(); toast('Settings saved'); }} />}
   </div>;
 }
 
-// ================================================================ Filters pane
-function Filters({ sum, st, choose }: { sum: Summary; st: Record<string, string>; choose: (k: string, v: string) => void }) {
+// ================================================================ Search with filter chips
+// The active folder, type, status and text appear as removable chips. Typed filters work too:
+// is:unread / is:starred / is:mine / is:spam / is:archived, topic:press, status:replied.
+function SearchBar({ st, sum, choose }: { st: Record<string, string>; sum: Summary; choose: (p: Record<string, string>) => void }) {
+  const [q, setQ] = useState(st.q);
+  const [menu, setMenu] = useState(false);
+  useDismiss(menu, '.ix-search-w', () => setMenu(false));
+  useEffect(() => { setQ(st.q); }, [st.q]);
+  useEffect(() => { const t = setTimeout(() => { if (q.trim() !== st.q && !/\b(is|topic|status):\S*$/i.test(q)) choose({ q: q.trim() }); }, 300); return () => clearTimeout(t); }, [q]);
+  const topics = sum.topics.filter((t) => t.total > 0);
+  function commit() {
+    const p: Record<string, string> = {};
+    const rest = q.replace(/\b(is|topic|status):("[^"]*"|\S+)/gi, (all, k: string, v: string) => {
+      const val = v.replace(/^"|"$/g, '').toLowerCase();
+      if (k.toLowerCase() === 'is' && ['unread', 'starred', 'mine', 'spam', 'archived', 'all'].includes(val)) { p.view = val; return ''; }
+      if (k.toLowerCase() === 'topic') { const t = topics.find((x) => x.topic.toLowerCase().startsWith(val)); if (t) { p.topic = t.topic; return ''; } }
+      if (k.toLowerCase() === 'status') { const s = STATUSES.find(([key, l]) => key.startsWith(val.replace(/\s/g, '_')) || l.toLowerCase().startsWith(val)); if (s) { p.status = s[0]; return ''; } }
+      return all;
+    }).replace(/\s+/g, ' ').trim();
+    setQ(rest); choose({ ...p, q: rest });
+  }
+  const chips: { label: string; clear: Record<string, string> }[] = [
+    ...(st.view !== 'all' ? [{ label: VIEW_LABEL[st.view as View], clear: { view: 'all' } }] : []),
+    ...(st.topic ? [{ label: `Type: ${st.topic}`, clear: { topic: '' } }] : []),
+    ...(st.status ? [{ label: `Status: ${SLABEL[st.status as Status] ?? st.status}`, clear: { status: '' } }] : []),
+    ...(st.q ? [{ label: `“${st.q}”`, clear: { q: '' } }] : []),
+  ];
+  return <div className="ix-search-w">
+    <div className="ix-search" role="search">
+      <Icon n="search" />
+      {chips.map((c) => <span key={c.label} className="ix-fchip">{c.label}<button type="button" aria-label={`Remove filter ${c.label}`} onClick={() => { if ('q' in c.clear) setQ(''); choose(c.clear); }}>×</button></span>)}
+      <input id="ix-q" className="ix-search-in" placeholder={chips.length ? 'Add to the search…' : 'Search name, email or text   ( / )'} value={q} aria-label="Search messages"
+        onChange={(e) => setQ(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') { e.preventDefault(); commit(); }
+          if (e.key === 'Escape') { if (q) setQ(''); else (e.target as HTMLInputElement).blur(); }
+          if (e.key === 'Backspace' && !q && chips.length) choose(chips[chips.length - 1].clear);
+        }} />
+      {chips.length > 0 && <button type="button" className="ix-search-x" onClick={() => { setQ(''); choose({ view: 'all', topic: '', status: '', q: '' }); }} aria-label="Clear all filters" title="Clear all filters">Clear</button>}
+      <button type="button" className={`ix-search-f${menu ? ' on' : ''}`} onClick={() => setMenu(!menu)} aria-expanded={menu} aria-label="Filters" title="Filter by type and status"><Glyph n="filter" /></button>
+    </div>
+    {menu && <div className="ix-fmenu" role="dialog" aria-label="Filters">
+      <div><span className="ix-flabel">Type</span>
+        {topics.length ? topics.map((t) => <button key={t.topic} type="button" className={st.topic === t.topic ? 'on' : ''} aria-pressed={st.topic === t.topic} onClick={() => { choose({ topic: st.topic === t.topic ? '' : t.topic }); setMenu(false); }}><Glyph n="tag" />{t.topic}<em>{t.total}</em></button>)
+          : <small className="muted">No messages yet</small>}</div>
+      <div><span className="ix-flabel">Status</span>
+        {STATUSES.map(([k, l]) => <button key={k} type="button" className={st.status === k ? 'on' : ''} aria-pressed={st.status === k} onClick={() => { choose({ status: st.status === k ? '' : k }); setMenu(false); }}><span className={`ix-sdot s-${k}`} aria-hidden="true" />{l}<em>{sum.statuses[k] || ''}</em></button>)}</div>
+      <p className="muted">Tip: type <kbd>is:unread</kbd>, <kbd>topic:press</kbd> or <kbd>status:replied</kbd> and press Enter.</p>
+    </div>}
+  </div>;
+}
+
+// ================================================================ Folder rail
+function Filters({ sum, st, choose, collapsed, onClose }: { sum: Summary; st: Record<string, string>; choose: (p: Record<string, string>) => void; collapsed: boolean; onClose: () => void }) {
   const item = (v: View, label: string, icon: string, c: Counts | number, unreadBadge = false) => {
     const on = st.view === v && (v === 'newsletter' || (!st.topic && !st.status));
     const n = typeof c === 'number' ? c : unreadBadge ? c.unread : c.total;
-    return <button key={v} className={`ix-f${on ? ' on' : ''}`} aria-current={on ? 'true' : undefined} onClick={() => { choose('view', v); choose('topic', ''); choose('status', ''); }}>
-      <Glyph n={icon} /><span>{label}</span>{n > 0 && <em className={unreadBadge ? 'ix-badge' : ''}>{n}</em>}</button>;
+    return <button key={v} className={`ix-f${on ? ' on' : ''}`} aria-current={on ? 'true' : undefined} title={collapsed ? `${label}${n ? ` (${n})` : ''}` : undefined}
+      onClick={() => choose({ view: v, topic: '', status: '' })}>
+      <Glyph n={icon} /><span className="ix-f-l">{label}</span>{n > 0 && <em className={unreadBadge ? 'ix-badge' : ''}>{n}</em>}</button>;
   };
-  return <nav className="ix-filters" aria-label="Inbox folders">
+  const topics = sum.topics.filter((t) => t.total > 0);
+  return <nav className={`ix-filters${collapsed ? ' collapsed' : ''}`} aria-label="Inbox folders">
+    <div className="ix-rail-h"><b>Folders</b><button className="btn btn-ghost icon-btn" onClick={onClose} aria-label="Close folders"><Icon n="x" /></button></div>
     <div className="ix-fgroup">
       {item('all', 'All messages', 'inbox', sum.views.all, true)}
       {item('unread', 'Unread', 'dot', sum.views.unread.total)}
       {item('mine', 'Assigned to me', 'user', sum.views.mine, true)}
       {item('starred', 'Starred', 'star', sum.views.starred.total)}
     </div>
-    <div className="ix-fgroup"><span className="ix-flabel">Type</span>
-      {sum.topics.filter((t) => t.total > 0).length === 0 && <small className="muted ix-fnone">No messages yet</small>}
-      {sum.topics.filter((t) => t.total > 0).map((t) => { const on = st.topic === t.topic; return <button key={t.topic} className={`ix-f${on ? ' on' : ''}`} onClick={() => { choose('view', 'all'); choose('status', ''); choose('topic', on ? '' : t.topic); }}>
-        <Glyph n="tag" /><span>{t.topic}</span><em className={t.unread ? 'ix-badge' : ''}>{t.unread || t.total}</em></button>; })}
+    <div className="ix-fgroup ix-fg-type"><span className="ix-flabel">Type</span>
+      {topics.length === 0 && <small className="muted ix-fnone">No messages yet</small>}
+      {topics.map((t) => { const on = st.topic === t.topic; return <button key={t.topic} className={`ix-f${on ? ' on' : ''}`} aria-current={on ? 'true' : undefined} onClick={() => choose({ view: 'all', status: '', topic: on ? '' : t.topic })}>
+        <Glyph n="tag" /><span className="ix-f-l">{t.topic}</span><em className={t.unread ? 'ix-badge' : ''}>{t.unread || t.total}</em></button>; })}
     </div>
-    <div className="ix-fgroup"><span className="ix-flabel">Status</span>
-      {STATUSES.map(([k, l]) => { const on = st.status === k; return <button key={k} className={`ix-f${on ? ' on' : ''}`} onClick={() => { choose('view', 'all'); choose('topic', ''); choose('status', on ? '' : k); }}>
-        <span className={`ix-sdot s-${k}`} aria-hidden="true" /><span>{l}</span>{sum.statuses[k] > 0 && <em>{sum.statuses[k]}</em>}</button>; })}
+    <div className="ix-fgroup ix-fg-status"><span className="ix-flabel">Status</span>
+      {STATUSES.map(([k, l]) => { const on = st.status === k; return <button key={k} className={`ix-f${on ? ' on' : ''}`} aria-current={on ? 'true' : undefined} onClick={() => choose({ view: 'all', topic: '', status: on ? '' : k })}>
+        <span className={`ix-sdot s-${k}`} aria-hidden="true" /><span className="ix-f-l">{l}</span>{sum.statuses[k] > 0 && <em>{sum.statuses[k]}</em>}</button>; })}
     </div>
     <div className="ix-fgroup">
       {item('spam', 'Spam', 'shield', sum.views.spam)}
@@ -130,17 +240,18 @@ function Filters({ sum, st, choose }: { sum: Summary; st: Record<string, string>
 }
 
 // ================================================================ List + reading pane
-function Mail({ st, set, sum, onChange, mail, onSetupMail }: { st: Record<string, string>; set: (k: string, v: string) => void; sum: Summary; onChange: () => void; mail: MailInfo; onSetupMail: () => void }) {
-  const can = useCan(); const toast = useToast();
-  const [q, setQ] = useState(st.q);
+function Mail({ st, set, sum, onChange, mail, onSetupMail, density, listW, setListW }: { st: Record<string, string>; set: (k: string, v: string) => void; sum: Summary; onChange: () => void; mail: MailInfo; onSetupMail: () => void; density: string; listW: number; setListW: (n: number) => void }) {
+  const can = useCan(); const toast = useToast(); const me = useMe();
+  const manage = can('forms.manage');
   const [data, setData] = useState<{ total: number; rows: Row[] } | null>(null);
   const [more, setMore] = useState(false);
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [confirmDel, setConfirmDel] = useState<string[] | null>(null);
   const [people, setPeople] = useState<Person[]>([]);
+  const [assignFor, setAssignFor] = useState<string | null>(null);
+  const [cursor, setCursor] = useState('');
+  useDismiss(!!assignFor, '.ix-assign', () => setAssignFor(null));                 // keyboard focus in the list (x selects it)
   const listRef = useRef<HTMLUListElement>(null);
-  const searchRef = useRef<HTMLInputElement>(null);
-  useEffect(() => { const t = setTimeout(() => { if (q !== st.q) { set('q', q); set('m', ''); } }, 250); return () => clearTimeout(t); }, [q]);
   const params = useMemo(() => new URLSearchParams({ view: st.view, topic: st.topic, status: st.status, q: st.q, sort: st.sort }).toString(), [st.view, st.topic, st.status, st.q, st.sort]);
   const load = useCallback(async (keep = 0) => {
     const r = await api<{ total: number; rows: Row[] }>(`/inbox/messages?${params}&limit=${Math.max(PAGE, keep)}`);
@@ -159,7 +270,7 @@ function Mail({ st, set, sum, onChange, mail, onSetupMail }: { st: Record<string
     catch (e) { toast((e as Error).message, true); } finally { setMore(false); }
   }
   async function bulk(flag: string, ids: string[], done: string) {
-    try { const r = await post<{ changed: number }>('/inbox/flag', { ids, flag }); setSel(new Set()); await reload(); toast(`${r.changed} ${r.changed === 1 ? 'message' : 'messages'} ${done}`); if (ids.includes(st.m) && ['archive', 'unarchive', 'spam', 'not_spam'].includes(flag)) set('m', ''); }
+    try { const r = await post<{ changed: number }>('/inbox/flag', { ids, flag }); setSel(new Set()); await reload(); toast(`${r.changed} ${r.changed === 1 ? 'message' : 'messages'} ${done}`); if (ids.includes(st.m) && ['archive', 'unarchive', 'spam', 'not_spam'].includes(flag)) step(1, true); }
     catch (e) { toast((e as Error).message, true); }
   }
   async function remove(ids: string[]) {
@@ -170,80 +281,108 @@ function Mail({ st, set, sum, onChange, mail, onSetupMail }: { st: Record<string
     patchRow(r.id, { starred: !r.starred });
     try { await post(`/inbox/messages/${r.id}/star`, { starred: !r.starred }); onChange(); } catch (e) { patchRow(r.id, { starred: r.starred }); toast((e as Error).message, true); }
   }
-  const open = (id: string) => { set('m', id); patchRow(id, { unread: false }); };
+  async function assign(r: Row, to: Person | null) {
+    setAssignFor(null);
+    try { await patch(`/inbox/messages/${r.id}`, { assignedTo: to?.id ?? null }); patchRow(r.id, { assignedTo: to?.id ?? null, assigneeName: to?.name ?? null }); await reload(); toast(to ? `Assigned to ${to.id === me.user.id ? 'you' : to.name}` : 'Unassigned'); if (r.id === st.m) window.dispatchEvent(new Event('studio:inbox-reader')); }
+    catch (e) { toast((e as Error).message, true); }
+  }
+  const open = (id: string) => { set('m', id); setCursor(id); patchRow(id, { unread: false }); };
+  const scrollTo = (id: string) => listRef.current?.querySelector<HTMLElement>(`[data-id="${id}"]`)?.scrollIntoView({ block: 'nearest' });
+  /** Next (1) or previous (-1) message; after archiving, the next one opens (or the reader closes at the end). */
+  function step(d: 1 | -1, afterRemove = false) {
+    const i = rows.findIndex((r) => r.id === (st.m || cursor));
+    const n = rows[i < 0 ? 0 : i + d];
+    if (n && n.id !== st.m) { open(n.id); scrollTo(n.id); } else if (afterRemove) set('m', '');
+  }
 
-  // keyboard: j/k or ↓/↑ move, s star, e archive, u mark unread, / search — not while typing
+  // keyboard: j/k or ↓/↑ move, Enter/o open, x select, s star, e archive, u unread, # delete, Esc close — not while typing
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
-      const t = e.target as HTMLElement;
-      if (e.metaKey || e.ctrlKey || e.altKey || t.closest('input,textarea,select,[contenteditable],.modal')) return;
-      const i = rows.findIndex((r) => r.id === st.m);
-      if (e.key === '/') { e.preventDefault(); searchRef.current?.focus(); return; }
-      if (e.key === 'j' || e.key === 'k') {
-        const n = rows[Math.min(rows.length - 1, Math.max(0, i + (e.key === 'j' ? 1 : -1)))];
-        if (n) { e.preventDefault(); open(n.id); listRef.current?.querySelector<HTMLElement>(`[data-id="${n.id}"]`)?.scrollIntoView({ block: 'nearest' }); }
-        return;
-      }
-      const cur = rows[i]; if (!cur) return;
+      if (e.metaKey || e.ctrlKey || e.altKey || typing(e.target)) return;
+      if (e.key === '/') { e.preventDefault(); document.getElementById('ix-q')?.focus(); return; }
+      if (e.key === 'j' || e.key === 'k' || e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); step(e.key === 'j' || e.key === 'ArrowDown' ? 1 : -1); return; }
+      if (e.key === 'Escape') { if (sel.size) setSel(new Set()); else if (st.m) set('m', ''); return; }
+      const cur = rows.find((r) => r.id === (st.m || cursor)); if (!cur) return;
+      if (e.key === 'Enter' || e.key === 'o') { e.preventDefault(); open(cur.id); }
+      if (e.key === 'x' && manage) setSel((s) => { const n = new Set(s); if (n.has(cur.id)) n.delete(cur.id); else n.add(cur.id); return n; });
       if (e.key === 's') star(cur);
-      if (e.key === 'e' && can('forms.manage')) bulk(cur.archived ? 'unarchive' : 'archive', [cur.id], cur.archived ? 'moved to the inbox' : 'archived');
-      if (e.key === 'u' && can('forms.manage')) { bulk('unread', [cur.id], 'marked unread'); set('m', ''); }
+      if (e.key === 'e' && manage) bulk(cur.archived ? 'unarchive' : 'archive', [cur.id], cur.archived ? 'moved to the inbox' : 'archived');
+      if (e.key === 'u' && manage) { bulk(cur.unread ? 'read' : 'unread', [cur.id], cur.unread ? 'marked read' : 'marked unread'); if (!cur.unread) set('m', ''); }
+      if (e.key === '#' && manage) setConfirmDel([cur.id]);
     };
     document.addEventListener('keydown', k); return () => document.removeEventListener('keydown', k);
-  }, [rows, st.m]);
+  }, [rows, st.m, cursor, sel]);
 
   const chosen = rows.filter((r) => sel.has(r.id));
   const allOn = rows.length > 0 && chosen.length === rows.length;
-  const title = st.topic || (st.status ? SLABEL[st.status as Status] : { all: 'All messages', unread: 'Unread', mine: 'Assigned to me', starred: 'Starred', spam: 'Spam', archived: 'Archived', newsletter: '' }[st.view as View]);
+  const title = st.topic || (st.status ? SLABEL[st.status as Status] : VIEW_LABEL[st.view as View]);
   const filtered = !!(st.q || st.topic || st.status);
+  const ids = [...sel];
 
   return <>
     <section className="ix-list" aria-label="Messages">
-      <div className="ix-list-h">
-        <div className="ix-list-t"><h2>{title}</h2><small className="muted">{data ? `${data.total} ${data.total === 1 ? 'message' : 'messages'}` : '…'}</small></div>
-        <div className="ix-list-tools">
-          <label className="search ix-search"><Icon n="search" /><span className="sr-only">Search messages</span>
-            <input ref={searchRef} className="input" placeholder="Search name, email, text" value={q} onChange={(e) => setQ(e.target.value)} />
-            {q && <button type="button" className="dt-clear" onClick={() => setQ('')} aria-label="Clear search">×</button>}</label>
+      <div className={`ix-list-h${chosen.length ? ' bulk' : ''}`}>
+        {manage && rows.length > 0 && <label className="check ix-all" title="Select all shown (x selects one)"><input type="checkbox" checked={allOn} ref={(el) => { if (el) el.indeterminate = chosen.length > 0 && !allOn; }} onChange={() => setSel(allOn ? new Set() : new Set(rows.map((r) => r.id)))} aria-label="Select all shown messages" /></label>}
+        {chosen.length ? <div className="ix-bulk" role="toolbar" aria-label={`${chosen.length} selected`}>
+          <b>{chosen.length} selected</b>
+          <button className="btn btn-sm btn-ghost" onClick={() => bulk('read', ids, 'marked read')} title="Mark read"><Glyph n="open" /><span>Read</span></button>
+          <button className="btn btn-sm btn-ghost" onClick={() => bulk('unread', ids, 'marked unread')} title="Mark unread"><Glyph n="dot" /><span>Unread</span></button>
+          {st.view === 'archived' ? <button className="btn btn-sm btn-ghost" onClick={() => bulk('unarchive', ids, 'moved to the inbox')}><Icon n="undo" /><span>Unarchive</span></button>
+            : st.view !== 'spam' && <button className="btn btn-sm btn-ghost" onClick={() => bulk('archive', ids, 'archived')}><Icon n="archive" /><span>Archive</span></button>}
+          {st.view === 'spam' ? <button className="btn btn-sm btn-ghost" onClick={() => bulk('not_spam', ids, 'moved to the inbox')}><span>Not spam</span></button>
+            : <button className="btn btn-sm btn-ghost" onClick={() => bulk('spam', ids, 'moved to spam')}><Glyph n="shield" /><span>Spam</span></button>}
+          {st.view !== 'spam' && <button className="btn btn-sm btn-ghost" onClick={() => bulk('close', ids, 'closed')}><span>Close</span></button>}
+          <button className="btn btn-sm btn-ghost btn-danger" onClick={() => setConfirmDel(ids)} title="Delete permanently"><Icon n="x" /><span>Delete</span></button>
+          <button className="btn btn-sm btn-ghost ix-bulk-x" onClick={() => setSel(new Set())} aria-label="Clear selection">Done</button>
+        </div> : <>
+          <div className="ix-list-t"><h2>{title}</h2><small className="muted">{data ? data.total : '…'}</small></div>
           <select className="select ix-sort" value={st.sort} onChange={(e) => set('sort', e.target.value)} aria-label="Sort">{SORTS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
-        </div>
-        {can('forms.manage') && rows.length > 0 && <div className={`ix-bulk${chosen.length ? ' on' : ''}`}>
-          <label className="check" title="Select all shown"><input type="checkbox" checked={allOn} ref={(el) => { if (el) el.indeterminate = chosen.length > 0 && !allOn; }} onChange={() => setSel(allOn ? new Set() : new Set(rows.map((r) => r.id)))} aria-label="Select all shown messages" /></label>
-          {chosen.length ? <>
-            <b>{chosen.length} selected</b>
-            <button className="btn btn-sm btn-ghost" onClick={() => bulk('read', [...sel], 'marked read')}>Mark read</button>
-            {st.view === 'archived' ? <button className="btn btn-sm btn-ghost" onClick={() => bulk('unarchive', [...sel], 'moved to the inbox')}>Unarchive</button>
-              : st.view !== 'spam' && <button className="btn btn-sm btn-ghost" onClick={() => bulk('archive', [...sel], 'archived')}><Icon n="archive" />Archive</button>}
-            {st.view === 'spam' ? <button className="btn btn-sm btn-ghost" onClick={() => bulk('not_spam', [...sel], 'moved to the inbox')}>Not spam</button>
-              : <button className="btn btn-sm btn-ghost" onClick={() => bulk('spam', [...sel], 'moved to spam')}><Glyph n="shield" />Spam</button>}
-            {st.view !== 'spam' && <button className="btn btn-sm btn-ghost" onClick={() => bulk('close', [...sel], 'closed')}>Close</button>}
-            <button className="btn btn-sm btn-ghost btn-danger" onClick={() => setConfirmDel([...sel])}>Delete</button>
-          </> : <small className="muted">Select messages for bulk actions · <kbd>j</kbd>/<kbd>k</kbd> to move</small>}
-        </div>}
+          <button className="btn btn-ghost icon-btn" onClick={() => { load(rows.length).then(onChange).catch((e) => toast(e.message, true)); }} aria-label="Refresh" title="Refresh"><Glyph n="refresh" /></button>
+        </>}
       </div>
-      {!data ? <div className="ix-skel">{[0, 1, 2, 3, 4].map((i) => <div key={i}><div className="skeleton" style={{ width: '40%' }} /><div className="skeleton" style={{ width: '85%' }} /></div>)}</div>
-        : rows.length === 0 ? <EmptyState icon="inbox" text={filtered ? 'No messages match.' : st.view === 'spam' ? 'No spam. Suspicious messages land here instead of being lost.' : st.view === 'unread' ? 'You’re all caught up.' : 'No messages here yet.'}
-          onClear={filtered ? () => { setQ(''); set('q', ''); set('topic', ''); set('status', ''); } : undefined} />
-        : <ul className="ix-rows" ref={listRef}>
-          {rows.map((r) => <li key={r.id} data-id={r.id} className={`ix-row${r.id === st.m ? ' on' : ''}${r.unread ? ' unread' : ''}${sel.has(r.id) ? ' sel' : ''}`}>
-            {can('forms.manage') && <input type="checkbox" className="ix-check" checked={sel.has(r.id)} onChange={() => setSel((s) => { const n = new Set(s); if (n.has(r.id)) n.delete(r.id); else n.add(r.id); return n; })} aria-label={`Select message from ${r.name}`} />}
+      {!data ? <div className="ix-skel">{[0, 1, 2, 3, 4, 5].map((i) => <div key={i}><span className="skeleton ix-skel-av" /><div><div className="skeleton" style={{ width: '45%' }} /><div className="skeleton" style={{ width: '85%' }} /></div></div>)}</div>
+        : rows.length === 0 ? <Empty view={st.view as View} filtered={filtered} onClear={() => { set('q', ''); set('topic', ''); set('status', ''); set('view', 'all'); }} />
+        : <ul className="ix-rows" ref={listRef} aria-label={`${title}, ${data.total} messages`}>
+          {rows.map((r) => <li key={r.id} data-id={r.id} className={`ix-row${r.id === st.m ? ' on' : ''}${r.unread ? ' unread' : ''}${sel.has(r.id) ? ' sel' : ''}${r.id === cursor && !st.m ? ' cur' : ''}`}>
+            {manage && <input type="checkbox" className="ix-check" checked={sel.has(r.id)} onChange={() => setSel((s) => { const n = new Set(s); if (n.has(r.id)) n.delete(r.id); else n.add(r.id); return n; })} aria-label={`Select message from ${r.name}`} />}
+            <button className={`ix-star${r.starred ? ' on' : ''}`} onClick={() => star(r)} aria-pressed={r.starred} aria-label={r.starred ? 'Unstar' : 'Star'} title={r.starred ? 'Unstar (s)' : 'Star (s)'}><Glyph n="star" solid={r.starred} /></button>
             <button className="ix-row-main" onClick={() => open(r.id)} aria-current={r.id === st.m ? 'true' : undefined}>
               <span className="ix-av" aria-hidden="true">{initials(r.name || r.email)}</span>
               <span className="ix-row-b">
-                <span className="ix-row-top">{r.unread && <span className="ix-unread" aria-label="Unread" />}<b className="ix-name">{r.name || r.email}</b><time className="muted" dateTime={r.createdAt} title={fmtDate(r.createdAt)}>{ago(r.createdAt)}</time></span>
+                <span className="ix-row-top">{r.unread && <span className="ix-unread" aria-label="Unread" />}<b className="ix-name">{r.name || r.email}</b>
+                  <span className="ix-row-in"><span className="ix-chip">{r.topic}</span><span className="ix-prev-i">{r.preview.split('\n')[0]}</span></span>
+                  <time className="muted" dateTime={r.createdAt} title={fmtDate(r.createdAt)}>{ago(r.createdAt)}</time></span>
                 <span className="ix-prev">{r.preview.split('\n')[0]}</span>
                 <span className="ix-row-meta"><span className="ix-chip">{r.topic}</span>{r.status !== 'new' && <span className={`ix-st s-${r.status}`}>{SLABEL[r.status]}</span>}
                   {r.spam && <span className="ix-st s-spam">Spam</span>}{r.assigneeName && <span className="ix-who" title={`Assigned to ${r.assigneeName}`}>{initials(r.assigneeName)}</span>}</span>
               </span>
             </button>
-            <button className={`ix-star${r.starred ? ' on' : ''}`} onClick={() => star(r)} aria-pressed={r.starred} aria-label={r.starred ? 'Unstar' : 'Star'} title={r.starred ? 'Unstar (s)' : 'Star (s)'}><Glyph n="star" solid={r.starred} /></button>
+            {manage && <div className="ix-hover" role="toolbar" aria-label={`Actions for ${r.name || r.email}`}>
+              {!r.spam && <button onClick={() => bulk(r.archived ? 'unarchive' : 'archive', [r.id], r.archived ? 'moved to the inbox' : 'archived')} title={r.archived ? 'Move to inbox (e)' : 'Archive (e)'} aria-label={r.archived ? 'Move to inbox' : 'Archive'}><Icon n={r.archived ? 'undo' : 'archive'} /></button>}
+              <button onClick={() => bulk(r.unread ? 'read' : 'unread', [r.id], r.unread ? 'marked read' : 'marked unread')} title={r.unread ? 'Mark read (u)' : 'Mark unread (u)'} aria-label={r.unread ? 'Mark read' : 'Mark unread'}><Glyph n={r.unread ? 'open' : 'dot'} /></button>
+              <span className="ix-assign">
+                <button onClick={() => setAssignFor(assignFor === r.id ? null : r.id)} title="Assign" aria-label="Assign" aria-expanded={assignFor === r.id}><Glyph n="user" /></button>
+                {assignFor === r.id && <div className="ix-amenu" role="menu">
+                  {people.filter((p) => p.id === me.user.id).map((p) => <button key={p.id} role="menuitem" className={r.assignedTo === p.id ? 'on' : ''} onClick={() => assign(r, p)}>Assign to me</button>)}
+                  {people.filter((p) => p.id !== me.user.id).map((p) => <button key={p.id} role="menuitem" className={r.assignedTo === p.id ? 'on' : ''} onClick={() => assign(r, p)}><span className="ix-who">{initials(p.name)}</span>{p.name}</button>)}
+                  {r.assignedTo && <button role="menuitem" onClick={() => assign(r, null)}>Remove assignee</button>}
+                </div>}
+              </span>
+            </div>}
           </li>)}
           {data.total > rows.length && <li className="ix-more"><button className="btn btn-sm" disabled={more} onClick={loadMore}>{more ? 'Loading…' : `Load ${Math.min(PAGE, data.total - rows.length)} more`}</button></li>}
         </ul>}
     </section>
+    <Resizer width={listW} onChange={setListW} />
     <section className="ix-read" aria-label="Message">
-      {st.m ? <Reader key={st.m} id={st.m} people={people} onBack={() => set('m', '')} onChanged={async (p) => { if (p) patchRow(st.m, p); await reload(); }} onDelete={() => setConfirmDel([st.m])} onGone={() => set('m', '')} onOpened={onChange} mail={mail} onSetupMail={onSetupMail} />
-        : <div className="ix-read-empty"><Icon n="mail" /><b>{sum.views.unread.total ? `${sum.views.unread.total} unread` : 'Nothing selected'}</b><small className="muted">Choose a message to read it. Use <kbd>j</kbd> and <kbd>k</kbd> to move through the list.</small></div>}
+      {st.m ? <Reader key={st.m} id={st.m} people={people} onBack={() => set('m', '')} onChanged={async (p) => { if (p) patchRow(st.m, p); await reload(); }} onDelete={() => setConfirmDel([st.m])} onGone={() => set('m', '')} onOpened={onChange} mail={mail} onSetupMail={onSetupMail}
+          pos={{ i: rows.findIndex((r) => r.id === st.m), n: data?.total ?? 0 }} onStep={step} />
+        : <div className="ix-read-empty">
+          <span className="ix-empty-ic"><Icon n="mail" /></span>
+          <b>{sum.views.unread.total ? `${sum.views.unread.total} unread ${sum.views.unread.total === 1 ? 'message' : 'messages'}` : 'Nothing selected'}</b>
+          <small className="muted">Choose a message to read it, or press <kbd>j</kbd> to open the first one.</small>
+          <dl className="ix-keys-mini"><div><dt><kbd>j</kbd><kbd>k</kbd></dt><dd>Next, previous</dd></div><div><dt><kbd>r</kbd></dt><dd>Reply</dd></div><div><dt><kbd>e</kbd></dt><dd>Archive</dd></div><div><dt><kbd>/</kbd></dt><dd>Search</dd></div><div><dt><kbd>?</kbd></dt><dd>All shortcuts</dd></div></dl>
+        </div>}
     </section>
     {confirmDel && <Modal size="sm" title={confirmDel.length === 1 ? 'Delete this message?' : `Delete ${confirmDel.length} messages?`} onClose={() => setConfirmDel(null)}
       footer={<><button className="btn" onClick={() => setConfirmDel(null)}>Cancel</button><button className="btn btn-primary" onClick={() => remove(confirmDel)}>Delete permanently</button></>}>
@@ -251,8 +390,48 @@ function Mail({ st, set, sum, onChange, mail, onSetupMail }: { st: Record<string
   </>;
 }
 
+/** The border between the list and the reading pane: drag it, or focus it and use ← →. */
+function Resizer({ width, onChange }: { width: number; onChange: (n: number) => void }) {
+  const clamp = (n: number) => Math.min(640, Math.max(300, Math.round(n)));
+  function drag(e: React.PointerEvent<HTMLDivElement>) {
+    e.preventDefault();
+    const x0 = e.clientX, w0 = width, el = e.currentTarget;
+    el.setPointerCapture(e.pointerId); document.body.classList.add('ix-resizing');
+    const move = (ev: PointerEvent) => onChange(clamp(w0 + ev.clientX - x0));
+    const up = () => { el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); document.body.classList.remove('ix-resizing'); };
+    el.addEventListener('pointermove', move); el.addEventListener('pointerup', up);
+  }
+  return <div className="ix-resize" role="separator" aria-orientation="vertical" aria-label="Resize the message list" aria-valuemin={300} aria-valuemax={640} aria-valuenow={width} tabIndex={0}
+    onPointerDown={drag} onDoubleClick={() => onChange(400)}
+    onKeyDown={(e) => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); onChange(clamp(width + (e.key === 'ArrowLeft' ? -24 : 24))); } }} />;
+}
+
+function Empty({ view, filtered, onClear }: { view: View; filtered: boolean; onClear: () => void }) {
+  const [icon, title, text] = filtered ? ['search', 'No messages match', 'Try fewer filters or other words.']
+    : view === 'unread' ? ['check', 'You’re all caught up', 'Every message has been read.']
+    : view === 'mine' ? ['user', 'Nothing assigned to you', 'Messages a teammate assigns to you appear here.']
+    : view === 'starred' ? ['star', 'No starred messages', 'Star a message (s) to keep it close at hand.']
+    : view === 'spam' ? ['shield', 'No spam', 'Suspicious messages land here instead of being lost. Spam is deleted after 30 days.']
+    : view === 'archived' ? ['archive', 'Nothing archived', 'Archive a message (e) when it needs no more work. It stays searchable.']
+    : ['inbox', 'No messages yet', 'Messages sent through the website’s contact form appear here.'];
+  return <div className="ix-empty"><span className="ix-empty-ic"><Glyph n={icon} /></span><b>{title}</b><small className="muted">{text}</small>
+    {filtered && <button className="btn btn-sm" onClick={onClear}>Clear filters</button>}</div>;
+}
+
+const KEYS: [string[], string][] = [
+  [['j', '↓'], 'Next message'], [['k', '↑'], 'Previous message'], [['Enter', 'o'], 'Open'], [['Esc'], 'Close the message, or clear the selection'],
+  [['x'], 'Select or unselect'], [['s'], 'Star or unstar'], [['e'], 'Archive, or move back to the inbox'], [['u'], 'Mark read or unread'],
+  [['#'], 'Delete permanently (asks first)'], [['r'], 'Reply'], [['⌘', 'Enter'], 'Send the reply'], [['/'], 'Search'], [['['], 'Show or hide the folders'], [['?'], 'This list'],
+];
+function Shortcuts({ onClose }: { onClose: () => void }) {
+  return <Modal size="sm" title="Keyboard shortcuts" onClose={onClose} footer={<button className="btn btn-primary" onClick={onClose}>Done</button>}>
+    <div className="modal-b"><dl className="ix-keys">{KEYS.map(([k, l]) => <div key={l}><dt>{k.map((x) => <kbd key={x}>{x}</kbd>)}</dt><dd>{l}</dd></div>)}</dl>
+      <p className="muted" style={{ margin: '12px 0 0' }}>Shortcuts work when you’re not typing in a field. Actions that change a message need Inbox manager access.</p></div>
+  </Modal>;
+}
+
 // ================================================================ Reading pane
-function Reader({ id, people, onBack, onChanged, onDelete, onGone, onOpened, mail, onSetupMail }: { id: string; people: Person[]; onBack: () => void; onChanged: (p?: Partial<Row>) => Promise<void>; onDelete: () => void; onGone: () => void; onOpened: () => void; mail: MailInfo; onSetupMail: () => void }) {
+function Reader({ id, people, onBack, onChanged, onDelete, onGone, onOpened, mail, onSetupMail: _setup, pos, onStep }: { id: string; people: Person[]; onBack: () => void; onChanged: (p?: Partial<Row>) => Promise<void>; onDelete: () => void; onGone: () => void; onOpened: () => void; mail: MailInfo; onSetupMail: () => void; pos: { i: number; n: number }; onStep: (d: 1 | -1) => void }) {
   const can = useCan(); const me = useMe(); const toast = useToast();
   const [m, setM] = useState<Msg | null>(null);
   const [note, setNote] = useState(''); const [busy, setBusy] = useState('');
@@ -270,8 +449,10 @@ function Reader({ id, people, onBack, onChanged, onDelete, onGone, onOpened, mai
   }, [mail.ready]);
   const load = useCallback(() => api<Msg>(`/inbox/messages/${id}`).then(setM), [id]);
   useEffect(() => { load().then(onOpened).catch((e) => { toast(e.message, true); onGone(); }); }, [load]);
+  // assigned from the list's hover menu: show the new assignee here too
+  useEffect(() => { const f = () => { load().catch(() => undefined); }; window.addEventListener('studio:inbox-reader', f); return () => window.removeEventListener('studio:inbox-reader', f); }, [load]);
   // on a phone the reader replaces the list: start at the top of the message
-  useEffect(() => { if (window.matchMedia('(max-width: 760px)').matches) window.scrollTo(0, 0); }, [id]);   // opening marks it read: refresh counts
+  useEffect(() => { document.querySelector('.ix-read')?.scrollTo(0, 0); }, [id]);   // each message starts at the top
   const manage = can('forms.manage');
   async function run(label: string, f: () => Promise<unknown>, msg?: string, p?: Partial<Row>) {
     setBusy(label);
@@ -297,13 +478,18 @@ function Reader({ id, people, onBack, onChanged, onDelete, onGone, onOpened, mai
 
   return <article className="ix-read-b ix-r2">
     <div className="ix-read-top">
-      <button className="btn btn-ghost btn-sm ix-back" onClick={onBack}><Glyph n="back" />Messages</button>
+      <button className="btn btn-ghost btn-sm ix-back" onClick={onBack} aria-label="Back to messages"><Glyph n="back" /><span className="ix-tl">Messages</span></button>
+      <div className="ix-nav" role="group" aria-label="Move through messages">
+        <button className="btn btn-ghost icon-btn" onClick={() => onStep(-1)} disabled={pos.i <= 0} aria-label="Previous message" title="Previous (k)"><Glyph n="prev" /></button>
+        <button className="btn btn-ghost icon-btn" onClick={() => onStep(1)} disabled={pos.i < 0 || pos.i >= pos.n - 1} aria-label="Next message" title="Next (j)"><Glyph n="next" /></button>
+        {pos.i >= 0 && <small className="muted">{pos.i + 1} of {pos.n}</small>}
+      </div>
       <div className="ix-read-actions" role="toolbar" aria-label="Message actions">
-        {canReply && !composing && <button className="btn btn-sm btn-primary ix-top-reply" onClick={() => openReply()} title="Reply (r)"><Glyph n="reply" />Reply</button>}
+        {canReply && !composing && <button className="btn btn-sm btn-primary ix-top-reply" onClick={() => openReply()} title="Reply (r)" aria-label="Reply"><Glyph n="reply" /><span className="ix-tl">Reply</span></button>}
         <button className={`btn btn-ghost icon-btn ix-star${m.starred ? ' on' : ''}`} aria-pressed={m.starred} title={m.starred ? 'Unstar (s)' : 'Star (s)'} aria-label={m.starred ? 'Unstar' : 'Star'}
           onClick={() => run('star', () => post(`/inbox/messages/${m.id}/star`, { starred: !m.starred }), undefined, { starred: !m.starred })}><Glyph n="star" solid={m.starred} /></button>
         {manage && <>
-          <button className="btn btn-ghost icon-btn" title="Mark unread (u)" aria-label="Mark unread" onClick={() => run('unread', () => post('/inbox/flag', { ids: [m.id], flag: 'unread' }), 'Marked unread').then(onBack)}><Glyph n="dot" /></button>
+          <button className="btn btn-ghost icon-btn" title="Mark unread (u)" aria-label="Mark unread" onClick={() => run('unread', () => post('/inbox/flag', { ids: [m.id], flag: 'unread' }), 'Marked unread', { unread: true }).then(onBack)}><Glyph n="dot" /></button>
           {!m.spam && <button className="btn btn-ghost icon-btn" title={m.archived ? 'Move to inbox (e)' : 'Archive (e)'} aria-label={m.archived ? 'Move to inbox' : 'Archive'} disabled={!!busy} onClick={() => flag(m.archived ? 'unarchive' : 'archive', m.archived ? 'Moved to the inbox' : 'Archived')}><Icon n={m.archived ? 'undo' : 'archive'} /></button>}
           <button className="btn btn-ghost icon-btn" title={m.spam ? 'Not spam' : 'Mark as spam'} aria-label={m.spam ? 'Not spam' : 'Mark as spam'} disabled={!!busy} onClick={() => flag(m.spam ? 'not_spam' : 'spam', m.spam ? 'Moved to the inbox' : 'Moved to spam')}><Glyph n="shield" /></button>
           <button className="btn btn-ghost icon-btn btn-danger" title="Delete permanently" aria-label="Delete permanently" onClick={onDelete}><Icon n="x" /></button>
@@ -334,6 +520,13 @@ function Reader({ id, people, onBack, onChanged, onDelete, onGone, onOpened, mai
                 <time className="muted" dateTime={e.at} title={fmtDate(e.at)}>{ago(e.at)}</time></div>
               <div className="ix-msg-s">{String(e.meta?.subject ?? '')}</div>
               <div className="ix-msg-b">{e.body}</div>
+            </li>
+            : e.kind === 'ack_sent' ? <li key={e.id} className="ix-msg out ix-ack">
+              <div className="ix-msg-h"><span className="ix-av ix-av-me" aria-hidden="true"><Glyph n="send" /></span>
+                <span className="ix-msg-who"><b>Automatic confirmation sent</b><small className="muted">{ACK_LANG[String(e.meta?.lang)] ?? ''} · from {String(e.meta?.from ?? '')} to {String(e.meta?.to ?? '')} · <Link to="/studio/settings/templates" className="ix-link">Change the text</Link></small></span>
+                <time className="muted" dateTime={e.at} title={fmtDate(e.at)}>{ago(e.at)}</time></div>
+              <div className="ix-msg-s">{String(e.meta?.subject ?? '')}</div>
+              <details className="ix-ack-b"><summary>Show what was sent</summary><div className="ix-msg-b" dir={e.meta?.lang === 'ar' ? 'rtl' : undefined}>{e.body}</div></details>
             </li>
             : e.kind === 'note' ? <li key={e.id} className="ix-msg note">
               <div className="ix-msg-h"><span className="ix-note-tag">Internal note</span><span className="ix-msg-who"><b>{e.actorName ?? 'Former teammate'}</b></span>
@@ -393,6 +586,8 @@ function describe(e: Ev) {
     case 'spam': return 'marked it as spam'; case 'not_spam': return 'marked it as not spam';
     case 'reply': return 'opened a reply in their email app';
     case 'email_sent': return 'sent a reply';
+    case 'ack_skipped': return <>sent no automatic confirmation: {ACK_SKIP[m.reason as string] ?? m.reason}</>;
+    case 'ack_failed': return <>could not send the automatic confirmation: {m.error ? <i>{String(m.error)}</i> : 'the email server did not accept it'}</>;
     default: return e.kind;
   }
 }
@@ -426,6 +621,15 @@ function Composer({ m, mail, template, onCancel, onSent }: { m: Msg; mail: MailI
     catch (e) { toast((e as Error).message, true); }
   }
   const [extra, setExtra] = useState<Extra | null>(null);
+  // Write / Preview: the preview is the real branded email the person will get (built on the server, nothing sent)
+  const [tab, setTab] = useState<'write' | 'preview'>('write');
+  const [pv, setPv] = useState<{ html?: string; text: string } | null>(null);
+  const [pvView, setPvView] = useState<'desktop' | 'phone'>('desktop');
+  useEffect(() => {
+    if (tab !== 'preview') return;
+    setPv(null);
+    post<{ html?: string; text: string }>(`/inbox/messages/${m.id}/preview`, { subject: d.subject || ' ', body: d.body || ' ', ...(extra ?? {}) }).then(setPv).catch((e) => { setPv({ text: '' }); toast((e as Error).message, true); });
+  }, [tab]);
   async function send() {
     setErr(''); setBusy(true);
     try { await post(`/inbox/messages/${m.id}/send`, { subject: d.subject, body: d.body, markReplied: mark, ...(extra ?? {}) }); clear(); await onSent(mark); }
@@ -439,8 +643,16 @@ function Composer({ m, mail, template, onCancel, onSent }: { m: Msg; mail: MailI
       {extra.heading && <i>Heading: “{extra.heading}”</i>}{extra.button && <i>Button: {extra.button.label}</i>}{extra.details && <i>Details card{extra.details.title ? `: ${extra.details.title}` : ''}</i>}
       <button type="button" className="btn btn-ghost btn-sm" onClick={() => setExtra(null)}>Send text only</button></span></div>}
     <label className="ix-compose-row"><span>Subject</span><input className="input" value={d.subject} maxLength={200} onChange={(e) => setD({ ...d, subject: e.target.value })} required /></label>
-    <textarea ref={bodyRef} className="textarea ix-compose-body" value={d.body} maxLength={20000} onChange={(e) => setD({ ...d, body: e.target.value })} aria-label="Reply text" required
+    <div className="ix-compose-tabs">
+      <span className="seg" role="tablist" aria-label="Reply view">
+        <button type="button" role="tab" aria-selected={tab === 'write'} className={tab === 'write' ? 'on' : ''} onClick={() => setTab('write')}>Write</button>
+        <button type="button" role="tab" aria-selected={tab === 'preview'} className={tab === 'preview' ? 'on' : ''} onClick={() => setTab('preview')}>Preview</button>
+      </span>
+      {tab === 'preview' && <span className="seg" role="group" aria-label="Preview size">{(['desktop', 'phone'] as const).map((v) => <button key={v} type="button" className={pvView === v ? 'on' : ''} aria-pressed={pvView === v} onClick={() => setPvView(v)}>{v === 'desktop' ? 'Desktop' : 'Phone'}</button>)}</span>}
+    </div>
+    {tab === 'write' ? <textarea ref={bodyRef} className="textarea ix-compose-body" value={d.body} maxLength={20000} onChange={(e) => setD({ ...d, body: e.target.value })} aria-label="Reply text" required
       onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); if (!busy) send(); } if (e.key === 'Escape' && !dirty) onCancel(); }} />
+      : <div className={`ix-compose-pv is-${pvView}`}>{!pv ? <div className="skeleton" style={{ height: 300 }} /> : pv.html ? <iframe title="How the reply will look" sandbox="" srcDoc={pv.html} /> : <pre>{pv.text}</pre>}</div>}
     {err && <div className="notice n-warn" role="alert"><div>{err}</div></div>}
     <div className="ix-compose-f">
       <label className="check"><input type="checkbox" checked={mark} onChange={(e) => setMark(e.target.checked)} /><span>Mark as replied</span></label>
@@ -453,39 +665,16 @@ function Composer({ m, mail, template, onCancel, onSent }: { m: Msg; mail: MailI
   </form>;
 }
 
-// ================================================================ Newsletter subscribers
-type Sub = { id: string; email: string; status: 'subscribed' | 'unsubscribed'; source: string; consentAt: string; unsubscribedAt: string | null; createdAt: string };
-function Subscribers({ onChange }: { onChange: () => void }) {
-  const can = useCan(); const toast = useToast();
-  const [st, set] = useUrlState({ subs: 'subscribed', sq: '' });
-  const [q, setQ] = useState(st.sq);
-  const [data, setData] = useState<{ rows: Sub[]; counts: { subscribed: number; unsubscribed: number } } | null>(null);
-  const [delSub, setDelSub] = useState<Sub | null>(null);
-  useEffect(() => { const t = setTimeout(() => set('sq', q), 250); return () => clearTimeout(t); }, [q]);
-  const load = useCallback(() => api<typeof data>(`/inbox/subscribers?${new URLSearchParams({ status: st.subs === 'all' ? '' : st.subs, q: st.sq })}`).then(setData), [st.subs, st.sq]);
-  useEffect(() => { load().catch((e) => toast(e.message, true)); }, [load]);
-  async function act(s: Sub, a: 'unsubscribe' | 'delete') {
-    try { await post(`/inbox/subscribers/${s.id}/${a}`); setDelSub(null); await load(); onChange(); toast(a === 'delete' ? 'Subscriber deleted' : `${s.email} unsubscribed`); } catch (e) { toast((e as Error).message, true); }
-  }
-  const cols: Column<Sub>[] = [
-    { key: 'email', header: 'Email', render: (s) => <span className="mono">{s.email}</span>, sort: (s) => s.email },
-    { key: 'status', header: 'Status', render: (s) => <span className={`ix-st ${s.status === 'subscribed' ? 's-replied' : 's-closed'}`}>{s.status === 'subscribed' ? 'Subscribed' : `Unsubscribed${s.unsubscribedAt ? ` · ${ago(s.unsubscribedAt)}` : ''}`}</span>, sort: (s) => s.status },
-    { key: 'date', header: 'Signed up', render: (s) => <span className="sub" title={fmtDate(s.consentAt)}>{fmtDate(s.consentAt)}</span>, sort: (s) => s.consentAt, hideBelow: 640 },
-    { key: 'src', header: 'From page', render: (s) => <span className="sub mono">{s.source || '—'}</span>, sort: (s) => s.source, hideBelow: 860 },
-    ...(can('forms.manage') ? [{ key: 'act', header: '', align: 'right' as const, render: (s: Sub) => <span className="ix-sub-act">{s.status === 'subscribed' && <button className="btn btn-ghost btn-sm" onClick={() => act(s, 'unsubscribe')}>Unsubscribe</button>}<button className="btn btn-ghost btn-sm btn-danger" onClick={() => setDelSub(s)}>Delete</button></span> }] : []),
-  ];
+// ================================================================ Newsletter subscribers → Mailing list
+// The subscriber list moved to its own module (pages/Mailing.tsx): double opt-in, campaigns, import/export.
+function Subscribers({ onChange: _ }: { onChange: () => void }) {
+  const can = useCan();
   return <section className="ix-subs-b card">
     <div className="ix-subs-h">
-      <div><h2>Newsletter subscribers</h2><p className="muted">No mailing service is connected: export the subscribed addresses as CSV for your mailing tool. Unsubscribed people are never exported.</p></div>
-      {can('forms.manage') && <a className="btn" href="/studio/api/inbox/subscribers/export.csv" download><Icon n="upload" style={{ transform: 'rotate(180deg)' }} />Export subscribed</a>}
+      <div><h2>Newsletter subscribers</h2><p className="muted">Sign-ups from the website’s newsletter panel now live in the Mailing list: people confirm by email, and you can send newsletters in English, French and Arabic from Studio.</p></div>
     </div>
-    <ListToolbar tabs={[['subscribed', 'Subscribed', data?.counts.subscribed ?? 0], ['unsubscribed', 'Unsubscribed', data?.counts.unsubscribed ?? 0], ['all', 'All', (data?.counts.subscribed ?? 0) + (data?.counts.unsubscribed ?? 0)]]}
-      value={st.subs} onChange={(v) => set('subs', v)} q={q} setQ={setQ} placeholder="Search email" />
-    {!data ? <Loading /> : <DataTable id="inbox-subs" rows={data.rows} total={data.rows.length} rowKey={(s) => s.id} columns={cols} initialSort={{ key: 'date', dir: 'desc' }}
-      empty={<EmptyState icon="mail" text={st.sq ? 'No subscriber matches.' : 'No subscribers here yet.'} onClear={st.sq ? () => setQ('') : undefined} />}
-      actions={can('forms.manage') ? [{ label: 'Unsubscribe', icon: 'x', applies: (s) => s.status === 'subscribed', run: async (sel) => { for (const s of sel.filter((x) => x.status === 'subscribed')) await post(`/inbox/subscribers/${s.id}/unsubscribe`); await load(); onChange(); toast(`${sel.length} unsubscribed`); } }] : []} />}
-    {delSub && <Modal size="sm" title="Delete this subscriber?" onClose={() => setDelSub(null)} footer={<><button className="btn" onClick={() => setDelSub(null)}>Cancel</button><button className="btn btn-primary" onClick={() => act(delSub, 'delete')}>Delete permanently</button></>}>
-      <div className="modal-b"><p style={{ margin: 0 }}><span className="mono">{delSub.email}</span> is removed for good, for example after a request to erase their data. To stop emails but keep the record, unsubscribe instead.</p></div></Modal>}
+    <EmptyState icon="mail" text="Subscribers are in the Mailing list" sub={can('mailing.read') ? 'Search, filter, import, export and send campaigns there.' : 'Ask an administrator for access to the Mailing list.'}
+      action={can('mailing.read') ? <Link to="/studio/mailing/subscribers" className="btn btn-sm btn-primary">Open the Mailing list</Link> : undefined} />
   </section>;
 }
 

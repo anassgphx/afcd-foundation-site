@@ -22,13 +22,12 @@ import * as L from './email-layout.ts';
 import * as N from './notify.ts';
 
 
-let logoCache: { root: string; uri: string } | null = null;
+let logoCache: { root: string; uri: string; dark: string } | null = null;
 /** The site's logo as a data: URI for the email preview (read once). Real emails link to the logo on the website. */
 function previewLogo(siteRoot: string) {
-  if (logoCache?.root === siteRoot) return logoCache.uri;
-  let uri = '';
-  try { uri = `data:image/png;base64,${readFileSync(resolve(siteRoot, 'assets/brand/afcd-logo.png')).toString('base64')}`; } catch { /* no logo file: alt text shows */ }
-  logoCache = { root: siteRoot, uri }; return uri;
+  if (logoCache?.root === siteRoot) return logoCache;
+  const read = (f: string) => { try { return `data:image/png;base64,${readFileSync(resolve(siteRoot, 'assets/brand', f)).toString('base64')}`; } catch { return ''; } };   // no file: alt text shows
+  logoCache = { root: siteRoot, uri: read('afcd-logo.png'), dark: read('afcd-logo-white.png') }; return logoCache;
 }
 
 /** History categories that only administrators may see (they describe the email server and who gets notices). */
@@ -155,7 +154,8 @@ export function registerSettingsRoutes(api: Hono<Env>) {
     const d: T.Design = { ...(await T.design(c.var.db)), ...Object.fromEntries(Object.entries(dd).filter(([k, v]) => k in T.DESIGN_DEFAULTS && typeof v === typeof T.DESIGN_DEFAULTS[k as keyof T.Design]).map(([k, v]) => [k, typeof v === 'string' ? v.slice(0, 300) : v])) };
     const ex = T.exampleVars();
     // the preview is a sandboxed frame under Studio's CSP, which allows data: images only: embed the same logo inline
-    const brand = { ...(await L.brand(c.var.db)), logoUrl: previewLogo(c.var.cfg.siteRoot) };
+    const logos = previewLogo(c.var.cfg.siteRoot);
+    const brand = { ...(await L.brand(c.var.db)), logoUrl: logos.uri, logoDarkUrl: logos.dark || undefined };
     const rendered = L.renderEmail({ ...p, body: p.body || ' ', signature: T.fillVars(d.signature, ex) }, brand, { ...d, footerNote: T.fillVars(d.footerNote, ex) });
     return c.json({ ...p, html: rendered.html, text: rendered.text });
   });

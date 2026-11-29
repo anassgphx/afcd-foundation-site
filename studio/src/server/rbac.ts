@@ -15,6 +15,9 @@ export const PERMISSIONS = [
   'opportunity.read', 'opportunity.create', 'opportunity.update', 'opportunity.approve', 'opportunity.publish',
   'publication.read', 'publication.create', 'publication.update', 'publication.approve', 'publication.publish',
   'forms.read', 'forms.manage',
+  // Mailing list (subscribers are personal data): see the list and campaigns; manage people, imports/exports and
+  // drafts; send tests, send and schedule campaigns
+  'mailing.read', 'mailing.manage', 'mailing.send',
   'seo.read', 'seo.update', 'seo.approve', 'seo.publish',
   'translation.read', 'translation.update', 'translation.approve', 'translation.publish',
   'media.read', 'media.upload', 'media.update', 'media.delete',

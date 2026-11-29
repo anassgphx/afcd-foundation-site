@@ -5,7 +5,9 @@
 // (draft → in review → approved → published), like any other record.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, post, put, ApiError } from '../api.ts';
-import { Badge, Icon, Link, LiveBadge, Modal, fmtDate, navigate, useCan, useMe, useToast } from '../ui.tsx';
+import { Icon, Link, Modal, fmtDate, navigate, useCan, useMe, useToast } from '../ui.tsx';
+import { EditorBar } from '../PageShell.tsx';
+import { liveLine, stateOf } from '../pageStatus.tsx';
 import { Field } from '../Editor.tsx';
 import { MediaPicker, type MediaItem } from './Media.tsx';
 import { Loading } from './Dashboard.tsx';
@@ -14,7 +16,7 @@ import '../about.css';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Content = Record<string, any>;
-type Loaded = { id: string; key: string; status: string; publishedRevisionId: string | null; publishedAt: string | null; verifiedAt: string | null; provenance: string; content: Content | null;
+type Loaded = { id: string; route: string; key: string; status: string; publishedRevisionId: string | null; publishedAt: string | null; verifiedAt: string | null; provenance: string; content: Content | null;
   meta: { title: string; file: string; desc: string }; media: MediaItem[]; problems: string[];
   context: { pillars: { key: string; name: string }[]; objectives: { ref: string; pillarKeys: string[] }[]; groups: { value: string; label: string }[]; publicEmails: string[]; sections: Record<string, Record<string, string | boolean>> };
   history: { revisions: { id: string; number: number; reason: string; createdAt: string }[]; comments: { id: string; kind: string; body: string; createdAt: string }[] } };
@@ -283,22 +285,22 @@ export function AboutEditor({ refKey }: { refKey: string; onChanged?: () => void
     : dirty ? null : p.problems.length ? { t: `${p.problems.length} to fix before review`, tone: 'warn' } : ['draft', 'changes_requested'].includes(status) ? { t: 'Ready for review', tone: 'ok' } : null;
 
   return <div className="builder ab-builder">
-    <div className="b-bar">
-      <button className="btn btn-ghost icon-btn" onClick={() => navigate('/studio/pages')} aria-label="Back to Pages" title="Back to Pages"><Icon n="chev" style={{ transform: 'rotate(180deg)' }} /></button>
-      <div className="b-title"><b>{p.meta.title}</b><span className="mono muted">{p.meta.file}</span></div>
-      <span className="pills">{live && status !== 'published' && <LiveBadge />}<Badge s={status} /></span>
-      <span className="muted" role="status" style={{ fontSize: 12 }}>{busy === 'save' ? 'Saving…' : dirty ? 'Unsaved changes' : 'All changes saved'}</span>
-      {chip && <span className={`b-chip is-${chip.tone}`} title={chip.tone === 'warn' ? p.problems.join(' · ') : undefined}>{chip.t}</span>}
-      <span style={{ flex: 1 }} />
-      <div className="seg" role="group" aria-label="Device">{DEVICES.map(([w, ic, l]) => <button key={w} className={device === w ? 'on' : ''} onClick={() => setDevice(w)} title={l} aria-label={l}><Icon n={ic} width={15} height={15} style={{ verticalAlign: -3 }} /></button>)}</div>
-      <button className="btn btn-ghost" onClick={() => setDialog('history')}><Icon n="history" />History</button>
-      <button className="btn" onClick={preview} disabled={!!busy}><Icon n="eye" />{busy === 'preview' ? 'Building…' : 'Preview'}</button>
-      {editable && <button className="btn" onClick={save} disabled={!dirty || !!busy} title="Save (⌘S)"><Icon n="save" />Save</button>}
-      {['draft', 'changes_requested'].includes(status) && can('about.update') && <button className="btn btn-primary" disabled={!!busy || (!dirty && p.problems.length > 0)} onClick={() => act('submit')}><Icon n="send" />Submit for review</button>}
-      {status === 'in_review' && can('about.approve') && <><button className="btn" onClick={() => setDialog('changes')}>Request changes</button><button className="btn btn-ok" disabled={!!busy} onClick={() => act('approve')}><Icon n="check" />Approve</button></>}
-      {status === 'approved' && can('about.publish') && <button className="btn btn-ok" onClick={() => setDialog('publish')}><Icon n="rocket" />Publish</button>}
-      {['in_review', 'approved'].includes(status) && can('about.update') && <button className="btn btn-ghost" onClick={() => act('withdraw')}><Icon n="undo" />Withdraw</button>}
-    </div>
+    <EditorBar title={p.meta.title.replace(/ page$/, '')} route={p.route} state={{ ...stateOf(status, live, { alwaysOnSite: true }), publishedAt: p.publishedAt }}
+      saveState={busy === 'save' ? 'Saving…' : dirty ? 'Unsaved changes' : 'All changes saved'}
+      chips={chip && <span className={`b-chip is-${chip.tone}`} title={chip.tone === 'warn' ? p.problems.join(' · ') : undefined}>{chip.t}</span>}
+      tools={<div className="seg" role="group" aria-label="Device">{DEVICES.map(([w, ic, l]) => <button key={w} className={device === w ? 'on' : ''} onClick={() => setDevice(w)} title={l} aria-label={l}><Icon n={ic} width={15} height={15} style={{ verticalAlign: -3 }} /></button>)}</div>}
+      onPreview={preview} previewBusy={busy === 'preview'}
+      save={editable ? { run: () => { void save(); }, disabled: !dirty || !!busy, busy: busy === 'save' } : null}
+      primary={<>
+        {['draft', 'changes_requested'].includes(status) && can('about.update') && <button className="btn btn-primary" disabled={!!busy || (!dirty && p.problems.length > 0)} onClick={() => act('submit')}><Icon n="send" /><span className="pm-lbl">Submit for review</span></button>}
+        {status === 'in_review' && can('about.approve') && <><button className="btn" onClick={() => setDialog('changes')}>Request changes</button><button className="btn btn-ok" disabled={!!busy} onClick={() => act('approve')}><Icon n="check" />Approve</button></>}
+        {status === 'approved' && can('about.publish') && <button className="btn btn-primary" onClick={() => setDialog('publish')}><Icon n="rocket" />Publish</button>}
+      </>}
+      more={[
+        ...(me.siteUrl ? [{ label: 'View on the website', icon: 'ext', run: () => window.open(me.siteUrl.replace(/\/$/, '') + p.route, '_blank', 'noopener') }] : []),
+        { label: 'History', hint: 'Earlier versions and review notes.', icon: 'history', run: () => setDialog('history') },
+        ...(['in_review', 'approved'].includes(status) && can('about.update') ? [{ label: 'Withdraw to draft', icon: 'undo', run: () => act('withdraw') }] : []),
+      ]} />
     {errs.length > 0 && <div className="notice n-warn b-notice" role="alert"><div><ul style={{ margin: 0 }}>{errs.map((x) => <li key={x}>{x}</li>)}</ul></div><button className="btn btn-ghost icon-btn btn-sm" onClick={() => setErrs([])} aria-label="Dismiss"><Icon n="x" /></button></div>}
     {status === 'changes_requested' && <div className="notice n-warn b-notice" role="status"><div><b>Changes requested.</b> Update the page, then submit it again.{p.history.comments.filter((x) => x.kind === 'request_changes' && x.body).slice(0, 1).map((x) => <q key={x.id} style={{ marginLeft: 6 }}>{x.body}</q>)}</div></div>}
 
@@ -337,7 +339,7 @@ export function AboutEditor({ refKey }: { refKey: string; onChanged?: () => void
         {!selItem ? <div className="b-scroll stack" style={{ padding: 16 }}>
           <p className="muted" style={{ margin: 0 }}>Select a section in the list or on the page to edit it.</p>
           {p.problems.length > 0 && <div className="ed-check"><b>{p.problems.length} thing{p.problems.length === 1 ? '' : 's'} to do before review</b><ul>{p.problems.map((x) => <li key={x}>{x}</li>)}</ul></div>}
-          <dl className="kv"><dt>Website</dt><dd>{live ? `Live${status !== 'published' ? ' · newer draft' : ''}` : 'Not from Studio yet'}</dd><dt>Page</dt><dd className="mono">{p.meta.file}</dd>{p.publishedAt && <><dt>Published</dt><dd>{fmtDate(p.publishedAt)}</dd></>}</dl>
+          <dl className="kv"><dt>Website</dt><dd>{liveLine('published', live ? 'studio' : 'original', p.publishedAt)}</dd><dt>Page</dt><dd className="mono">{p.meta.file}</dd>{p.publishedAt && <><dt>Published</dt><dd>{fmtDate(p.publishedAt)}</dd></>}</dl>
           {live && <a className="btn btn-sm" href={me.siteUrl + p.meta.file} target="_blank" rel="noopener" style={{ justifySelf: 'start' }}><Icon n="ext" />Open the live page</a>}
           <Field label="Source (internal)" hint="Where this content comes from. Not shown on the website."><input className="input" maxLength={300} value={p.provenance} disabled={!editable} onChange={(e) => { setP({ ...p, provenance: e.target.value }); setDirty(true); }} aria-label="Source" /></Field>
         </div>

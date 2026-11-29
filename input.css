@@ -218,6 +218,9 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 .ft-form input::placeholder { color: rgba(255,255,255,.4); }
 .ft-form input:focus { outline: none; }
 .ft-form input[aria-invalid="true"] { color: #FCA5A5; }
+.ft-ok { display: flex; align-items: flex-start; gap: 10px; color: rgba(255,255,255,.82); line-height: 1.5; }
+.ft-ok.hidden { display: none; }
+.ft-ok-dot { flex: none; width: 8px; height: 8px; margin-top: 6px; border-radius: 50%; background: #4ADE80; box-shadow: 0 0 0 4px rgba(74,222,128,.18); }
 .ft-submit { display: inline-flex; align-items: center; gap: 10px; height: 48px; padding: 0 22px; border-radius: 9999px; background: #fff; color: #000; font-size: 14px; font-weight: 600; white-space: nowrap; transition: background-color .2s ease; }
 .ft-submit:hover { background: #E5E5E5; }
 .ft-submit .ft-arr { transition: transform .25s ease; }
@@ -783,6 +786,9 @@ body.mega-open #mega-scrim { opacity: 1; visibility: visible; transition-delay: 
   [dir="rtl"] .pcard[data-pos="1"] { left: auto; right: 11%; }
   [dir="rtl"] .pcard[data-pos="2"] { left: auto; right: 22%; }
   [dir="rtl"] .pcard-spine-arr { transform: scaleX(-1); }   /* the arrow points the way the cards move */
+  /* the back cards' vertical name reads bottom-to-top in every language, turned about its centre so it stays between the
+     number and the arrow (turned about a corner, a long name hung below the card); a long name wraps onto a second line */
+  .pcard-spine-name { direction: ltr; unicode-bidi: isolate; transform-origin: center; max-height: calc(100% - 150px); white-space: normal; line-height: 1.15; }
   .pcard .pcard-body { transition: opacity .35s ease; }
   .pcard:not([data-pos="0"]) .pcard-body { opacity: 0; pointer-events: none; }
   .pcard .pcard-spine { opacity: 0; transition: opacity .35s ease .15s; }
@@ -1794,7 +1800,7 @@ button[type="submit"][aria-busy="true"] { opacity: .6; cursor: progress; }
 .tm-simple { background: #fff; border: 1px solid #ECECEA; color: #0B0B0B; }
 .tm-simple .tm-shade, .tm-simple .tm-slide .ph { display: none; }
 .tm-simple .tm-body { justify-content: flex-start; padding: 72px 24px 92px; }
-.tm-simple .tm-mark { margin-top: 8px; font-size: 88px; line-height: .6; color: #F0507A; }
+.tm-simple .tm-mark { margin-top: 8px; font-size: 88px; line-height: .6; color: #0B0B0B; }
 .tm-simple .tm-quote { margin-top: 18px; max-width: 30ch; font-size: 24px; font-weight: 500; line-height: 1.3; letter-spacing: -.025em; color: #0B0B0B; }
 .tm-simple .tm-who { margin-top: auto; min-height: 56px; }
 .tm-simple .tm-img { inset: auto; left: 24px; bottom: 92px; width: 56px; height: 56px; border-radius: 9999px; transform: none; transition: none; }
@@ -3329,3 +3335,71 @@ html[lang="en"] .nav-lang-cur::before { content: "EN"; } html[lang="fr"] .nav-la
 .nav-lang-i:hover { background: #F4F4F3; }
 .nav-lang-i[aria-current="true"] { background: #000; color: rgba(255,255,255,.6); }
 .nav-lang-i[aria-current="true"]::after { color: #fff; }
+
+/* Top bar, stronger: a taller bar, larger contact details, the Open calls button at full size, and the social links as
+   clear round buttons (the top bar now holds only contact, Open calls and social; menus live in the main bar) */
+.topbar > .wrap { height: 52px; }
+.topbar-light .tb-link { height: 36px; gap: 8px; padding: 0 12px; font-size: 13.5px; font-weight: 500; color: #1C1917; }
+.topbar-light .tb-link svg { width: 16px; height: 16px; color: #57534E; }
+.tb-super-in { height: 36px; gap: 10px; padding: 0 16px 0 14px; font-size: 13.5px; }
+.tb-super-pulse { width: 8px; height: 8px; }
+.tb-super-arr { width: 16px; height: 16px; }
+.tb-socs { gap: 8px; }
+.tb-soc { width: 36px; height: 36px; border: 1px solid #E7E5E4; background: #fff; color: #1C1917; transition: background-color .2s ease, color .2s ease, border-color .2s ease, transform .2s ease; }
+.tb-soc svg { width: 17px; height: 17px; }
+.tb-soc:hover { background: #000; border-color: #000; color: #fff; transform: translateY(-1px); }
+.tb-soc:focus-visible { outline: 2px solid #000; outline-offset: 2px; }
+
+/* Homepage section headers (.hd): a big bold title on the left and, where the section has one, its "All … ↗" link on the
+   right. Nothing else: the old number/label line and the description are no longer shown. */
+.hd { margin: 0; }
+.hd-row { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 24px; }
+.hd .sh-title, #who-we-are .sh-title, #get-involved .sh-title { font-size: clamp(30px, 4.4vw, 44px); font-weight: 700; line-height: 1.05; letter-spacing: -.035em; }
+.hd-more { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-size: 15px; font-weight: 600; color: #0A0A0A; white-space: nowrap; text-decoration: underline; text-decoration-color: #D6D3D1; text-underline-offset: 5px; }
+.hd-more:hover { text-decoration-color: #0A0A0A; }
+.hd-more:focus-visible { outline: 3px solid #0A0A0A; outline-offset: 3px; border-radius: 8px; }
+.on-dark .hd-more { color: #fff; text-decoration-color: rgba(255,255,255,.4); }
+[dir="rtl"] .hd-more .arr { display: inline-block; transform: scaleX(-1); }
+
+/* Hero slider tabs in their pillar colours (the brand colours of the footer dots and pillar cards), by position:
+   01 Youth pink, 02 Women's blue, 03 Environment green, 04 Digital yellow. A dot on the label line of every tab; the
+   active tab adds a coloured top bar and border, and the slider's progress bar fills in its colour. Text stays white. */
+.hxb-ch:nth-child(1), .hx-bars .hx-bar:nth-child(1) { --pc: #FFB2B9; }
+.hxb-ch:nth-child(2), .hx-bars .hx-bar:nth-child(2) { --pc: #A8DDFB; }
+.hxb-ch:nth-child(3), .hx-bars .hx-bar:nth-child(3) { --pc: #82E591; }
+.hxb-ch:nth-child(4), .hx-bars .hx-bar:nth-child(4) { --pc: #FBE38A; }
+.hxb-ch b { display: flex; align-items: center; gap: 8px; color: rgba(255,255,255,.8); }
+.hxb-ch b::before { content: ""; flex: none; width: 9px; height: 9px; border-radius: 9999px; background: var(--pc, #fff); box-shadow: 0 0 0 2px rgba(0,0,0,.25); }
+.hxb-ch small { color: rgba(255,255,255,.8); }
+.hxb-ch.is-on { border-color: var(--pc, rgba(255,255,255,.5)); box-shadow: inset 0 3px 0 var(--pc, transparent); }
+.hxb-ch.is-on b { color: #fff; }
+.hx-bars .hx-bar i { background: var(--pc, #fff); }
+.hxb-ch:focus-visible { outline: 3px solid var(--pc, #fff); outline-offset: 3px; }
+/* darker glass behind the tabs so their text keeps WCAG AA contrast over bright photos */
+.hxb-ch { background: rgba(12,10,9,.46); border-color: rgba(255,255,255,.16); }
+.hxb-ch:hover { background: rgba(12,10,9,.56); }
+.hxb-ch.is-on { background: rgba(12,10,9,.58); }
+
+/* a calmer hero: about 18% smaller title, intro and buttons (tap targets stay 44px+) */
+.hx-title { font-size: clamp(32px, 3.6vw, 54px); margin-top: 16px; }
+.hx-text { margin-top: 14px; font-size: 16px; }
+.hx-ctas { margin-top: 22px; gap: 12px 22px; }
+.hx-btn { min-height: 46px; padding: 0 20px; font-size: 14.5px; }
+.hx-link { min-height: 44px; font-size: 14.5px; }
+@media (max-width: 767px) { .hx-text { font-size: 15px; } }
+
+/* Hero tabs: the pillar's name only (the tab's pillar line, Studio field hero.N.kicker), led by the pillar dot. The
+   "02 · …" chapter line and the slide headline are not shown in the tabs (the headline stays in the slide above). */
+.hxb-ch b, .hxb-ch span { display: none; }
+.hxb-ch { display: flex; align-items: center; min-height: 56px; padding: 14px 16px; }
+.hxb-ch small { display: flex; align-items: center; gap: 10px; min-width: 0; margin-top: 0; overflow-wrap: break-word; font-size: 15px; font-weight: 600; line-height: 1.25; letter-spacing: -.01em; color: #fff; }
+.hxb-ch small::before { content: ""; flex: none; width: 9px; height: 9px; border-radius: 9999px; background: var(--pc, #fff); box-shadow: 0 0 0 2px rgba(0,0,0,.25); }
+@media (max-width: 767px) {
+  .hxb-ch span { display: none; }
+  .hxb-ch small { display: flex; font-size: 13px; }
+  .hxb-ch { min-height: 48px; padding: 10px 12px; }
+}
+@media (max-width: 420px) {
+  .hxb-ch { padding: 10px; }
+  .hxb-ch small { gap: 7px; font-size: 12.5px; }
+}

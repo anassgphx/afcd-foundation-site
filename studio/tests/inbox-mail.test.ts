@@ -92,6 +92,19 @@ describe('inbox email', () => {
     expect((await admin.get(`/inbox/messages/${id}`)).body.status).toBe('new');
   });
 
+  it('previews a reply in the branded layout without sending or recording anything', async () => {
+    await admin.put('/inbox/mail/settings', SMTP);
+    const r = await admin.post(`/inbox/messages/${id}/preview`, { subject: 'Re: Volunteering', body: 'Hello,\n\nFake preview text.\n\nBest regards,\nAFCD' });
+    expect(r.status).toBe(200);
+    expect(r.body.subject).toBe('Re: Volunteering');
+    expect(r.body.html).toContain('Fake preview text.');
+    expect(r.body.text).toContain('Fake preview text.');
+    expect(sent).toHaveLength(0);
+    expect(await h.db.select().from(submissionEvents).where(eq(submissionEvents.kind, 'email_sent'))).toHaveLength(0);
+    expect((await ed.post(`/inbox/messages/${id}/preview`, { subject: 'x', body: 'y' })).status).toBe(403);
+    expect((await admin.post('/inbox/messages/00000000-0000-4000-8000-000000000000/preview', { subject: 'x', body: 'y' })).status).toBe(404);
+  });
+
   it('does not reply to spam, and needs a subject and text', async () => {
     await admin.put('/inbox/mail/settings', SMTP);
     expect((await admin.post(`/inbox/messages/${id}/send`, { subject: ' ', body: 'x' })).status).toBe(422);

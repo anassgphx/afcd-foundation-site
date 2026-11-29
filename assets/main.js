@@ -112,23 +112,34 @@
   }
   function busy(btn, on) { if (!btn) return; btn.disabled = on; if (on) btn.setAttribute('aria-busy', 'true'); else btn.removeAttribute('aria-busy'); }
 
-  /* ---------- Newsletter (footer): sends to Studio when connected, otherwise a local check only ---------- */
+  /* ---------- Newsletter (footer): double opt-in through AFCD Studio when connected, otherwise a local check only ---------- */
   (function () {
     var form = $('#newsletter-form'); if (!form) return;
-    var err = $('.ft-error'), errDefault = err ? err.textContent : '';
+    var err = $('.ft-error'), ok = $('.ft-ok'), errDefault = err ? err.textContent : '';
+    var LANG = (document.documentElement.lang || 'en').slice(0, 2);
+    var MSG = {
+      paused: 'Sign-ups are paused right now. Please try again later.',
+      many: 'Too many attempts. Please wait a few minutes and try again.'
+    };
+    function show(el, on) { if (el) el.classList.toggle('hidden', !on); }
+    function fail(text) { show(ok, false); if (err) { err.textContent = text; show(err, true); } }
+    form.email.addEventListener('input', function () { show(err, false); form.email.removeAttribute('aria-invalid'); });
     form.addEventListener('submit', function (e) {
       e.preventDefault();
-      var ok = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.value.trim());
-      if (err) err.classList.toggle('hidden', ok);
-      form.email.setAttribute('aria-invalid', String(!ok));
-      if (!ok) { if (err) err.textContent = errDefault; form.email.focus(); return; }
+      var valid = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(form.email.value.trim());
+      form.email.setAttribute('aria-invalid', String(!valid));
+      if (!valid) { fail(errDefault); form.email.focus(); return; }
+      show(err, false);
       if (!FORMS) { toast('Thanks! The newsletter isn’t connected yet, so nothing was sent.'); form.reset(); return; }
       var btn = $('button[type="submit"]', form); busy(btn, true);
-      postForm('/newsletter', { email: form.email.value.trim(), website: form.website ? form.website.value : '', t: Date.now() - PAGE_T0, page: location.pathname })
+      postForm('/newsletter', { email: form.email.value.trim(), lang: /^(en|fr|ar)$/.test(LANG) ? LANG : 'en', website: form.website ? form.website.value : '', t: Date.now() - PAGE_T0, page: location.pathname })
         .then(function (res) {
-          if (res.status === 200 && res.body.ok) { toast(res.body.message || 'Thanks! You’re subscribed.'); form.reset(); form.email.removeAttribute('aria-invalid'); }
-          else { if (err) { err.textContent = formProblem(res); err.classList.remove('hidden'); } }
-        }, function () { if (err) { err.textContent = NET_FAIL; err.classList.remove('hidden'); } })
+          if (res.status === 200 && res.body.ok) { show(ok, true); form.reset(); form.email.removeAttribute('aria-invalid'); }
+          else if (res.status === 422 || res.status === 400) { form.email.setAttribute('aria-invalid', 'true'); fail(errDefault); form.email.focus(); }
+          else if (res.status === 429) fail(MSG.many);
+          else if (res.status === 503) fail(MSG.paused);
+          else fail(NET_FAIL);
+        }, function () { fail(NET_FAIL); })
         .then(function () { busy(btn, false); });
     });
   })();
@@ -213,7 +224,8 @@
         postForm('/contact', {
           topic: topic ? topic.value : 'General question', name: form.name.value.trim(), email: form.email.value.trim(),
           phone: form.phone.value.trim(), org: form.org.value.trim(), message: form.message.value.trim(), consent: true,
-          website: form.website ? form.website.value : '', t: Date.now() - PAGE_T0
+          website: form.website ? form.website.value : '', t: Date.now() - PAGE_T0,
+          lang: (document.documentElement.lang || 'en').slice(0, 2), page: location.pathname   /* the confirmation email is sent in this language */
         }).then(function (res) {
           if (res.status === 200 && res.body.ok) cleared(res.body.message || 'Thanks! Your message was sent.');
           else problem(formProblem(res), res);
@@ -562,7 +574,7 @@
     card.innerHTML =
       '<button class="pcard-spine pcard-spine-btn pointer-events-none absolute inset-y-0 right-0 z-[2] flex w-[14.1%] flex-col justify-between p-6 text-left rtl:left-0 rtl:right-auto rtl:text-right" aria-label="Show project ' + p.n + ': ' + p.name + '" tabindex="-1">' +
         '<span class="text-[22px] font-medium tabular-nums">' + p.n + '</span>' +
-        '<span class="block origin-bottom-left text-lg font-semibold tracking-[-0.02em] [writing-mode:vertical-rl] rotate-180 self-start">' + p.name + '</span>' +
+        '<span class="pcard-spine-name block origin-bottom-left text-lg font-semibold tracking-[-0.02em] [writing-mode:vertical-rl] rotate-180 self-start">' + p.name + '</span>' +
         '<span class="pcard-spine-arr grid h-10 w-10 place-items-center rounded-full bg-white/60 text-base" aria-hidden="true">→</span>' +
       '</button>' +
       '<div class="pcard-body flex h-full flex-col p-6 md:p-8 lg:p-10">' +

@@ -21,9 +21,22 @@ const uuid = z.string().uuid();
 export const VARIABLES: Record<string, string> = {
   applicant_name: 'The applicant’s name', call_title: 'The call’s title', reference: 'The application reference', contact_email: 'The call’s contact email', submitted_date: 'The date the application was submitted',
 };
-export const KEYS = ['receipt', 'decision_selected', 'decision_waitlisted', 'decision_not_selected'] as const;
+export const KEYS = ['receipt', 'stage_eligibility_review', 'stage_under_evaluation', 'stage_shortlisted', 'stage_interview', 'stage_withdrawn',
+  'decision_selected', 'decision_waitlisted', 'decision_not_selected'] as const;
 export type Key = (typeof KEYS)[number];
-export const KEY_LABEL: Record<Key, string> = { receipt: 'Receipt after applying', decision_selected: 'Decision: selected', decision_waitlisted: 'Decision: waitlisted', decision_not_selected: 'Decision: not selected' };
+export const KEY_LABEL: Record<Key, string> = {
+  receipt: 'Application received', stage_eligibility_review: 'Eligibility check started', stage_under_evaluation: 'Application in review', stage_shortlisted: 'Shortlisted',
+  stage_interview: 'Invitation to interview', stage_withdrawn: 'Withdrawal confirmed',
+  decision_selected: 'Decision: selected', decision_waitlisted: 'Decision: waitlisted', decision_not_selected: 'Decision: not selected',
+};
+/** Where each template belongs in the applicant's journey (the editor groups them this way). */
+export const KEY_GROUP: Record<Key, 'received' | 'review' | 'decision'> = {
+  receipt: 'received', stage_eligibility_review: 'review', stage_under_evaluation: 'review', stage_shortlisted: 'review', stage_interview: 'review', stage_withdrawn: 'review',
+  decision_selected: 'decision', decision_waitlisted: 'decision', decision_not_selected: 'decision',
+};
+/** Stage emails: the application status each one is written for. It can only be sent to applications at that stage. */
+export const STAGE_KEYS = { stage_eligibility_review: 'eligibility_review', stage_under_evaluation: 'under_evaluation', stage_shortlisted: 'shortlisted', stage_interview: 'interview', stage_withdrawn: 'withdrawn' } as const;
+type StageKey = keyof typeof STAGE_KEYS;
 
 const V = (subject: string, body: string): MessageVariant => ({ subject, body });
 export const BUILT_IN: Record<Key, Record<Lang, MessageVariant>> = {
@@ -31,6 +44,31 @@ export const BUILT_IN: Record<Key, Record<Lang, MessageVariant>> = {
     en: V('We received your application: {{call_title}}', 'Dear {{applicant_name}},\n\nThank you for applying to “{{call_title}}”. We received your application on {{submitted_date}}.\n\nYour reference is {{reference}}. Please keep it for any question about your application.\n\nWe will contact you by email once the selection is complete. If you have a question, write to {{contact_email}}.'),
     fr: V('Nous avons reçu votre candidature : {{call_title}}', 'Bonjour {{applicant_name}},\n\nMerci d’avoir postulé à « {{call_title}} ». Nous avons reçu votre candidature le {{submitted_date}}.\n\nVotre référence est {{reference}}. Conservez-la pour toute question sur votre candidature.\n\nNous vous contacterons par e-mail à la fin de la sélection. Pour toute question, écrivez à {{contact_email}}.'),
     ar: V('توصلنا بطلبك: {{call_title}}', 'مرحبًا {{applicant_name}}،\n\nشكرًا لتقديم طلبك في «{{call_title}}». توصلنا بطلبك بتاريخ {{submitted_date}}.\n\nرقمك المرجعي هو {{reference}}. يرجى الاحتفاظ به لأي استفسار حول طلبك.\n\nسنتواصل معك عبر البريد الإلكتروني بعد انتهاء الانتقاء. لأي سؤال، راسلنا على {{contact_email}}.'),
+  },
+  stage_eligibility_review: {
+    en: V('Your application to {{call_title}} is being checked', 'Dear {{applicant_name}},\n\nWe are now checking that your application to “{{call_title}}” (reference {{reference}}) meets the conditions of the call.\n\nThere is nothing you need to do for now. If we need more information, we will write to you.\n\nIf you have a question, write to {{contact_email}}.'),
+    fr: V('Votre candidature à {{call_title}} est en cours de vérification', 'Bonjour {{applicant_name}},\n\nNous vérifions actuellement que votre candidature à « {{call_title}} » (référence {{reference}}) répond aux conditions de l’appel.\n\nVous n’avez rien à faire pour le moment. Si nous avons besoin d’informations complémentaires, nous vous écrirons.\n\nPour toute question, écrivez à {{contact_email}}.'),
+    ar: V('طلبك في {{call_title}} قيد التحقق', 'مرحبًا {{applicant_name}}،\n\nنقوم حاليًا بالتحقق من استيفاء طلبك في «{{call_title}}» (المرجع {{reference}}) لشروط الدعوة.\n\nلا يلزمك القيام بأي شيء في الوقت الحالي. إذا احتجنا إلى معلومات إضافية، سنراسلك.\n\nلأي سؤال، راسلنا على {{contact_email}}.'),
+  },
+  stage_under_evaluation: {
+    en: V('Your application to {{call_title}} is in review', 'Dear {{applicant_name}},\n\nGood news: your application to “{{call_title}}” (reference {{reference}}) has passed the first check and is now being reviewed by our team.\n\nWe will let you know the result by email. If you have a question, write to {{contact_email}}.'),
+    fr: V('Votre candidature à {{call_title}} est en cours d’examen', 'Bonjour {{applicant_name}},\n\nBonne nouvelle : votre candidature à « {{call_title}} » (référence {{reference}}) a passé la première vérification et est maintenant examinée par notre équipe.\n\nNous vous communiquerons le résultat par e-mail. Pour toute question, écrivez à {{contact_email}}.'),
+    ar: V('طلبك في {{call_title}} قيد الدراسة', 'مرحبًا {{applicant_name}}،\n\nخبر سار: اجتاز طلبك في «{{call_title}}» (المرجع {{reference}}) التحقق الأولي، وهو الآن قيد الدراسة من طرف فريقنا.\n\nسنخبرك بالنتيجة عبر البريد الإلكتروني. لأي سؤال، راسلنا على {{contact_email}}.'),
+  },
+  stage_shortlisted: {
+    en: V('You are shortlisted: {{call_title}}', 'Dear {{applicant_name}},\n\nWe are pleased to tell you that your application to “{{call_title}}” (reference {{reference}}) has been shortlisted.\n\nThis is not yet a final decision. We will write to you soon with the next step. If you have a question, write to {{contact_email}}.'),
+    fr: V('Vous êtes présélectionné(e) : {{call_title}}', 'Bonjour {{applicant_name}},\n\nNous avons le plaisir de vous annoncer que votre candidature à « {{call_title}} » (référence {{reference}}) a été présélectionnée.\n\nIl ne s’agit pas encore d’une décision finale. Nous vous écrirons bientôt pour la prochaine étape. Pour toute question, écrivez à {{contact_email}}.'),
+    ar: V('تم اختيارك في اللائحة الأولية: {{call_title}}', 'مرحبًا {{applicant_name}}،\n\nيسعدنا إخبارك بأن طلبك في «{{call_title}}» (المرجع {{reference}}) ضمن اللائحة الأولية للمرشحين.\n\nهذا ليس قرارًا نهائيًا بعد. سنراسلك قريبًا بالخطوة التالية. لأي سؤال، راسلنا على {{contact_email}}.'),
+  },
+  stage_interview: {
+    en: V('Invitation to an interview: {{call_title}}', 'Dear {{applicant_name}},\n\nThank you for your application to “{{call_title}}” (reference {{reference}}). We would like to meet you for a short interview.\n\nWe will contact you shortly to agree on the date, time and place. If you have a question or a constraint, write to {{contact_email}}.'),
+    fr: V('Invitation à un entretien : {{call_title}}', 'Bonjour {{applicant_name}},\n\nMerci pour votre candidature à « {{call_title}} » (référence {{reference}}). Nous souhaitons vous rencontrer pour un court entretien.\n\nNous vous contacterons très prochainement pour convenir de la date, de l’heure et du lieu. Pour toute question ou contrainte, écrivez à {{contact_email}}.'),
+    ar: V('دعوة إلى مقابلة: {{call_title}}', 'مرحبًا {{applicant_name}}،\n\nشكرًا لتقديم طلبك في «{{call_title}}» (المرجع {{reference}}). نود لقاءك في مقابلة قصيرة.\n\nسنتواصل معك قريبًا للاتفاق على التاريخ والساعة والمكان. لأي سؤال أو مانع، راسلنا على {{contact_email}}.'),
+  },
+  stage_withdrawn: {
+    en: V('Your application to {{call_title}} was withdrawn', 'Dear {{applicant_name}},\n\nThis confirms that your application to “{{call_title}}” (reference {{reference}}) has been withdrawn. It will not be considered further.\n\nIf this is a mistake, write to {{contact_email}} as soon as possible.'),
+    fr: V('Votre candidature à {{call_title}} a été retirée', 'Bonjour {{applicant_name}},\n\nNous vous confirmons que votre candidature à « {{call_title}} » (référence {{reference}}) a été retirée. Elle ne sera plus examinée.\n\nS’il s’agit d’une erreur, écrivez au plus vite à {{contact_email}}.'),
+    ar: V('تم سحب طلبك في {{call_title}}', 'مرحبًا {{applicant_name}}،\n\nنؤكد لك أن طلبك في «{{call_title}}» (المرجع {{reference}}) قد تم سحبه، ولن تتم دراسته بعد الآن.\n\nإذا كان ذلك عن طريق الخطأ، راسلنا في أقرب وقت على {{contact_email}}.'),
   },
   decision_selected: {
     en: V('Your application to {{call_title}}: selected', 'Dear {{applicant_name}},\n\nWe are pleased to tell you that your application to “{{call_title}}” (reference {{reference}}) has been selected.\n\nWe will write to you soon with the next steps. If you have a question, write to {{contact_email}}.'),
@@ -76,7 +114,7 @@ export async function effective(db: DB, callId: string | null, key: Key) {
   const own = callId ? await stored(db, callId, key) : null;
   const global = await stored(db, null, key);
   const pick = own ?? global;
-  return { key, label: KEY_LABEL[key], variants: { ...BUILT_IN[key], ...(pick?.variants ?? {}) } as Record<Lang, MessageVariant>,
+  return { key, label: KEY_LABEL[key], group: KEY_GROUP[key], stage: (STAGE_KEYS as Record<string, string>)[key] ?? null, variants: { ...BUILT_IN[key], ...(pick?.variants ?? {}) } as Record<Lang, MessageVariant>,
     source: own ? 'call' : global ? 'default' : 'built-in', rev: own?.rev ?? 0, defaultRev: global?.rev ?? 0 };
 }
 export async function listTemplates(db: DB, callId: string | null) {
@@ -110,7 +148,7 @@ export async function resetTemplate(db: DB, me: Me, callId: string, key: string)
 
 // ---------------------------------------------------------------- Queueing
 const EMAIL = /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[a-z]{2,}$/i;
-type Q = { call: Call; sub: Sub; kind: 'receipt' | 'decision' | 'custom'; dedupeKey: string; subject: string; body: string; decisionId?: string; batchId?: string; queuedBy: string | null };
+type Q = { call: Call; sub: Sub; kind: 'receipt' | 'decision' | 'stage' | 'custom'; dedupeKey: string; subject: string; body: string; decisionId?: string; batchId?: string; queuedBy: string | null };
 /** Queues one email (or nothing when the same purpose was already queued for this application). */
 async function enqueue(db: DB, q: Q) {
   if (!EMAIL.test(q.sub.applicantEmail)) return null;
@@ -172,6 +210,38 @@ export async function queueDecisionNotices(db: DB, me: Me, raw: unknown) {
   });
 }
 
+/** A stage email (in review, shortlisted, interview…) to chosen applications that are at that stage now, in each
+ *  applicant's language, after a confirmed count. Each applicant gets each stage email at most once. */
+export async function queueStage(db: DB, me: Me, raw: unknown) {
+  const b = z.object({ callId: z.string().uuid(), key: z.enum(Object.keys(STAGE_KEYS) as [StageKey, ...StageKey[]]), submissionIds: z.array(z.string().uuid()).min(1).max(2000), confirm: z.number().int() }).strict().safeParse(raw);
+  if (!b.success) throw new AppError(422, 'Choose the stage email and the applications.');
+  const ids = [...new Set(b.data.submissionIds)];
+  if (b.data.confirm !== ids.length) throw new AppError(422, `Confirm the number of applicants (${ids.length}).`);
+  const stage = STAGE_KEYS[b.data.key];
+  return db.transaction(async (tx) => {
+    const t2 = tx as unknown as DB;
+    const [call] = await t2.select().from(applyCalls).where(eq(applyCalls.id, b.data.callId));
+    if (!call) throw new AppError(404, 'Call not found.');
+    const subs = await t2.select().from(applySubmissions).where(and(inArray(applySubmissions.id, ids), eq(applySubmissions.callId, call.id)));
+    if (subs.length !== ids.length) throw new AppError(404, 'Some applications do not belong to this call.');
+    const binned = subs.filter((s) => s.deletedAt);
+    if (binned.length) throw new AppError(409, `In the bin: ${binned.map((s) => s.reference).join(', ')}. Restore first.`);
+    const moved = subs.filter((s) => s.status !== stage);
+    if (moved.length) throw new AppError(409, `Not at this stage any more: ${moved.slice(0, 10).map((s) => s.reference).join(', ')}${moved.length > 10 ? '…' : ''}. Reload and try again.`);
+    const t = await effective(t2, call.id, b.data.key);
+    const [batch] = await t2.insert(applyMessageBatches).values({ callId: call.id, kind: 'stage', count: subs.length, subject: KEY_LABEL[b.data.key], queuedBy: me.id }).returning();
+    let queued = 0, noEmail = 0, already = 0;
+    for (const s of subs) {
+      if (!EMAIL.test(s.applicantEmail)) { noEmail++; continue; }
+      const v = pickLang(t.variants, s.lang);
+      if (await enqueue(t2, { call, sub: s, kind: 'stage', dedupeKey: `stage:${b.data.key}:${s.id}`, subject: v.subject, body: v.body, batchId: batch.id, queuedBy: me.id })) queued++; else already++;
+    }
+    await t2.update(applyMessageBatches).set({ count: queued }).where(eq(applyMessageBatches.id, batch.id));
+    await audit(tx, me, 'apply.messages.stage', { type: 'apply_call', id: call.id }, `Queued ${queued} “${KEY_LABEL[b.data.key]}” email(s) for ${call.reference}`, { batch: batch.id, skippedNoEmail: noEmail, alreadySent: already });
+    return { queued, skippedAlreadySent: already, skippedNoEmail: noEmail };
+  });
+}
+
 /** A message written by staff to chosen applications of one call: one email per applicant, after a confirmed count. */
 export async function queueCustom(db: DB, me: Me, raw: unknown) {
   const b = z.object({ callId: z.string().uuid(), submissionIds: z.array(z.string().uuid()).min(1).max(2000), subject: variantSchema.shape.subject, body: variantSchema.shape.body, confirm: z.number().int() }).strict().safeParse(raw);
@@ -223,7 +293,7 @@ export async function processQueue(db: DB, cfg: Config, now = new Date(), limit 
     const [claimed] = await db.update(applyMessages).set({ status: 'sending', attempts: m.attempts + 1, updatedAt: now }).where(and(eq(applyMessages.id, m.id), eq(applyMessages.status, 'queued'))).returning();
     if (!claimed) continue;
     try {
-      const msg = await compose(db, { subject: m.subject, body: m.body });
+      const msg = await compose(db, { subject: m.subject, body: m.body, lang: (['en', 'fr', 'ar'] as const).find((l) => l === m.lang) ?? 'en' });
       const r = await deliver(cfg, { to: m.toEmail, subject: m.subject, ...msg });
       const at = new Date();
       await db.update(applyMessages).set({ status: 'sent', sentAt: at, providerMessageId: r.messageId.slice(0, 300), lastError: null, updatedAt: at }).where(eq(applyMessages.id, m.id));

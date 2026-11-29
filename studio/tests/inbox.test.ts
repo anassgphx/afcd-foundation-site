@@ -156,6 +156,9 @@ describe('newsletter subscribers and retention', () => {
   it('lists, unsubscribes and exports only subscribed addresses', async () => {
     await send('newsletter', { email: 'fake.one@example.org', website: '', t: 5000, page: '/index.html' });
     await send('newsletter', { email: 'fake.two@example.org', website: '', t: 5000, page: '/news.html' });
+    // sign-ups are double opt-in now (modules/mailing): both people click their confirmation link
+    expect((await c.admin.get('/inbox/subscribers')).body.counts).toEqual({ subscribed: 0, unsubscribed: 0 });
+    await h.db.update(newsletterSubscribers).set({ status: 'subscribed', confirmedAt: new Date() });
     const { body } = await c.admin.get('/inbox/subscribers');
     expect(body.counts).toEqual({ subscribed: 2, unsubscribed: 0 });
     const one = body.rows.find((r: { email: string }) => r.email === 'fake.one@example.org');
@@ -205,6 +208,8 @@ describe('0015_inbox migration', () => {
     expect((await pg.query<{ body: string }>(`select body from submission_events where kind = 'note'`)).rows).toEqual([{ body: 'Fake legacy note' }]);
     await expect(pg.exec(`update form_submissions set status = 'done'`)).rejects.toThrow();   // CHECK constraint
 
+    await pg.exec(readFileSync(join(MIGRATIONS, 'recovery/0037_contact_ack_down.sql'), 'utf8'));   // newer migrations are undone first
+    await pg.exec(readFileSync(join(MIGRATIONS, 'recovery/0036_mailing_list_down.sql'), 'utf8'));
     await pg.exec(readFileSync(join(MIGRATIONS, 'recovery/0035_apply_submission_bin_down.sql'), 'utf8'));
     await pg.exec(readFileSync(join(MIGRATIONS, 'recovery/0034_team_down.sql'), 'utf8'));   // newer migrations are undone first
     await pg.exec(readFileSync(join(MIGRATIONS, 'recovery/0033_password_resets_down.sql'), 'utf8'));   // newer migrations are undone first

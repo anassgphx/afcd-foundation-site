@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { del, post } from '../api.ts';
 import { Icon, Link, Modal, ago, fmtDate, useToast } from '../ui.tsx';
 import '../email-templates.css';
+import { AckEditor } from './ContactAck.tsx';
 import { AdminOnly, Checks, Dot, F, Loading, PanelHead, SaveBar, Stats, fmtBytes, useFacts, useForm, type CheckItem } from './settingsKit.tsx';
 
 type Cat = { id: string; label: string; icon: string; summary: string; link?: { to: string; label: string } };
@@ -39,7 +40,7 @@ export function TemplatesPanel({ c, onSaved }: { c: Cat; onSaved: () => void }) 
 }
 function TemplatesEditor({ c, d, onSaved }: { c: Cat; d: TplData; onSaved: () => void }) {
   const f = useForm<{ templates: Tpl[]; design: Design }>({ templates: d.templates.map(blank), design: d.design }, '/settings/templates', onSaved);
-  const [sel, setSel] = useState<number | 'design'>(d.templates.length ? 0 : 'design');
+  const [sel, setSel] = useState<number | 'design' | 'ack'>(d.templates.length ? 0 : 'design');
   const [view, setView] = useState<'desktop' | 'phone' | 'text'>('desktop');
   const [pv, setPv] = useState<Pv | null>(null);
   const list = f.v.templates; const design = f.v.design;
@@ -66,6 +67,8 @@ function TemplatesEditor({ c, d, onSaved }: { c: Cat; d: TplData; onSaved: () =>
         <nav className="set-card et-list" aria-label="Email design and templates">
           <button type="button" className={`et-item${sel === 'design' ? ' on' : ''}`} aria-current={sel === 'design'} onClick={() => setSel('design')}>
             <span className="et-ico"><Icon n="layers" /></span><span><b>Email design</b><small>Logo, signature and footer for every email</small></span></button>
+          <button type="button" className={`et-item${sel === 'ack' ? ' on' : ''}`} aria-current={sel === 'ack'} onClick={() => setSel('ack')}>
+            <span className="et-ico"><Icon n="send" /></span><span><b>Contact form confirmation</b><small>Sent automatically: “we received your message”</small></span></button>
           <div className="et-list-h"><h3>Templates <span className="muted">{list.length}</span></h3>
             {!ro && <button className="btn btn-sm" disabled={list.length >= 20} onClick={() => add(blank({ name: `New template ${list.length + 1}`, subject: 'Re: {{topic}}', body: 'Dear {{contact_first_name}},\n\n' }))}><Icon n="plus" />New</button>}</div>
           {list.length ? list.map((x, i) => <button key={x.id ?? `new-${i}`} type="button" className={`et-item${i === sel ? ' on' : ''}`} aria-current={i === sel} onClick={() => setSel(i)}>
@@ -76,7 +79,8 @@ function TemplatesEditor({ c, d, onSaved }: { c: Cat; d: TplData; onSaved: () =>
             </div>}
         </nav>
 
-        {/* ---------- editor */}
+        {/* ---------- editor (the contact form confirmation has its own editor, preview and save: ContactAck.tsx) */}
+        {sel === 'ack' ? <AckEditor /> : <>
         <div className="set-card et-ed">
           {sel === 'design' ? <>
             <div className="et-ed-h"><h3>Email design</h3><p className="muted">Used by Inbox replies, test emails and notifications. The logo, contact details and social links come from <Link to="/studio/settings/branding">Branding</Link> and <Link to="/studio/settings/contact">Contact &amp; social</Link>.</p></div>
@@ -151,8 +155,9 @@ function TemplatesEditor({ c, d, onSaved }: { c: Cat; d: TplData; onSaved: () =>
               : <iframe title="Email preview" sandbox="" srcDoc={pv.html} />}
           </div>
         </section>
+        </>}
       </div></div>
-      <SaveBar dirty={f.dirty} busy={f.busy} onSave={() => f.save()} onReset={f.reset} canEdit={d.canEdit} note="Templates appear in Inbox → Reply → Use a template" />
+      {(sel !== 'ack' || f.dirty) && <SaveBar dirty={f.dirty} busy={f.busy} onSave={() => f.save()} onReset={f.reset} canEdit={d.canEdit} note="Templates appear in Inbox → Reply → Use a template" />}
     </>
   );
 }

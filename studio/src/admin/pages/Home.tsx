@@ -4,7 +4,9 @@
 // Undo/redo cover every change; autosave keeps drafts; review and publishing are unchanged.
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, post, put, ApiError } from '../api.ts';
-import { Badge, Icon, LiveBadge, Modal, fmtDate, useCan, useMe, useToast } from '../ui.tsx';
+import { Icon, Modal, fmtDate, useCan, useMe, useToast } from '../ui.tsx';
+import { EditorBar } from '../PageShell.tsx';
+import { stateOf } from '../pageStatus.tsx';
 import { MediaPicker, type MediaItem } from './Media.tsx';
 import { DesignFields, FieldEditor, type BlockDef, type Design } from './Builder.tsx';
 /** Longest plain text a homepage field takes; matches TEXT_MAX in modules/home/service.ts. */
@@ -13,9 +15,9 @@ import { Loading } from './Dashboard.tsx';
 
 type FieldDef = { key: string; type: 'text' | 'split' | 'rich' | 'link' | 'tail' | 'image' | 'stories' | 'href' | 'label'; section: string; sectionId: string | null; label: string; default: any };
 type Entry = { kind: 'section'; id: string; hidden: boolean } | { kind: 'block'; id: string; type: string; v: number; hidden: boolean; props: Record<string, any>; design?: Design };
-type PageInfo = { file: string; label: string; noun: string; layout: boolean; blocks?: boolean };
+type PageInfo = { route?: string; file: string; label: string; noun: string; layout: boolean; blocks?: boolean };
 const HOME_PAGE: PageInfo = { file: 'index.html', label: 'Homepage', noun: 'homepage', layout: true, blocks: true };
-type Data = { page?: PageInfo; fields: FieldDef[]; siteSections: { id: string; label: string }[]; layout: Entry[]; catalog: BlockDef[]; media: MediaItem[]; problems: string[]; issues?: Issue[];
+type Data = { page?: PageInfo; staleKeys?: string[]; fields: FieldDef[]; siteSections: { id: string; label: string }[]; layout: Entry[]; catalog: BlockDef[]; media: MediaItem[]; problems: string[]; issues?: Issue[];
   content: null | { id: string; status: string; values: Record<string, any>; layout: Entry[] | null; publishedRevisionId: string | null; publishedAt: string | null; updatedAt: string };
   history: { revisions: { id: string; number: number; reason: string; createdAt: string }[]; comments: { id: string; kind: string; body: string; createdAt: string }[] } };
 type State = { values: Record<string, any>; layout: Entry[] };
@@ -58,7 +60,12 @@ export function HomeEditor({ path = '/home' }: { path?: string }) {
   const load = useCallback(async () => {
     const [x, cat] = await Promise.all([api<Data>(path), api<{ links: string[] }>('/pages/catalog').catch(() => ({ links: [] }))]);
     setD(x); setLinks(cat.links); setSt({ values: x.content?.values ?? {}, layout: x.layout }); setPast([]); setFuture([]);
-    setMedia(Object.fromEntries(x.media.map((m) => [m.id, m]))); base.current = x.content?.updatedAt ?? null; setSave('saved');
+    setMedia(Object.fromEntries(x.media.map((m) => [m.id, m]))); base.current = x.content?.updatedAt ?? null;
+    // edits of texts that are no longer on the page: the draft is saved once without them (autosave), which clears them
+    const stale = x.staleKeys ?? [];
+    const canClean = stale.length > 0 && can('page.update') && ['draft', 'changes_requested'].includes(x.content?.status ?? '');
+    setSave(canClean ? 'unsaved' : 'saved');
+    if (canClean) toast(`${stale.length} edited text${stale.length === 1 ? ' is' : 's are'} no longer on the page (${stale.join(', ')}). The draft is saved without ${stale.length === 1 ? 'it' : 'them'}.`);
   }, [path]);
   useEffect(() => { load().catch((e) => toast(e.message, true)); }, [load]);
 
@@ -255,26 +262,30 @@ export function HomeEditor({ path = '/home' }: { path?: string }) {
   const saveLabel = { saved: 'All changes saved', saving: 'Saving…', unsaved: 'Unsaved changes', failed: 'Save failed' }[save];
 
   return <div className="builder">
-    <div className="b-bar">
-      <div className="b-title"><b>{P.label}</b><span className="mono muted">{P.file}</span></div>
-      <span className="pills">{live && status !== 'published' && <LiveBadge />}{d.content ? <Badge s={status} /> : <span className="pill">Original</span>}</span>
-      <span className={`muted hp-save is-${save}`} role="status" style={{ fontSize: 12 }}>{saveLabel}</span>
-      {chip && (chip.tone === 'warn'
+    <EditorBar title={P.label.replace(/ page$/, '')} route={(P.route ?? '/')} state={{ ...stateOf(status, live, { alwaysOnSite: true, hasDraft: !!d.content }), publishedAt: d.content?.publishedAt }}
+      saveState={<span className={`hp-save is-${save}`}>{saveLabel}</span>}
+      chips={chip && (chip.tone === 'warn'
         ? <span className="b-issues"><button className="b-chip is-warn" aria-expanded={issuesOpen} aria-haspopup="dialog" onClick={() => setIssuesOpen(!issuesOpen)}><Icon n="alert" width={13} height={13} />{chip.text}</button>
           {issuesOpen && <IssueList issues={issues} where={where} onGo={goTo} onClose={() => setIssuesOpen(false)} />}</span>
         : <span className={`b-chip is-${chip.tone}`} title={chip.tip}>{chip.text}</span>)}
-      <span style={{ flex: 1 }} />
-      <div className="seg" role="group" aria-label="Device">{DEVICES.map(([w, ic, l]) => <button key={w} className={device === w ? 'on' : ''} onClick={() => setDevice(w)} title={l} aria-label={l}><Icon n={ic} width={15} height={15} style={{ verticalAlign: -3 }} /></button>)}</div>
-      <button className="btn btn-ghost icon-btn" onClick={undo} disabled={!past.length || !editable} title="Undo (⌘Z)" aria-label="Undo"><Icon n="undo" /></button>
-      <button className="btn btn-ghost icon-btn" onClick={redo} disabled={!future.length || !editable} title="Redo (⇧⌘Z)" aria-label="Redo"><Icon n="undo" style={{ transform: 'scaleX(-1)' }} /></button>
-      <button className="btn btn-ghost" onClick={() => setDialog({ kind: 'history' })}><Icon n="clock" />History</button>
-      <button className="btn" onClick={preview} disabled={!!busy}><Icon n="eye" />{busy === 'preview' ? 'Building…' : 'Preview'}</button>
-      {editable && <button className="btn" onClick={() => doSave()} disabled={save === 'saved' || save === 'saving'}><Icon n="save" />Save</button>}
-      {d.content && ['draft', 'changes_requested'].includes(status) && can('page.update') && <button className="btn btn-primary" onClick={() => act('submit')} disabled={!!busy || (save === 'saved' && d.problems.length > 0)} title={save === 'saved' && d.problems.length ? d.problems.join(' · ') : undefined}><Icon n="send" />Submit for review</button>}
-      {status === 'in_review' && can('page.approve') && <><button className="btn" onClick={() => setDialog({ kind: 'changes' })}>Request changes</button><button className="btn btn-ok" onClick={() => act('approve')} disabled={!!busy}><Icon n="check" />Approve</button></>}
-      {status === 'approved' && can('page.publish') && <button className="btn btn-ok" onClick={() => setDialog({ kind: 'publish' })}><Icon n="rocket" />Publish</button>}
-      {d.content && ['in_review', 'approved'].includes(status) && can('page.update') && <button className="btn btn-ghost" onClick={() => act('withdraw')}><Icon n="undo" />Withdraw</button>}
-    </div>
+      tools={<>
+        <div className="seg" role="group" aria-label="Device">{DEVICES.map(([w, ic, l]) => <button key={w} className={device === w ? 'on' : ''} onClick={() => setDevice(w)} title={l} aria-label={l}><Icon n={ic} width={15} height={15} style={{ verticalAlign: -3 }} /></button>)}</div>
+        <button className="btn btn-ghost icon-btn" onClick={undo} disabled={!past.length || !editable} title="Undo (⌘Z)" aria-label="Undo"><Icon n="undo" /></button>
+        <button className="btn btn-ghost icon-btn" onClick={redo} disabled={!future.length || !editable} title="Redo (⇧⌘Z)" aria-label="Redo"><Icon n="undo" style={{ transform: 'scaleX(-1)' }} /></button>
+      </>}
+      onPreview={preview} previewBusy={busy === 'preview'}
+      save={editable ? { run: () => { void doSave(); }, disabled: save === 'saved', busy: save === 'saving' } : null}
+      primary={<>
+        {d.content && ['draft', 'changes_requested'].includes(status) && can('page.update') && <button className="btn btn-primary" onClick={() => act('submit')} disabled={!!busy || (save === 'saved' && d.problems.length > 0)} title={save === 'saved' && d.problems.length ? d.problems.join(' · ') : undefined}><Icon n="send" /><span className="pm-lbl">Submit for review</span></button>}
+        {status === 'in_review' && can('page.approve') && <><button className="btn" onClick={() => setDialog({ kind: 'changes' })}>Request changes</button><button className="btn btn-ok" onClick={() => act('approve')} disabled={!!busy}><Icon n="check" />Approve</button></>}
+        {status === 'approved' && can('page.publish') && <button className="btn btn-primary" onClick={() => setDialog({ kind: 'publish' })}><Icon n="rocket" />Publish</button>}
+      </>}
+      more={[
+        ...(me.siteUrl ? [{ label: 'View on the website', icon: 'ext', run: () => window.open(me.siteUrl.replace(/\/$/, '') + (P.route ?? '/'), '_blank', 'noopener') }] : []),
+        { label: 'History', hint: 'Earlier versions and review notes.', icon: 'clock', run: () => setDialog({ kind: 'history' }) },
+        ...(d.content && ['in_review', 'approved'].includes(status) && can('page.update') ? [{ label: 'Withdraw to draft', icon: 'undo', run: () => act('withdraw') }] : []),
+        ...(live && can('page.publish') ? [{ label: `Show the original ${P.noun}`, hint: 'The website shows the text written in its source again; your changes stay here as a draft.', icon: 'eyeoff', danger: true, sep: true, run: () => setDialog({ kind: 'unpublish' }) }] : []),
+      ]} />
     {errs.length > 0 && <div className="notice n-warn b-notice" role="alert"><div><ul style={{ margin: 0 }}>{errs.map((x) => <li key={x}>{x}</li>)}</ul></div><button className="btn btn-ghost icon-btn btn-sm" onClick={() => setErrs([])} aria-label="Dismiss"><Icon n="x" /></button></div>}
     {status === 'changes_requested' && <div className="notice n-warn b-notice" role="status"><div><b>Changes requested.</b> Update the {P.noun}, then submit it for review again.{d.history.comments.filter((x) => x.kind === 'request_changes' && x.body).slice(-1).map((x) => <q key={x.id} style={{ marginLeft: 6 }}>{x.body}</q>)}</div></div>}
 
@@ -312,7 +323,7 @@ export function HomeEditor({ path = '/home' }: { path?: string }) {
       <aside className="b-right">
         {!selEntry ? <div className="b-scroll" style={{ padding: 16 }}><p className="muted">Select a section in the list or on the page.</p>
           <p className="muted" style={{ fontSize: 12.5 }}>{nChanges ? `${nChanges} change${nChanges === 1 ? '' : 's'} from the original ${P.noun}.` : `No changes from the original ${P.noun}.`}</p>
-          {live && can('page.publish') && <button className="btn btn-ghost btn-danger btn-sm" onClick={() => setDialog({ kind: 'unpublish' })}>Show the original {P.noun}</button>}</div>
+</div>
         : <fieldset className="b-scroll b-insp stack" disabled={!editable}>
           <div><small className="muted">{selEntry.kind === 'section' ? `${P.label} section` : defs.get(selEntry.type)?.group}</small><h3 style={{ margin: '2px 0 0', fontSize: 16 }}>{label(selEntry)}</h3>
             {selEntry.kind === 'block' && <p className="muted" style={{ fontSize: 12.5, margin: '4px 0 0' }}>{defs.get(selEntry.type)?.description}</p>}</div>

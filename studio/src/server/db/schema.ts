@@ -587,16 +587,96 @@ export const submissionEvents = pgTable('submission_events', {
   createdAt: createdAt(),
 }, (t) => [index('submission_events_sub_idx').on(t.submissionId, t.createdAt)]);
 
+/** Outbox for the contact form's automatic "we received your message" email (modules/inbox/ack.ts): one row per
+ *  message, sent by the background worker. Deleted with the message. */
+export const formAckMessages = pgTable('form_ack_messages', {
+  id: id(),
+  submissionId: uuid('submission_id').references(() => formSubmissions.id, { onDelete: 'cascade' }),
+  toEmail: text('to_email').notNull(),
+  lang: text('lang').notNull().default('en'),
+  ipHash: text('ip_hash'),                                 // the sender's connection, salted hash, for the per-connection limit
+  status: text('status').notNull().default('queued'),     // queued | sending | sent | failed | skipped
+  attempts: integer('attempts').notNull().default(0),
+  nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true }).notNull().defaultNow(),
+  lastError: text('last_error'),
+  providerMessageId: text('provider_message_id'),
+  sentAt: timestamp('sent_at', { withTimezone: true }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [index('form_ack_messages_queue_idx').on(t.status, t.nextAttemptAt), index('form_ack_messages_to_idx').on(t.toEmail, t.createdAt),
+  index('form_ack_messages_ip_idx').on(t.ipHash, t.createdAt), index('form_ack_messages_sub_idx').on(t.submissionId)]);
+
+// The one subscriber store (website sign-ups, staff additions, imports). The Mailing list module (modules/mailing) owns it.
+export const SUBSCRIBER_STATUSES = ['unconfirmed', 'subscribed', 'unsubscribed', 'bounced'] as const;
+export type SubscriberStatus = (typeof SUBSCRIBER_STATUSES)[number];
+/** How a person agreed to be on the list: double opt-in on the website, signed up before confirmation emails existed,
+ *  added by staff, or imported. Kept with the time, a salted IP hash (never the IP), the form, page and language. */
+export type Consent = { method: 'double_opt_in' | 'legacy_single_opt_in' | 'staff_added' | 'import'; at: string; ipHash?: string | null; form?: string; page?: string; lang?: string; text?: string; by?: string; note?: string };
 export const newsletterSubscribers = pgTable('newsletter_subscribers', {
   id: id(),
   email: text('email').notNull(),
-  status: text('status').notNull().default('subscribed'),  // 'subscribed' | 'unsubscribed'
-  source: text('source').notNull().default(''),            // page it was submitted from
+  status: text('status').notNull().default('subscribed'),  // SubscriberStatus
+  source: text('source').notNull().default(''),            // page it was submitted from, 'studio' or 'import'
+  name: text('name').notNull().default(''),
+  lang: text('lang').notNull().default('en'),              // en | fr | ar: the language of the emails they get
+  tags: jsonb('tags').$type<string[]>().notNull().default(sql`'[]'::jsonb`),
   consentAt: timestamp('consent_at', { withTimezone: true }).notNull(),
+  consent: jsonb('consent').$type<Consent>(),
+  confirmedAt: timestamp('confirmed_at', { withTimezone: true }),
+  confirmTokenHash: text('confirm_token_hash'),            // sha256 of the confirmation link's token (the token itself is only in the email)
+  confirmSentAt: timestamp('confirm_sent_at', { withTimezone: true }),
+  confirmSends: integer('confirm_sends').notNull().default(0),
+  // the unsubscribe link's secret: random, one per person, never shown in Studio
+  token: text('token').notNull().default(sql`replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', '')`),
   unsubscribedAt: timestamp('unsubscribed_at', { withTimezone: true }),
+  unsubscribeReason: text('unsubscribe_reason'),           // link | one_click | staff | bounce
+  bouncedAt: timestamp('bounced_at', { withTimezone: true }),
+  lastError: text('last_error'),
+  addedBy: uuid('added_by').references(() => users.id, { onDelete: 'set null' }),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
-}, (t) => [uniqueIndex('newsletter_email_uq').on(t.email)]);
+}, (t) => [uniqueIndex('newsletter_email_uq').on(t.email), uniqueIndex('newsletter_token_uq').on(t.token), index('newsletter_status_idx').on(t.status, t.createdAt)]);
+
+export type CampaignLang = 'en' | 'fr' | 'ar';
+export type CampaignVersion = { subject: string; preheader: string; heading: string; body: string; buttonLabel: string; buttonUrl: string };
+export type CampaignAudience = { langs: CampaignLang[]; tags: string[] };   // empty = everyone subscribed
+export const newsletterCampaigns = pgTable('newsletter_campaigns', {
+  id: id(),
+  title: text('title').notNull(),                                         // internal name
+  status: text('status').notNull().default('draft'),                      // draft | scheduled | sending | sent | cancelled
+  content: jsonb('content').$type<Partial<Record<CampaignLang, CampaignVersion>>>().notNull().default(sql`'{}'::jsonb`),
+  audience: jsonb('audience').$type<CampaignAudience>().notNull().default(sql`'{"langs":[],"tags":[]}'::jsonb`),
+  scheduledAt: timestamp('scheduled_at', { withTimezone: true }),
+  startedAt: timestamp('started_at', { withTimezone: true }),
+  finishedAt: timestamp('finished_at', { withTimezone: true }),
+  sentBy: uuid('sent_by').references(() => users.id, { onDelete: 'set null' }),
+  createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+  updatedBy: uuid('updated_by').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [index('newsletter_campaigns_status_idx').on(t.status, t.scheduledAt)]);
+
+/** The mailing list's outbox: one row per email and per person (never a shared To/CC/BCC), for campaigns and
+ *  confirmation emails. Throttled and retried by modules/mailing/queue.ts. */
+export const newsletterMessages = pgTable('newsletter_messages', {
+  id: id(),
+  kind: text('kind').notNull(),                                            // campaign | confirm
+  campaignId: uuid('campaign_id').references(() => newsletterCampaigns.id, { onDelete: 'cascade' }),
+  subscriberId: uuid('subscriber_id').references(() => newsletterSubscribers.id, { onDelete: 'set null' }),
+  toEmail: text('to_email').notNull(),
+  lang: text('lang').notNull().default('en'),
+  status: text('status').notNull().default('queued'),                     // queued | sending | sent | failed | skipped | cancelled
+  attempts: integer('attempts').notNull().default(0),
+  nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true }).notNull().defaultNow(),
+  lastError: text('last_error'),
+  bounced: boolean('bounced').notNull().default(false),
+  providerMessageId: text('provider_message_id'),
+  sentAt: timestamp('sent_at', { withTimezone: true }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [index('newsletter_messages_queue_idx').on(t.status, t.nextAttemptAt), index('newsletter_messages_campaign_idx').on(t.campaignId, t.status),
+  index('newsletter_messages_sent_idx').on(t.sentAt),
+  uniqueIndex('newsletter_messages_campaign_sub_uq').on(t.campaignId, t.subscriberId).where(sql`campaign_id is not null and subscriber_id is not null`)]);
 
 // ---------------------------------------------------------------- SEO (overrides for template pages; audit results)
 export const seoOverrides = pgTable('seo_overrides', {
@@ -1146,7 +1226,7 @@ export type MessageVariant = { subject: string; body: string };
 export const applyMessageTemplates = pgTable('apply_message_templates', {
   id: id(),
   callId: uuid('call_id').references(() => applyCalls.id, { onDelete: 'cascade' }),   // null = default for every call
-  key: text('key').notNull(),                                    // receipt | decision_selected | decision_waitlisted | decision_not_selected
+  key: text('key').notNull(),                                    // receipt | stage_* | decision_selected | decision_waitlisted | decision_not_selected
   variants: jsonb('variants').$type<Partial<Record<'en' | 'fr' | 'ar', MessageVariant>>>().notNull(),
   rev: integer('rev').notNull().default(1),
   updatedBy: uuid('updated_by').references(() => users.id, { onDelete: 'set null' }),
@@ -1156,7 +1236,7 @@ export const applyMessageTemplates = pgTable('apply_message_templates', {
 export const applyMessageBatches = pgTable('apply_message_batches', {
   id: id(),
   callId: uuid('call_id').notNull().references(() => applyCalls.id, { onDelete: 'cascade' }),
-  kind: text('kind').notNull(),                                  // decision | custom
+  kind: text('kind').notNull(),                                  // decision | stage | custom
   count: integer('count').notNull(),
   subject: text('subject').notNull().default(''),
   queuedBy: uuid('queued_by').references(() => users.id, { onDelete: 'set null' }),
@@ -1169,7 +1249,7 @@ export const applyMessages = pgTable('apply_messages', {
   submissionId: uuid('submission_id').notNull().references(() => applySubmissions.id, { onDelete: 'cascade' }),
   decisionId: uuid('decision_id').references(() => applyDecisions.id, { onDelete: 'set null' }),
   batchId: uuid('batch_id').references(() => applyMessageBatches.id, { onDelete: 'set null' }),
-  kind: text('kind').notNull(),                                  // receipt | decision | custom
+  kind: text('kind').notNull(),                                  // receipt | decision | stage | custom
   dedupeKey: text('dedupe_key').notNull(),
   toEmail: text('to_email').notNull(),
   lang: text('lang').notNull().default('en'),

@@ -127,7 +127,7 @@ describe('contact page: review and publishing', () => {
     expect(renderPage(BODY, data.pages['contact.html'])).toContain('href="tel:+212600000001"');
 
     // publishing the homepage afterwards keeps the contact page's live text in the same file
-    expect((await ed.put('/home', { 'about.head.label': 'About the Foundation' })).status).toBe(200);
+    expect((await ed.put('/home', { 'news.head.link': { label: 'Every story', href: 'news.html' } })).status).toBe(200);
     await ed.post('/home/transition', { action: 'submit' }); await rev.post('/home/transition', { action: 'approve' });
     expect((await admin.post('/home/publish')).status).toBe(200);
     const both = JSON.parse(readFileSync(join(h.siteRoot, 'src/data/page-fields.json'), 'utf8'));

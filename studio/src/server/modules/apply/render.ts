@@ -32,7 +32,7 @@ export type ApplyPage = { call: typeof applyCalls.$inferSelect; version: typeof 
 
 /** What the page must show; any change makes Studio rebuild it (the marker is compared with the file on disk). */
 // TEMPLATE goes up when this page's markup changes, so every live application page is rebuilt once after a deploy
-const TEMPLATE = 3;
+const TEMPLATE = 4;
 export const pageMarker = (p: ApplyPage, now = new Date()) => `${p.call.id}:${p.call.rev}:${p.version?.number ?? 0}:${publicState(p.call, now) ?? 'none'}:t${TEMPLATE}`;
 
 export async function livePages(db: DB): Promise<ApplyPage[]> {

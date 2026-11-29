@@ -1,10 +1,11 @@
 // AFCD Apply → bulk actions on the selected applications. Before anything runs, the dialog says how many applications
 // the action applies to and which ones are skipped, and why; the count must be typed to confirm. Every action goes
 // through the existing, permission-checked API (all or none per call), and each application records the change.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, post, postDownload, ApiError } from '../api.ts';
 import { Icon, Modal, useCan, useToast } from '../ui.tsx';
 import { StatusBadge, stageLabel } from './badges.tsx';
+import { Composer } from './Composer.tsx';
 
 export type BulkRow = { id: string; reference: string; applicantName: string; applicantEmail: string; status: string; eligibility: string; callId: string; callTitle: string };
 type Kind = 'review' | 'shortlist' | 'eligibility' | 'assign' | 'email' | 'withdraw';
@@ -31,6 +32,7 @@ export function BulkBar({ rows, onClear, onDone }: { rows: BulkRow[]; onClear: (
   const can = useCan();
   const [kind, setKind] = useState<Kind | null>(null);
   const toast = useToast(); const [exporting, setExporting] = useState(false);
+  const emailed = useRef('');   // the list reloads only once the composer is closed, so its "Sent" screen stays
   async function exportXlsx() {
     setExporting(true);
     try { const name = await postDownload('/apply/submissions/export.xlsx', { ids: rows.map((r) => r.id) }); toast(`${name} downloaded: ${rows.length} application${rows.length === 1 ? '' : 's'}. It holds personal data: keep it private.`); }
@@ -47,7 +49,8 @@ export function BulkBar({ rows, onClear, onDone }: { rows: BulkRow[]; onClear: (
     <span style={{ flex: 1 }} />
     {can('apply.export') && <button type="button" className="btn btn-sm" disabled={exporting} onClick={exportXlsx} title="Download the selected applications as an Excel workbook"><Icon n="upload" style={{ transform: 'rotate(180deg)' }} />{exporting ? 'Preparing…' : 'Export to Excel'}</button>}
     <button type="button" className="btn btn-sm btn-ghost" onClick={onClear}>Clear</button>
-    {kind && <BulkDialog kind={kind} rows={rows} onClose={() => setKind(null)} onDone={() => { setKind(null); onDone(); }} />}
+    {kind === 'email' && <Composer ids={split('email', rows).ok.map((r) => r.id)} onClose={() => { setKind(null); if (emailed.current) { toast(emailed.current); emailed.current = ''; onDone(); } }} onDone={(m) => { emailed.current = m; }} />}
+    {kind && kind !== 'email' && <BulkDialog kind={kind} rows={rows} onClose={() => setKind(null)} onDone={() => { setKind(null); onDone(); }} />}
   </div>;
 }
 
@@ -57,13 +60,12 @@ function BulkDialog({ kind, rows, onClose, onDone }: { kind: Kind; rows: BulkRow
   const [reason, setReason] = useState(''); const [count, setCount] = useState(''); const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<'eligible' | 'needs_review' | 'ineligible'>('eligible');
   const [pool, setPool] = useState<{ id: string; name: string; email: string }[]>([]); const [revs, setRevs] = useState<Set<string>>(new Set());
-  const [subject, setSubject] = useState(''); const [body, setBody] = useState(''); const [sample, setSample] = useState<{ to: string; subject: string; body: string } | null>(null);
   const [report, setReport] = useState<string[] | null>(null);
   useEffect(() => { if (kind === 'assign') api('/apply/reviewers').then(setPool).catch(() => {}); }, [kind]);
   const calls = byCall(ok);
   const needsReason = kind === 'review' || kind === 'shortlist' || kind === 'eligibility' || kind === 'withdraw';
   const ready = Number(count) === ok.length && ok.length > 0 && (!needsReason || reason.trim().length >= 3)
-    && (kind !== 'assign' || revs.size > 0) && (kind !== 'email' || (subject.trim().length >= 3 && body.trim().length >= 10 && !!sample));
+    && (kind !== 'assign' || revs.size > 0);
   async function run() {
     setBusy(true); const out: string[] = [];
     try {
@@ -79,19 +81,16 @@ function BulkDialog({ kind, rows, onClose, onDone }: { kind: Kind; rows: BulkRow
         for (const [callId, list] of calls) {
           const title = list[0].callTitle;
           try {
-            if (kind === 'assign') { const r = await post<{ created: number; notEnoughReviewers?: number }>(`/apply/calls/${callId}/assignments`, { submissionIds: list.map((x) => x.id), reviewerIds: [...revs] }); out.push(`${title}: ${r.created} assignment${r.created === 1 ? '' : 's'} created${r.notEnoughReviewers ? `, ${r.notEnoughReviewers} still need more reviewers` : ''}.`); }
-            else { const r = await post<{ queued: number; skippedNoEmail: number }>('/apply/messages/custom', { callId, submissionIds: list.map((x) => x.id), subject, body, confirm: list.length }); out.push(`${title}: ${r.queued} email${r.queued === 1 ? '' : 's'} queued${r.skippedNoEmail ? `, ${r.skippedNoEmail} without a valid address` : ''}.`); }
+            const r = await post<{ created: number; notEnoughReviewers?: number }>(`/apply/calls/${callId}/assignments`, { submissionIds: list.map((x) => x.id), reviewerIds: [...revs] }); out.push(`${title}: ${r.created} assignment${r.created === 1 ? '' : 's'} created${r.notEnoughReviewers ? `, ${r.notEnoughReviewers} still need more reviewers` : ''}.`);
           } catch (e) { out.push(`${title}: not done. ${errText(e)}`); }
         }
       }
       setReport(out); toast(out[0] ?? 'Done');
     } catch (e) { toast(errText(e), true); } finally { setBusy(false); }
   }
-  async function preview() { try { setSample(await post('/apply/messages/preview', { submissionId: ok[0].id, subject, body })); } catch (e) { toast(errText(e), true); } }
   if (report) return <Modal size="sm" title={TITLE[kind]} onClose={onDone} footer={<button className="btn btn-primary" onClick={onDone}>Done</button>}>
-    <div className="modal-b stack"><ul className="bk-report">{report.map((x) => <li key={x}>{x}</li>)}</ul>{kind === 'email' && <small className="muted">Follow delivery in Emails. Nothing claims “delivered”: we only learn that the email server accepted a message.</small>}</div></Modal>;
+    <div className="modal-b stack"><ul className="bk-report">{report.map((x) => <li key={x}>{x}</li>)}</ul></div></Modal>;
   return <Modal title={`${TITLE[kind]}: ${ok.length} of ${rows.length}`} onClose={() => !busy && onClose()} footer={<><button className="btn" onClick={onClose} disabled={busy}>Cancel</button>
-    {kind === 'email' && <button className="btn" disabled={busy || subject.trim().length < 3 || body.trim().length < 10} onClick={preview}>Preview</button>}
     <button className={`btn ${kind === 'withdraw' ? 'btn-danger' : 'btn-primary'}`} disabled={busy || !ready} onClick={run}>{busy ? 'Working…' : TITLE[kind]}</button></>}>
     <div className="modal-b stack">
       <div className="bk-sum"><span><b>{ok.length}</b> will change</span>{skip.length > 0 && <span><b>{skip.length}</b> skipped</span>}{calls.size > 1 && <span>{calls.size} calls</span>}</div>
@@ -100,13 +99,8 @@ function BulkDialog({ kind, rows, onClose, onDone }: { kind: Kind; rows: BulkRow
       {kind === 'eligibility' && <div className="bk-seg" role="radiogroup" aria-label="Assessment">{(['eligible', 'needs_review', 'ineligible'] as const).map((k) => <label key={k} className={result === k ? 'on' : ''}><input type="radio" name="bk-el" checked={result === k} onChange={() => setResult(k)} /><StatusBadge category="eligibility" status={k} size="sm" /></label>)}</div>}
       {kind === 'assign' && <fieldset className="bk-revs"><legend>Reviewers</legend>{pool.length ? pool.map((p) => <label key={p.id} className="ap-check"><input type="checkbox" checked={revs.has(p.id)} onChange={(e) => setRevs((s) => { const x = new Set(s); if (e.target.checked) x.add(p.id); else x.delete(p.id); return x; })} />{p.name} <small className="muted">{p.email}</small></label>) : <p className="muted">No user can review applications yet.</p>}
         <small className="muted">Each application gets as many reviewers as its call’s rubric asks for, shared among the people you tick. The rubric must be published.</small></fieldset>}
-      {kind === 'email' && <>
-        <label className="field"><span>Subject</span><input className="input" maxLength={200} value={subject} onChange={(e) => { setSubject(e.target.value); setSample(null); }} /></label>
-        <label className="field"><span>Message</span><textarea className="textarea" rows={6} maxLength={10000} value={body} onChange={(e) => { setBody(e.target.value); setSample(null); }} /></label>
-        <small className="muted">Variables: {'{{applicant_name}} {{reference}} {{call_title}} {{contact_email}} {{submitted_date}}'}. Each applicant gets their own email; nobody sees the others.</small>
-        {sample && <div className="adr-preview"><small>Preview for {sample.to}</small><b>{sample.subject}</b><pre>{sample.body}</pre></div>}</>}
       {needsReason && <label className="field"><span>Reason (kept on each application)</span><textarea className="textarea" rows={2} maxLength={1000} value={reason} onChange={(e) => setReason(e.target.value)} /></label>}
       <label className="field"><span>Type {ok.length} to confirm</span><input className="input" inputMode="numeric" value={count} onChange={(e) => setCount(e.target.value.replace(/\D/g, ''))} /></label>
-      <small className="muted">{kind === 'email' ? 'Emails go through the outbox.' : 'Applicants are not notified.'}</small>
+      <small className="muted">Applicants are not notified.</small>
     </div></Modal>;
 }

@@ -198,6 +198,9 @@ export function registerApplyMessageRoutes(api: Hono<Env>) {
   api.post('/apply/messages/preview', perm('apply.message'), async (c) => c.json(await MSG.preview(c.var.db, await body(c))));
   api.post('/apply/messages/decisions', perm('apply.message'), async (c) => c.json(await MSG.queueDecisionNotices(c.var.db, actor(c), await body(c))));
   api.post('/apply/messages/stage', perm('apply.message'), async (c) => c.json(await MSG.queueStage(c.var.db, actor(c), await body(c))));
+  api.post('/apply/messages/compose/context', perm('apply.message'), async (c) => c.json(await MSG.composeContext(c.var.db, await body(c))));
+  api.post('/apply/messages/compose/preview', perm('apply.message'), async (c) => c.json(await MSG.composePreview(c.var.db, await body(c))));
+  api.post('/apply/messages/compose/send', perm('apply.message'), async (c) => c.json(await MSG.composeSend(c.var.db, actor(c), await body(c))));
   api.post('/apply/messages/custom', perm('apply.message'), async (c) => c.json(await MSG.queueCustom(c.var.db, actor(c), await body(c))));
   api.get('/apply/messages', perm('apply.message'), async (c) => c.json(await MSG.listMessages(c.var.db, { call: c.req.query('call'), status: c.req.query('status'), submission: c.req.query('submission') })));
   api.get('/apply/messages/:id', perm('apply.message'), async (c) => c.json(await MSG.messageBody(c.var.db, c.req.param('id'))));

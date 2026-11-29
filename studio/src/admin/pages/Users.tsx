@@ -20,9 +20,9 @@ export function generatePassword() {
   return [...v].map((n) => abc[n % abc.length]).join('').replace(/(.{5})(?=.)/g, '$1-');
 }
 
-export function PasswordInput({ value, onChange, label, autoFocus }: { value: string; onChange: (v: string) => void; label: string; autoFocus?: boolean }) {
+export function PasswordInput({ value, onChange, label, autoFocus, autoComplete = 'new-password' }: { value: string; onChange: (v: string) => void; label: string; autoFocus?: boolean; autoComplete?: string }) {
   const [show, setShow] = useState(false);
-  return <div className="pw-field"><input className="input" type={show ? 'text' : 'password'} autoComplete="new-password" value={value} onChange={(e) => onChange(e.target.value)} aria-label={label} autoFocus={autoFocus} />
+  return <div className="pw-field"><input className="input" type={show ? 'text' : 'password'} autoComplete={autoComplete} value={value} onChange={(e) => onChange(e.target.value)} aria-label={label} autoFocus={autoFocus} />
     <button type="button" className="pw-eye" onClick={() => setShow((s) => !s)} aria-label={show ? 'Hide password' : 'Show password'} aria-pressed={show}><Icon n={show ? 'eyeoff' : 'eye'} width={17} height={17} /></button></div>;
 }
 

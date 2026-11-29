@@ -3,7 +3,7 @@
 import { describe, it, expect, afterEach, beforeEach } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { makeApp, addUser, client, ORIGIN, PW } from './helpers.ts';
-import { passwordResets, sessions, users } from '../src/server/db/schema.ts';
+import { auditLog, passwordResets, sessions, users } from '../src/server/db/schema.ts';
 import { saveMailSettings, setSender, type SendInput } from '../src/server/modules/inbox/mail.ts';
 
 let h: Awaited<ReturnType<typeof makeApp>> | undefined;
@@ -106,5 +106,43 @@ describe('accounts', () => {
     // name and email can be corrected; emails stay unique
     expect((await admin.raw('PATCH', `/users/${edId}`, { name: 'Edith Editor', email: 'edith@afcd.test' })).status).toBe(200);
     expect((await admin.raw('PATCH', `/users/${edId}`, { email: 'admin@afcd.test' })).status).toBe(409);
+  });
+
+  it('lets anyone edit their own name and email from My profile, safely', async () => {
+    const ed = await client(h!.app, 'ed@afcd.test');
+    const other = await client(h!.app, 'ed@afcd.test');
+    const patch = (b: unknown) => ed.raw('PATCH', '/me', b);
+    expect((await ed.get('/me/profile')).body).toMatchObject({ email: 'ed@afcd.test', name: 'ed', role: 'content_editor' });
+    expect((await ed.get('/me/profile')).body.passwordHash).toBeUndefined();
+    // name alone: no password needed
+    expect((await patch({ name: 'Edith Editor' })).body).toMatchObject({ ok: true, changed: ['name'] });
+    expect((await ed.get('/me')).body.user.name).toBe('Edith Editor');
+    // nothing to change
+    expect((await patch({ name: 'Edith Editor', email: 'ED@afcd.test' })).body.changed).toEqual([]);
+    // email: valid, current password, not someone else's; role and access cannot be sneaked in
+    expect((await patch({ email: 'not an email', current: PW })).status).toBe(422);
+    expect((await patch({ email: 'edith@afcd.test' })).status).toBe(422);
+    expect((await patch({ email: 'edith@afcd.test', current: 'wrong password!!' })).status).toBe(422);
+    expect((await patch({ email: 'admin@afcd.test', current: PW })).status).toBe(409);
+    expect((await patch({ role: 'super_admin' })).status).toBe(422);
+    expect((await patch({ active: false })).status).toBe(422);
+    await mailOn();
+    await pub('/auth/forgot', { email: 'ed@afcd.test' });
+    await flush();
+    const oldLink = tokenFrom(sent[0]); sent = [];
+    const r = await patch({ email: ' Edith@AFCD.test ', current: PW });
+    expect(r.body).toMatchObject({ ok: true, changed: ['email'], email: 'edith@afcd.test' });
+    // this session and the others keep working, with the new address
+    expect((await ed.get('/me')).body.user.email).toBe('edith@afcd.test');
+    expect((await other.get('/me')).status).toBe(200);
+    expect(await login('ed@afcd.test', PW)).toBe(401);
+    expect(await login('edith@afcd.test', PW)).toBe(200);
+    expect((await pub('/auth/reset', { token: oldLink, password: NEW })).status).toBe(409);   // links sent to the old address stop working
+    await flush();
+    expect(sent.map((m) => [m.to, m.subject])).toEqual([['ed@afcd.test', 'Your AFCD Studio email was changed']]);
+    const [a] = await h!.db.select().from(auditLog).where(eq(auditLog.action, 'account.profile_updated')).then((x) => x.filter((y) => (y.meta as any)?.email));
+    expect(a.meta).toEqual({ email: { from: 'ed@afcd.test', to: 'edith@afcd.test' } });
+    // signed out: no access
+    expect((await h!.app.request('/studio/api/me/profile')).status).toBe(401);
   });
 });

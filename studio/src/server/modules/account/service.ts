@@ -9,6 +9,7 @@ import type { Config } from '../../config.ts';
 import { passwordResets, sessions, users } from '../../db/schema.ts';
 import { AppError } from '../../http.ts';
 import { audit, type Actor } from '../../audit.ts';
+import { ROLE_DESCRIPTIONS, ROLE_LABELS, type Role } from '../../rbac.ts';
 import { hashPassword, validatePasswordStrength, verifyPassword } from '../../auth/session.ts';
 import { deliver, mailSettings } from '../inbox/mail.ts';
 import { compose } from '../settings/email-layout.ts';
@@ -100,6 +101,58 @@ export async function changeOwn(db: DB, me: Me, sessionId: string | null, raw: u
   if (sessionId) await db.delete(sessions).where(and(eq(sessions.userId, me.id), ne(sessions.id, sessionId)));
   await audit(db, me, 'auth.password_changed', { type: 'user', id: me.id }, me.email);
   return { ok: true };
+}
+
+/** Your own profile: what the "My profile" page shows. */
+export async function profile(db: DB, me: Me) {
+  const [u] = await db.select({ id: users.id, email: users.email, name: users.name, role: users.role, lastLoginAt: users.lastLoginAt, createdAt: users.createdAt }).from(users).where(eq(users.id, me.id));
+  if (!u) throw new AppError(404, 'User not found.');
+  return { ...u, roleLabel: ROLE_LABELS[u.role as Role], roleDescription: ROLE_DESCRIPTIONS[u.role as Role] };
+}
+
+/** Your own name and email. A new email (it is how you sign in, and where password links go) needs your current password
+ *  and must not belong to another account; open password links stop working, this session and your others keep working
+ *  (sessions are tied to the account, not to the address), and the old address is told when email sending is set up. */
+export async function updateOwn(db: DB, cfg: Config, me: Me, raw: unknown, ip: string | null) {
+  const b = z.object({
+    name: z.string().trim().min(2, 'Use at least 2 characters.').max(120).optional(),
+    email: z.string().trim().toLowerCase().email('Enter a valid email address.').max(200).optional(),
+    current: z.string().max(256).optional(),
+  }).strict().safeParse(raw);
+  if (!b.success) throw new AppError(422, 'Some fields need attention.', b.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })));
+  const [u] = await db.select().from(users).where(eq(users.id, me.id));
+  if (!u) throw new AppError(404, 'User not found.');
+  const name = b.data.name !== undefined && b.data.name !== u.name ? b.data.name : undefined;
+  const email = b.data.email !== undefined && b.data.email !== u.email ? b.data.email : undefined;
+  if (name === undefined && email === undefined) return { ok: true, changed: [] as string[], email: u.email, name: u.name };
+  if (email !== undefined) {
+    if (!b.data.current || !(await verifyPassword(u.passwordHash, b.data.current))) {
+      const message = b.data.current ? 'Your current password is not right.' : 'Enter your current password to change your email.';
+      throw new AppError(422, message, [{ path: 'current', message }]);
+    }
+    const [taken] = await db.select({ id: users.id }).from(users).where(and(eq(users.email, email), ne(users.id, u.id)));
+    if (taken) throw new AppError(409, 'Another account already uses this email.', [{ path: 'email', message: 'Another account already uses this email.' }]);
+  }
+  const now = new Date();
+  try {
+    await db.transaction(async (tx) => {
+      await tx.update(users).set({ ...(name !== undefined && { name }), ...(email !== undefined && { email }), updatedAt: now }).where(eq(users.id, u.id));
+      if (email !== undefined) await tx.update(passwordResets).set({ usedAt: now }).where(and(eq(passwordResets.userId, u.id), isNull(passwordResets.usedAt)));
+      await audit(tx, me, 'account.profile_updated', { type: 'user', id: u.id }, email ?? u.email,
+        { ...(name !== undefined && { name: { from: u.name, to: name } }), ...(email !== undefined && { email: { from: u.email, to: email } }) }, ip);
+    });
+  } catch (e) {
+    if ((e as { code?: string })?.code === '23505' || /users_email_uq/.test(String((e as Error)?.message))) throw new AppError(409, 'Another account already uses this email.', [{ path: 'email', message: 'Another account already uses this email.' }]);
+    throw e;
+  }
+  if (email !== undefined && mailReady(cfg)) {
+    const first = (name ?? u.name).split(/\s+/)[0] || u.name;
+    const subject = 'Your AFCD Studio email was changed';
+    const body = `Hello ${first},\n\nThe email address of your AFCD Studio account was changed from ${u.email} to ${email}. From now on, sign in with the new address.\n\nIf you did not make this change, tell your administrator straight away.`;
+    void compose(db, { subject, heading: subject, body }).then((m) => deliver(cfg, { to: u.email, subject, text: m.text, html: m.html }))
+      .catch((x) => audit(db, null, 'account.email_notice_failed', { type: 'user', id: u.id }, String((x as Error).message ?? x).slice(0, 200)).catch(() => {}));
+  }
+  return { ok: true, changed: [...(name !== undefined ? ['name'] : []), ...(email !== undefined ? ['email'] : [])], email: email ?? u.email, name: name ?? u.name };
 }
 
 async function other(db: DB, me: Me, id: string) {

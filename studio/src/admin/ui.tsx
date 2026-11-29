@@ -5,6 +5,9 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 export type Me = { user: { id: string; email: string; name: string; role: string; roleLabel: string }; permissions: string[]; csrf: string; siteUrl: string };
 export const MeCtx = createContext<Me | null>(null);
 export const useMe = () => useContext(MeCtx)!;
+/** Reloads the signed-in user (after editing your own profile, so the top bar shows the new name and email). */
+export const ReloadMeCtx = createContext<() => Promise<void>>(async () => {});
+export const useReloadMe = () => useContext(ReloadMeCtx);
 export const useCan = () => { const me = useMe(); return (p: string) => me.permissions.includes(p); };
 
 // ---------------------------------------------------------------- Router (history API under /studio/)
@@ -101,6 +104,7 @@ const PATHS: Record<string, string> = {
   partner: 'M2.5 9 6 5.5l3 1.5 2-1 2 1 4.5 3M2.5 9l4.5 5 1.5-1M17.5 10l-4.5 4.5-3-2.5M9 7l-2 2.5 1.5 1 2.5-2',
   heart: 'M10 16.5s-6-3.6-6-8a3.3 3.3 0 0 1 6-1.9 3.3 3.3 0 0 1 6 1.9c0 4.4-6 8-6 8Z',
   leaf: 'M4 16c0-7 4.5-11 12-12 0 7.5-4 12-11 12M4 16l6-6',
+  user: 'M10 10a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM3.5 17a6.5 6.5 0 0 1 13 0',
   lock: 'M5 9h10v8H5zM7 9V6.5a3 3 0 0 1 6 0V9M10 12.5v1.5',
   eyeoff: 'M3 3l14 14M8.2 5a8 8 0 0 1 1.8-.2c5 0 8 5.2 8 5.2a14 14 0 0 1-2.3 2.8M12.1 12.2A2.5 2.5 0 0 1 7.8 8M5.4 6.6C3.4 8 2 10 2 10s3 5.5 8 5.5a7.6 7.6 0 0 0 3.2-.7',
 };

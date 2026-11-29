@@ -5,7 +5,7 @@ import { createRoot } from 'react-dom/client';
 import './studio.css';
 import './design-system.css';
 import { api, post, setCsrf, ApiError } from './api.ts';
-import { Icon, Link, MeCtx, ToastHost, initials, navigate, useCan, useMe, usePath, type Me } from './ui.tsx';
+import { Icon, Link, MeCtx, ReloadMeCtx, ToastHost, initials, navigate, useCan, useMe, usePath, type Me } from './ui.tsx';
 import { Dashboard, Loading } from './pages/Dashboard.tsx';
 import { Breadcrumbs, Notifications, SearchButton, UserMenu, useRecent, type NavLink } from './Topbar.tsx';
 import { NAV, Sidebar } from './Sidebar.tsx';
@@ -19,7 +19,7 @@ const SCREENS = {
   events: () => import('./pages/Events.tsx'), opportunities: () => import('./pages/Opportunities.tsx'), publications: () => import('./pages/Publications.tsx'), inbox: () => import('./pages/Inbox.tsx'), seo: () => import('./pages/Seo.tsx'),
   translations: () => import('./pages/Translations.tsx'), menus: () => import('./pages/Menus.tsx'), home: () => import('./pages/Home.tsx'), media: () => import('./pages/Media.tsx'),
   admin: () => import('./pages/Admin.tsx'), approvals: () => import('./pages/Approvals.tsx'),
-  open: () => import('./pages/OpenPage.tsx'), settings: () => import('./pages/Settings.tsx'),
+  open: () => import('./pages/OpenPage.tsx'), profile: () => import('./pages/Profile.tsx'), settings: () => import('./pages/Settings.tsx'),
   applyOverview: () => import('./apply/Overview.tsx'), applyCalls: () => import('./apply/Calls.tsx'), applyForms: () => import('./apply/Forms.tsx'), applySubmissions: () => import('./apply/Submissions.tsx'), applyEvaluation: () => import('./apply/Evaluation.tsx'), applyComms: () => import('./apply/Communications.tsx'),
   applyWorkspace: () => import('./apply/Workspace.tsx'), applyApplicants: () => import('./apply/Applicants.tsx'),
 };
@@ -41,6 +41,7 @@ const MessagesPage = screen('applyComms', 'MessagesPage');
 const PublicationsList = screen('publications', 'PublicationsList'), PublicationEditor = screen('publications', 'PublicationEditor');
 const OpenPage = screen('open', 'OpenPage');
 const SettingsPage = screen('settings', 'SettingsPage');
+const ProfilePage = screen('profile', 'ProfilePage');
 let warmed = false;
 function warmScreens() {   // fetch every screen in the background after the first render, so later navigation is instant
   if (warmed) return; warmed = true;
@@ -56,7 +57,7 @@ function App() {
   if (me === undefined) return <div className="login"><div className="skeleton" style={{ width: 160 }} /></div>;
   // a password link opens the sign-in screen's "choose a new password" step, even in a browser that is signed in
   if (me === null || resetToken()) return <Login onDone={load} />;
-  return <MeCtx.Provider value={me}><ToastHost><Shell onLogout={() => { post('/auth/logout').finally(() => setMe(null)); }} /></ToastHost></MeCtx.Provider>;
+  return <MeCtx.Provider value={me}><ReloadMeCtx.Provider value={load}><ToastHost><Shell onLogout={() => { post('/auth/logout').finally(() => setMe(null)); }} /></ToastHost></ReloadMeCtx.Provider></MeCtx.Provider>;
 }
 
 function Login({ onDone }: { onDone: () => void }) {
@@ -257,6 +258,7 @@ function route(path: string): { title: string; el: React.ReactElement; full?: bo
   if (path.startsWith('/studio/approvals')) return { title: 'Publishing', el: <PublishingHub view="waiting" /> };
   if (path.startsWith('/studio/publishing')) return { title: 'Publishing', el: <PublishingHub view="history" /> };
   if (path.startsWith('/studio/activity')) return { title: 'Activity log', el: <ActivityLog /> };
+  if (path.startsWith('/studio/profile')) return { title: 'My profile', el: <ProfilePage /> };
   if (path.startsWith('/studio/users')) return { title: 'Users & roles', el: <Users /> };
   if (path.startsWith('/studio/settings')) return { title: AREA_TITLE[settingsArea(path)].title, el: <SettingsPage /> };
   if (path !== '/studio/' && path !== '/studio') { setTimeout(() => navigate('/studio/')); }

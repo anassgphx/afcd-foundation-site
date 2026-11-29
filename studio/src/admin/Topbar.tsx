@@ -172,6 +172,7 @@ export function UserMenu({ onLogout }: { onLogout: () => void }) {
   const mod = isMac ? '⌘' : 'Ctrl';
   const groups: { label: string; items: MenuItem[] }[] = [
     { label: 'Your account', items: [
+      { key: 'profile', label: 'My profile', icon: 'user', run: to('/studio/profile') },
       { key: 'password', label: 'Change password', icon: 'lock', run: () => { close(false); setPwd(true); } },
     ] },
     { label: 'Workspace', items: [

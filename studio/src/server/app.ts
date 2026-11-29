@@ -155,6 +155,8 @@ export function createApp(db: DB, cfg: Config, opts: { runner?: BuildRunner; goo
   api.post('/auth/forgot', async (c) => c.json(await ACC.requestReset(db, cfg, await c.req.json().catch(() => ({})), clientIp(c))));
   api.post('/auth/reset/check', async (c) => { const b = await c.req.json().catch(() => ({})); return c.json(await ACC.checkToken(db, typeof b?.token === 'string' ? b.token : '')); });
   api.post('/auth/reset', async (c) => c.json(await ACC.completeReset(db, await c.req.json().catch(() => ({})), clientIp(c))));
+  api.get('/me/profile', async (c) => { requireUser(c); return c.json(await ACC.profile(db, actor(c))); });
+  api.patch('/me', async (c) => { requireUser(c); return c.json(await ACC.updateOwn(db, cfg, actor(c), await c.req.json().catch(() => ({})), clientIp(c))); });
   api.post('/me/password', async (c) => { requireUser(c); return c.json(await ACC.changeOwn(db, actor(c), c.var.sessionId ?? null, await c.req.json().catch(() => ({})))); });
 
   // Public, non-sensitive settings for the sign-in screen (passwordReset: whether "Forgot password" can email a link).

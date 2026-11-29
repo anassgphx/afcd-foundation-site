@@ -125,6 +125,8 @@ export const SITE_SECTION_LABEL: Record<string, string> = {
   news: 'News & stories', events: 'Upcoming events', partners: 'Partners', 'get-involved': 'Get involved', opportunities: 'Opportunities',
   // Get Involved page (header and closing are data-sf-section names: those sections have no id on the site)
   header: 'Page header', paths: 'Ways to take part', how: 'How it works', calls: 'Open calls', closing: 'Closing call to action',
+  // Contact page (policy is a data-sf-section name)
+  reach: 'Contact details', message: 'Message and office', faq: 'Questions', policy: 'Privacy and accessibility',
 };
 /** Sections of the pages edited as text only (no layout), by field prefix. */
 export const TEXT_SECTION_LABEL: Record<string, string> = { head: 'Page header', reach: 'Contact details', message: 'Message and office', faq: 'Questions', policy: 'Privacy and accessibility' };

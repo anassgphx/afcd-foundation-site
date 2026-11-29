@@ -2802,7 +2802,7 @@ def contact():
 
 
 def studio_contact_fields(s):
-    """AFCD Studio edits the contact page's text: data-sf markers (see lib/page-fields.mjs and Studio's Contact page editor).
+    """AFCD Studio edits the contact page's text and section order: data-sf markers (see lib/page-fields.mjs and Studio's Contact page editor).
     build.mjs always removes them, so the built page is unchanged until an edit is reviewed and published. Each marker
     is placed on text written above; a missing one stops the run, so a wording change here cannot silently drop a field."""
     def r(old, new):
@@ -2810,6 +2810,9 @@ def studio_contact_fields(s):
         if s.count(old) != 1:
             raise SystemExit(f'contact.html: Studio field anchor not found once: {old[:70]}')
         s = s.replace(old, new)
+    # the two sections written without an id get data-sf-section names, so they can be selected, hidden and moved too
+    r('<section class="page-head phd">', '<section class="page-head phd" data-sf-section="header">')
+    r('<section class="border-t border-ink-light py-14 lg:py-16">', '<section class="border-t border-ink-light py-14 lg:py-16" data-sf-section="policy">')
     r('<h1 class="sh-title sh-xl phd-title">', '<h1 class="sh-title sh-xl phd-title" data-sf="head.title" data-sf-type="split">')
     r('<p class="phd-lead">', '<p class="phd-lead" data-sf="head.lead">')
     lab = '<span class="mt-6 block text-[12px] font-medium uppercase tracking-[0.16em] text-ink-mid">'

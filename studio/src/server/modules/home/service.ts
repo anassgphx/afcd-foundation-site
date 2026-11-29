@@ -20,7 +20,7 @@ export const HOME = 'index.html';
  *  `blocks`: sections from the block library can also be added (the homepage only). */
 export const TEXT_PAGES: Record<string, { label: string; noun: string; api: string; href: string; layout: boolean; blocks: boolean }> = {
   'index.html': { label: 'Homepage', noun: 'homepage', api: '/home', href: '/studio/home', layout: true, blocks: true },
-  'contact.html': { label: 'Contact page', noun: 'contact page', api: '/page-text/contact.html', href: '/studio/contact', layout: false, blocks: false },
+  'contact.html': { label: 'Contact page', noun: 'contact page', api: '/page-text/contact.html', href: '/studio/contact', layout: true, blocks: false },
   'get-involved.html': { label: 'Get Involved page', noun: 'Get Involved page', api: '/page-text/get-involved.html', href: '/studio/get-involved', layout: true, blocks: false },
 };
 const pageOf = (file: string) => { const p = TEXT_PAGES[file]; if (!p) throw new AppError(404, 'This page is not edited in Studio.'); return p; };

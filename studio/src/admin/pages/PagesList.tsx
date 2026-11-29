@@ -51,7 +51,7 @@ export function PagesList() {
     </section>}
     {can('page.read') && <section className="card" style={{ marginBottom: 16 }}>
       <div className="card-h"><h2>Contact page</h2><Link className="btn btn-sm" to="/studio/contact"><Icon n="mail" />Edit the contact page</Link></div>
-      <p className="muted" style={{ margin: 0, padding: '0 16px 14px', fontSize: 13 }}>The texts of the website’s contact page. The phone, emails and social links come from Website settings › Contact &amp; social.</p>
+      <p className="muted" style={{ margin: 0, padding: '0 16px 14px', fontSize: 13 }}>The texts of the website’s contact page; its sections can be shown, hidden and reordered. The phone, emails and social links come from Website settings › Contact &amp; social.</p>
     </section>}
     {can('page.read') && <section className="card" style={{ marginBottom: 16 }}>
       <div className="card-h"><h2>Get Involved page</h2><Link className="btn btn-sm" to="/studio/get-involved"><Icon n="edit" />Edit the Get Involved page</Link></div>

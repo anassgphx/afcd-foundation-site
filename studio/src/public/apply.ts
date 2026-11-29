@@ -36,7 +36,10 @@ const UI: Record<string, Record<Lng, string>> = {
   keepRef: { en: 'Keep this reference: it identifies your application if you contact us.', fr: 'Gardez cette référence : elle identifie votre candidature si vous nous écrivez.', ar: 'احتفظ بهذا الرقم المرجعي: يعرّف طلبك إذا تواصلت معنا.' },
   copy: { en: 'Copy', fr: 'Copier', ar: 'نسخ' }, copied: { en: 'Copied', fr: 'Copié', ar: 'تم النسخ' },
   next2: { en: 'What happens next', fr: 'La suite', ar: 'ماذا بعد' },
-  questions: { en: 'Questions? Write to {e}.', fr: 'Des questions ? Écrivez à {e}.', ar: 'أسئلة؟ اكتب إلى {e}.' },
+  askUs: { en: 'Questions? Write to', fr: 'Des questions ? Écrivez à', ar: 'أسئلة؟ اكتب إلى' },
+  tl1: { en: 'Received', fr: 'Reçue', ar: 'تم الاستلام' }, tl1s: { en: 'Today', fr: 'Aujourd’hui', ar: 'اليوم' },
+  tl2: { en: 'In review', fr: 'En examen', ar: 'قيد الدراسة' }, tl2s: { en: 'Our team reviews your application', fr: 'Notre équipe examine votre candidature', ar: 'يدرس فريقنا طلبك' },
+  tl3: { en: 'Decision', fr: 'Décision', ar: 'القرار' }, tl3s: { en: 'We’ll email you the result', fr: 'Nous vous enverrons le résultat par e-mail', ar: 'سنرسل إليك النتيجة عبر البريد الإلكتروني' },
   backCall: { en: 'Back to the call', fr: 'Retour à l’appel', ar: 'العودة إلى الدعوة' }, more: { en: 'Other opportunities', fr: 'Autres opportunités', ar: 'فرص أخرى' },
   reviewStep: { en: 'Review', fr: 'Vérification', ar: 'المراجعة' },
 };
@@ -361,16 +364,27 @@ function boot() {
       if (!r.reference) throw new Error(u('error'));
       store.set(null); dirty = false; frozen = true; clear();
       const ref = r.reference;
-      const copyBtn = h('button', { type: 'button', className: 'ap-copy' }, u('copy'));
-      copyBtn.addEventListener('click', async () => { try { await navigator.clipboard.writeText(ref); copyBtn.textContent = u('copied'); setTimeout(() => { copyBtn.textContent = u('copy'); }, 2000); } catch { /* clipboard blocked: the reference stays selectable */ } });
+      const copyBtn = h('button', { type: 'button', className: 'ap-copy', 'aria-live': 'polite' }, u('copy'));
+      copyBtn.addEventListener('click', async () => {
+        try { await navigator.clipboard.writeText(ref); copyBtn.textContent = `✓ ${u('copied')}`; copyBtn.classList.add('is-copied'); setTimeout(() => { copyBtn.textContent = u('copy'); copyBtn.classList.remove('is-copied'); }, 2000); }
+        catch { /* clipboard blocked: the reference stays selectable */ }
+      });
+      const tick = h('span', { className: 'ap-done-ico', 'aria-hidden': 'true' });
+      tick.innerHTML = '<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+      // what happens next: received (done) → in review (now) → decision (later)
+      const step = (n: number, label: string, sub: string, cls: string) => h('li', { className: cls, ...(cls === 'is-now' ? { 'aria-current': 'step' } : {}) },
+        h('span', { className: 'ap-tl-dot', 'aria-hidden': 'true' }, n === 1 ? '✓' : String(n)), h('span', { className: 'ap-tl-t' }, h('b', {}, label), h('small', {}, sub)));
+      const mail = embedded.contactEmail ? h('a', { href: `mailto:${embedded.contactEmail}` }, embedded.contactEmail) : null;
       const confirmation = t(def.settings.confirmation, lang);
       put(h('div', { className: 'ap-done', role: 'status' },
-        h('span', { className: 'ap-done-ico', 'aria-hidden': 'true' }, '✓'),
+        tick,
         h('h3', { tabindex: '-1' }, u('done')), h('p', { className: 'ap-done-lead' }, u('thanks')),
         h('div', { className: 'ap-ref' }, h('span', { className: 'ap-ref-l' }, u('ref')), h('strong', { className: 'ap-ref-v' }, ref), copyBtn),
         h('p', { className: 'ap-help' }, u('keepRef')),
-        confirmation ? h('div', { className: 'ap-next-box' }, h('h4', {}, u('next2')), h('p', {}, confirmation)) : null,
-        embedded.contactEmail ? h('p', { className: 'ap-help' }, u('questions', { e: embedded.contactEmail })) : null,
+        h('div', { className: 'ap-next-box' }, h('h4', {}, u('next2')),
+          h('ol', { className: 'ap-tl' }, step(1, u('tl1'), u('tl1s'), 'is-done'), step(2, u('tl2'), u('tl2s'), 'is-now'), step(3, u('tl3'), u('tl3s'), '')),
+          confirmation ? h('p', { className: 'ap-next-note' }, confirmation) : null),
+        mail ? h('p', { className: 'ap-help ap-ask' }, `${u('askUs')} `, mail, lang === 'ar' ? '' : '.') : null,
         h('div', { className: 'ap-done-actions' }, h('a', { className: 'ap-btn', href: '#top', 'data-ap-done-exit': '' }, u('backCall')), h('a', { className: 'ap-btn ap-primary', href: 'get-involved.html' }, u('more')))));
       root.querySelector('[data-ap-done-exit]')?.addEventListener('click', (e) => { e.preventDefault(); history.replaceState(null, '', location.pathname + location.search); focusOff(); window.scrollTo({ top: 0 }); });
       window.scrollTo({ top: 0 });

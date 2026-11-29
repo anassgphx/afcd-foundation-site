@@ -224,7 +224,8 @@
         postForm('/contact', {
           topic: topic ? topic.value : 'General question', name: form.name.value.trim(), email: form.email.value.trim(),
           phone: form.phone.value.trim(), org: form.org.value.trim(), message: form.message.value.trim(), consent: true,
-          website: form.website ? form.website.value : '', t: Date.now() - PAGE_T0
+          website: form.website ? form.website.value : '', t: Date.now() - PAGE_T0,
+          lang: (document.documentElement.lang || 'en').slice(0, 2), page: location.pathname   /* the confirmation email is sent in this language */
         }).then(function (res) {
           if (res.status === 200 && res.body.ok) cleared(res.body.message || 'Thanks! Your message was sent.');
           else problem(formProblem(res), res);

@@ -275,3 +275,10 @@
   .ix-head h2 { font-size: 18px; }
 }
 .ix-conv, .ix-thread, .ix-quick { grid-template-columns: minmax(0, 1fr); }
+
+/* Automatic "we received your message" confirmation on the thread: an outgoing message, its text folded away */
+.ix-ack .ix-av svg { width: 14px; height: 14px; }
+.ix-ack-b { padding: 6px 14px 12px; }
+.ix-ack-b > summary { cursor: pointer; font-size: 12.5px; color: var(--ink-2); width: fit-content; }
+.ix-ack-b > summary:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 4px; }
+.ix-ack-b .ix-msg-b { padding: 8px 0 0; }

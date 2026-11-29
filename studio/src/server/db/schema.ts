@@ -587,6 +587,25 @@ export const submissionEvents = pgTable('submission_events', {
   createdAt: createdAt(),
 }, (t) => [index('submission_events_sub_idx').on(t.submissionId, t.createdAt)]);
 
+/** Outbox for the contact form's automatic "we received your message" email (modules/inbox/ack.ts): one row per
+ *  message, sent by the background worker. Deleted with the message. */
+export const formAckMessages = pgTable('form_ack_messages', {
+  id: id(),
+  submissionId: uuid('submission_id').references(() => formSubmissions.id, { onDelete: 'cascade' }),
+  toEmail: text('to_email').notNull(),
+  lang: text('lang').notNull().default('en'),
+  ipHash: text('ip_hash'),                                 // the sender's connection, salted hash, for the per-connection limit
+  status: text('status').notNull().default('queued'),     // queued | sending | sent | failed | skipped
+  attempts: integer('attempts').notNull().default(0),
+  nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true }).notNull().defaultNow(),
+  lastError: text('last_error'),
+  providerMessageId: text('provider_message_id'),
+  sentAt: timestamp('sent_at', { withTimezone: true }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [index('form_ack_messages_queue_idx').on(t.status, t.nextAttemptAt), index('form_ack_messages_to_idx').on(t.toEmail, t.createdAt),
+  index('form_ack_messages_ip_idx').on(t.ipHash, t.createdAt), index('form_ack_messages_sub_idx').on(t.submissionId)]);
+
 // The one subscriber store (website sign-ups, staff additions, imports). The Mailing list module (modules/mailing) owns it.
 export const SUBSCRIBER_STATUSES = ['unconfirmed', 'subscribed', 'unsubscribed', 'bounced'] as const;
 export type SubscriberStatus = (typeof SUBSCRIBER_STATUSES)[number];

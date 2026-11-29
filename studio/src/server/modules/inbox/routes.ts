@@ -6,6 +6,8 @@ import { AppError, clientIp, perm, type Env } from '../../http.ts';
 import { isFormKey, saveSettings } from '../forms/service.ts';
 import * as I from './service.ts';
 import * as MAIL from './mail.ts';
+import * as ACK from './ack.ts';
+import { can } from '../../rbac.ts';
 
 export function registerInboxRoutes(api: Hono<Env>) {
   const me = (c: { var: Env['Variables'] }) => ({ id: c.var.user!.id, email: c.var.user!.email });
@@ -55,6 +57,12 @@ export function registerInboxRoutes(api: Hono<Env>) {
   api.put('/inbox/mail/settings', perm('forms.manage'), async (c) => c.json(await MAIL.saveMailSettings(c.var.db, c.var.cfg, me(c), await c.req.json())));
   api.post('/inbox/mail/test', perm('forms.manage'), async (c) => c.json(await MAIL.sendTest(c.var.db, c.var.cfg, me(c))));
   api.post('/inbox/messages/:id/send', perm('forms.manage'), async (c) => c.json(await MAIL.sendReply(c.var.db, c.var.cfg, me(c), c.req.param('id'), await c.req.json())));
+
+  // Contact form confirmation ("we received your message"): texts, on/off, preview with example values, a test to yourself
+  api.get('/inbox/ack', perm('forms.read'), async (c) => c.json({ ...(await ACK.view(c.var.db, c.var.cfg)), canEdit: can(c.var.user!.role, 'forms.manage') }));
+  api.put('/inbox/ack', perm('forms.manage'), async (c) => c.json({ ...(await ACK.save(c.var.db, c.var.cfg, me(c), await c.req.json())), canEdit: true }));
+  api.post('/inbox/ack/preview', perm('forms.read'), async (c) => c.json(await ACK.preview(c.var.db, await c.req.json())));
+  api.post('/inbox/ack/test', perm('forms.manage'), async (c) => c.json(await ACK.sendTest(c.var.db, c.var.cfg, me(c), await c.req.json())));
 
   api.put('/inbox/settings/:key', perm('forms.manage'), async (c) => {
     const key = c.req.param('key'); if (!isFormKey(key)) throw new AppError(404, 'Unknown form.');

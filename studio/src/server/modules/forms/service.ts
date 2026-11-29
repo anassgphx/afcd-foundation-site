@@ -10,6 +10,7 @@ import type { DB } from '../../db/client.ts';
 import type { Config } from '../../config.ts';
 import { formSettings, formSubmissions } from '../../db/schema.ts';
 import { signup } from '../mailing/service.ts';
+import { langOf, queueAck } from '../inbox/ack.ts';
 import { AppError } from '../../http.ts';
 import { audit, type Actor } from '../../audit.ts';
 
@@ -33,6 +34,7 @@ const contactSchema = z.object({
   org: text(160).optional().default(''),
   message: text(1000).pipe(z.string().min(1, 'Write a message.')),
   consent: z.literal(true, { message: 'Please agree to how we use your details.' }),
+  lang: z.enum(['en', 'fr', 'ar']).catch('en').optional(),   // the page's language, for the confirmation email
   ...meta,
 }).strict();
 const newsletterSchema = z.object({ email: text(160).pipe(z.string().regex(EMAIL, 'Add a valid email address.')), lang: z.enum(['en', 'fr', 'ar']).catch('en').optional().default('en'), ...meta }).strict();
@@ -74,7 +76,9 @@ export async function receive(db: DB, cfg: Config, key: FormKey, raw: unknown, i
   const email = d.email.toLowerCase();
   const page = d.page.replace(/[^\w\-./#?=&]/g, '').slice(0, 200);
   if (key === 'contact') {
-    await db.insert(formSubmissions).values({ formKey: key, topic: d.topic, name: d.name, email, data: { phone: d.phone, org: d.org, message: d.message }, status: 'new', spam, spamReason, consentAt: new Date(), ipHash, page: page || 'contact.html' });
+    const [row] = await db.insert(formSubmissions).values({ formKey: key, topic: d.topic, name: d.name, email, data: { phone: d.phone, org: d.org, message: d.message }, status: 'new', spam, spamReason, consentAt: new Date(), ipHash, page: page || 'contact.html' }).returning({ id: formSubmissions.id });
+    // "we received your message": queued for the background worker, never sent while the visitor waits (modules/inbox/ack.ts)
+    await queueAck(db, cfg, { id: row.id, email, spam, ipHash }, langOf(d.lang, page));
   } else {
     // a sign-up is a list change, not a message to answer: stored closed and read, for rate limiting and the record
     const now = new Date();

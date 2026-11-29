@@ -1,0 +1,5 @@
+/* Settings → Email templates → Contact form confirmation (pages/ContactAck.tsx). Builds on email-templates.css. */
+.et-ed.ack-ed { grid-template-columns: minmax(0, 1fr); }
+.ack-ed .et-actions { flex-wrap: wrap; }
+.ack-ed .seg { justify-self: start; max-width: 100%; }
+.ack-ed .et-note { overflow-wrap: anywhere; }

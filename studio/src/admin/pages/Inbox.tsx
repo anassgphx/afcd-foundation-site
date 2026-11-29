@@ -28,6 +28,13 @@ const SPAM_WHY: Record<string, string> = {
   honeypot: 'It filled in the hidden anti-bot field.', too_fast: 'It was sent faster than a person can type.',
   rate_limit: 'Many messages came from the same connection within 10 minutes.', manual: 'A teammate marked it as spam.', legacy: 'It was in spam before the Inbox update.',
 };
+/** The automatic "we received your message" email (Settings → Email templates → Contact form confirmation). */
+const ACK_LANG: Record<string, string> = { en: 'English', fr: 'French', ar: 'Arabic' };
+const ACK_SKIP: Record<string, string> = {
+  spam: 'the message is in Spam', address: 'this address already got one in the last 24 hours', connection: 'too many messages from one connection in the last hour',
+  hourly: 'the hourly limit for confirmations was reached', no_email: 'there is no valid email address', mail_off: 'confirmations were switched off before it was sent',
+  too_old: 'it could not be sent within a day', deleted: 'the message was deleted',
+};
 const SORTS: [string, string][] = [['newest', 'Newest first'], ['oldest', 'Oldest first'], ['unread', 'Unread first'], ['sender', 'Sender A–Z']];
 const PAGE = 50;
 
@@ -335,6 +342,13 @@ function Reader({ id, people, onBack, onChanged, onDelete, onGone, onOpened, mai
               <div className="ix-msg-s">{String(e.meta?.subject ?? '')}</div>
               <div className="ix-msg-b">{e.body}</div>
             </li>
+            : e.kind === 'ack_sent' ? <li key={e.id} className="ix-msg out ix-ack">
+              <div className="ix-msg-h"><span className="ix-av ix-av-me" aria-hidden="true"><Glyph n="send" /></span>
+                <span className="ix-msg-who"><b>Automatic confirmation sent</b><small className="muted">{ACK_LANG[String(e.meta?.lang)] ?? ''} · from {String(e.meta?.from ?? '')} to {String(e.meta?.to ?? '')} · <Link to="/studio/settings/templates" className="ix-link">Change the text</Link></small></span>
+                <time className="muted" dateTime={e.at} title={fmtDate(e.at)}>{ago(e.at)}</time></div>
+              <div className="ix-msg-s">{String(e.meta?.subject ?? '')}</div>
+              <details className="ix-ack-b"><summary>Show what was sent</summary><div className="ix-msg-b" dir={e.meta?.lang === 'ar' ? 'rtl' : undefined}>{e.body}</div></details>
+            </li>
             : e.kind === 'note' ? <li key={e.id} className="ix-msg note">
               <div className="ix-msg-h"><span className="ix-note-tag">Internal note</span><span className="ix-msg-who"><b>{e.actorName ?? 'Former teammate'}</b></span>
                 <time className="muted" dateTime={e.at} title={fmtDate(e.at)}>{ago(e.at)}</time>
@@ -393,6 +407,8 @@ function describe(e: Ev) {
     case 'spam': return 'marked it as spam'; case 'not_spam': return 'marked it as not spam';
     case 'reply': return 'opened a reply in their email app';
     case 'email_sent': return 'sent a reply';
+    case 'ack_skipped': return <>sent no automatic confirmation: {ACK_SKIP[m.reason as string] ?? m.reason}</>;
+    case 'ack_failed': return <>could not send the automatic confirmation: {m.error ? <i>{String(m.error)}</i> : 'the email server did not accept it'}</>;
     default: return e.kind;
   }
 }

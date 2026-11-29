@@ -7,6 +7,7 @@ import type { DB } from '../../db/client.ts';
 import type { Config } from '../../config.ts';
 import { applyMessages, newsletterCampaigns, newsletterMessages, newsletterSubscribers } from '../../db/schema.ts';
 import { deliver, mailSettings } from '../inbox/mail.ts';
+import { ackSentSince } from '../inbox/ack.ts';
 import { compose } from '../settings/email-layout.ts';
 import { render, versionFor } from './campaigns.ts';
 import { WORDS, isLang } from './i18n.ts';
@@ -17,7 +18,7 @@ const BACKOFF_MIN = [2, 10, 30, 90, 240];
 const MAX_ATTEMPTS = 5;
 
 /** Sending pace. Gmail allows about 500 messages a day from a normal account (2,000 with Google Workspace); the day
- *  budget counts every email Studio sent in the last 24 hours (newsletter and AFCD Apply). Override with
+ *  budget counts every email Studio sent in the last 24 hours (newsletter, AFCD Apply, contact-form confirmations). Override with
  *  MAILING_PER_MINUTE / MAILING_PER_DAY. */
 export function pace() {
   const n = (v: string | undefined, d: number, max: number) => { const x = Math.floor(Number(v)); return Number.isFinite(x) && x > 0 ? Math.min(x, max) : d; };
@@ -27,7 +28,7 @@ export function pace() {
 export async function sentSince(db: DB, since: Date) {
   const [{ a }] = await db.select({ a: count() }).from(M).where(and(eq(M.status, 'sent'), gte(M.sentAt, since)));
   const [{ b }] = await db.select({ b: count() }).from(applyMessages).where(and(eq(applyMessages.status, 'sent'), gte(applyMessages.sentAt, since)));
-  return a + b;
+  return a + b + await ackSentSince(db, since);   // contact-form confirmations (modules/inbox/ack.ts) share the Gmail budget
 }
 
 /** Campaigns whose time has come: one queued email per subscribed person in the audience. */

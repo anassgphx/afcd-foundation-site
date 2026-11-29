@@ -773,6 +773,9 @@ body.mega-open #mega-scrim { opacity: 1; visibility: visible; transition-delay: 
   [dir="rtl"] .pcard[data-pos="1"] { left: auto; right: 11%; }
   [dir="rtl"] .pcard[data-pos="2"] { left: auto; right: 22%; }
   [dir="rtl"] .pcard-spine-arr { transform: scaleX(-1); }   /* the arrow points the way the cards move */
+  /* the back cards' vertical name reads bottom-to-top in every language, turned about its centre so it stays between the
+     number and the arrow (turned about a corner, a long name hung below the card); a long name wraps onto a second line */
+  .pcard-spine-name { direction: ltr; unicode-bidi: isolate; transform-origin: center; max-height: calc(100% - 150px); white-space: normal; line-height: 1.15; }
   .pcard .pcard-body { transition: opacity .35s ease; }
   .pcard:not([data-pos="0"]) .pcard-body { opacity: 0; pointer-events: none; }
   .pcard .pcard-spine { opacity: 0; transition: opacity .35s ease .15s; }

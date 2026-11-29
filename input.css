@@ -3366,3 +3366,19 @@ html[lang="en"] .nav-lang-cur::before { content: "EN"; } html[lang="fr"] .nav-la
 .hx-btn { min-height: 46px; padding: 0 20px; font-size: 14.5px; }
 .hx-link { min-height: 44px; font-size: 14.5px; }
 @media (max-width: 767px) { .hx-text { font-size: 15px; } }
+
+/* Hero tabs: the pillar's name only (the tab's pillar line, Studio field hero.N.kicker), led by the pillar dot. The
+   "02 · …" chapter line and the slide headline are not shown in the tabs (the headline stays in the slide above). */
+.hxb-ch b, .hxb-ch span { display: none; }
+.hxb-ch { display: flex; align-items: center; min-height: 56px; padding: 14px 16px; }
+.hxb-ch small { display: flex; align-items: center; gap: 10px; min-width: 0; margin-top: 0; overflow-wrap: break-word; font-size: 15px; font-weight: 600; line-height: 1.25; letter-spacing: -.01em; color: #fff; }
+.hxb-ch small::before { content: ""; flex: none; width: 9px; height: 9px; border-radius: 9999px; background: var(--pc, #fff); box-shadow: 0 0 0 2px rgba(0,0,0,.25); }
+@media (max-width: 767px) {
+  .hxb-ch span { display: none; }
+  .hxb-ch small { display: flex; font-size: 13px; }
+  .hxb-ch { min-height: 48px; padding: 10px 12px; }
+}
+@media (max-width: 420px) {
+  .hxb-ch { padding: 10px; }
+  .hxb-ch small { gap: 7px; font-size: 12.5px; }
+}

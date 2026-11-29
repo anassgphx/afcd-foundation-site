@@ -118,8 +118,37 @@ _PILLAR_NAMES = {'youth-empowerment': 'Youth Empowerment', 'women-empowerment': 
                  'green-thumbs': 'Environment and Climate', 'digital-empowerment': 'Digital Inclusion and Innovation'}
 _PILLAR_NAMES.update({p['key']: p['name'] for p in STUDIO_PILLARS})
 from html import escape as _esc
-# keep the file order unless Studio gives an explicit sort value
-_PROJECT_DATA = [p for _i, p in sorted(enumerate(_PROJECT_DATA), key=lambda ip: (ip[1].get('sort', (ip[0] + 1) * 10), ip[0]))]
+# Order: Studio's sort value first (when editors set one), then the project's own dates, newest first: the start month and
+# year read from its Years fact ("October 2024 – May 2026", "February – September 2026", "2025-2026"), not when it was added.
+_MON3 = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
+
+
+def _project_start(p):
+    facts = (p.get('detail') or {}).get('facts') or []
+    t = next((str(f[1]) for f in facts if isinstance(f, (list, tuple)) and len(f) > 1 and f[0] in ('Years', 'Dates', 'Duration')), '').lower()
+    y = re.search(r'(?:19|20)\d{2}', t)
+    if not y:
+        return (0, 0)
+    m = next((_MON3.index(w[:3]) + 1 for w in re.findall(r'[a-z]{3,9}', t) if w[:3] in _MON3), 0)
+    return (int(y.group(0)), m)
+
+
+_PROJECT_DATA = [p for _i, p in sorted(enumerate(_PROJECT_DATA), key=lambda ip: (ip[1].get('sort', (ip[0] + 1) * 10), tuple(-v for v in _project_start(ip[1])), ip[0]))]
+
+
+def _activity_date(a):
+    """An activity's date ("2025-12-30" or "06/12/2025") as (year, month, day), or None when it has none."""
+    w = str(a.get('when') or '').strip()
+    m = re.match(r'^(\d{4})-(\d{1,2})-(\d{1,2})', w) or None
+    if m:
+        return (int(m.group(1)), int(m.group(2)), int(m.group(3)))
+    m = re.match(r'^(\d{1,2})/(\d{1,2})/(\d{4})', w)
+    return (int(m.group(3)), int(m.group(2)), int(m.group(1))) if m else None
+
+
+def by_activity_date(acts):
+    """Activities in the order they happened; ones without a date follow, in the order they were entered."""
+    return [a for _i, a in sorted(enumerate(acts), key=lambda ia: (0, _activity_date(ia[1]), ia[0]) if _activity_date(ia[1]) else (1, (0, 0, 0), ia[0]))]
 PROJECTS = [(p['name'], p['pillar'], _PILLAR_NAMES[p['pillar']], p['category'], p['file'] if p.get('detail') else None, p.get('summary') or '')
             for p in _PROJECT_DATA]
 # every pillar a project is linked to (primary first); Studio exports "pillars", older data only has "pillar"
@@ -1397,7 +1426,7 @@ def project_details():
         summ_rows = [(k, v) for k, v in d['rows'] if k not in ('Activities', 'Results') and v]
         pobj = [o for o in (d.get('programObjectives') or []) if (o.get('title') or '').strip()]
         outs = [o for o in (d.get('outcomes') or []) if (o.get('title') or o.get('text') or '').strip()]
-        acts = [x for x in (d.get('activities') or []) if (x.get('title') or '').strip()]
+        acts = by_activity_date([x for x in (d.get('activities') or []) if (x.get('title') or '').strip()])   # in date order
         outputs = d.get('outputs') or []
 
         # impact strip under the cover: outcome figures first ("120" · "young people trained"), then the other extra facts

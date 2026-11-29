@@ -1,7 +1,7 @@
 // Publications: reports, studies, policy briefs, guides, annual reports and toolkits, with a downloadable PDF.
 // Real AFCD documents only; nothing is imported. Same editorial workflow as events and opportunities: revisions,
 // review by someone other than the author, and only published revisions reach the website.
-import { and, asc, desc, eq, inArray, max } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, max, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { DB } from '../../db/client.ts';
 import type { Config } from '../../config.ts';
@@ -193,7 +193,8 @@ export async function listPublications(db: DB) {
     language: publications.language, pillarIds: publications.pillarIds, status: publications.status, publishedRevisionId: publications.publishedRevisionId, updatedAt: publications.updatedAt,
     externalUrl: publications.externalUrl, documentBytes: documents.bytes, coverKey: media.storageKey })
     .from(publications).leftJoin(documents, eq(documents.id, publications.documentId)).leftJoin(media, eq(media.id, publications.coverMediaId))
-    .orderBy(desc(publications.updatedAt), asc(publications.title));
+    // by the date on the document (newest first; undated last), not by when it was added or last edited
+    .orderBy(sql`${publications.publishedOn} desc nulls last`, asc(publications.title));
   const names = new Map((await db.select({ id: pillars.id, name: pillars.name }).from(pillars)).map((p) => [p.id, p.name]));
   return rows.map(({ pillarIds, coverKey, ...r }) => ({ ...r, pillarNames: pillarIds.map((x) => names.get(x)).filter(Boolean) as string[], cover: coverKey ? `/studio/media-file/${coverKey}-480.webp` : null }));
 }

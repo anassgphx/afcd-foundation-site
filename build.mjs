@@ -294,7 +294,7 @@ for (const file of pages) {
     '',
     markActive(footer, meta.active).trimEnd(),
     '',
-    `<script src="assets/main.js?v=${JS_V}"></script>`,
+    `<script src="assets/main.js?v=${JS_V}" defer></script>`,
     '</body>',
     '</html>',
     '',

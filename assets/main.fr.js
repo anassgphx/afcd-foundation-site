@@ -227,8 +227,35 @@
 
   /* ---------- Desktop dropdowns ---------- */
   var dds = $$('.dd');
-  function syncScrim() { document.body.classList.toggle('mega-open', dds.some(function (d) { return d.classList.contains('open'); })); }
-  function closeAll(except) { dds.forEach(function (d) { if (d !== except) { d.classList.remove('open'); $('.dd-btn', d).setAttribute('aria-expanded', 'false'); } }); syncScrim(); }
+  // One shared white box (and a small arrow under the open item) sits behind every menu. Switching menus slides the
+  // arrow and resizes the box to the new menu's height while the contents cross-fade sideways, so the menu morphs
+  // instead of closing and reopening. Panels are clipped to the box (--dd-h) so nothing spills while it resizes.
+  var ddHost = dds.length && $('.dd-panel', dds[0]).offsetParent, ddBg, ddArrow, ddCur = null;
+  if (ddHost) {
+    ddBg = document.createElement('div'); ddBg.className = 'dd-bg'; ddBg.setAttribute('aria-hidden', 'true');
+    ddArrow = document.createElement('span'); ddArrow.className = 'dd-arrow'; ddArrow.setAttribute('aria-hidden', 'true');
+    ddHost.appendChild(ddBg); ddHost.appendChild(ddArrow); ddHost.classList.add('dd-morph');
+  }
+  function snap(els, fn) { els.forEach(function (e) { e.classList.add('is-snap'); }); fn(); void ddHost.offsetWidth; els.forEach(function (e) { e.classList.remove('is-snap'); }); }
+  function morph(dd) {
+    if (!ddHost) return;
+    var prev = ddCur; ddCur = dd;
+    if (!dd) { ddHost.classList.remove('dd-on'); return; }
+    var panel = $('.dd-panel', dd), btn = $('.dd-btn', dd), hr = ddHost.getBoundingClientRect(), br = btn.getBoundingClientRect();
+    var place = function () { ddHost.style.setProperty('--dd-h', panel.offsetHeight + 'px'); ddHost.style.setProperty('--dd-ax', (br.left + 10 - hr.left) + 'px'); ddHost.style.setProperty('--dd-aw', Math.max(0, br.width - 20) + 'px'); };
+    if (!prev || !ddHost.classList.contains('dd-on')) { snap([ddBg, ddArrow], function () { panel.style.setProperty('--dx', '0px'); place(); }); ddHost.classList.add('dd-on'); return; }
+    if (prev === dd) { place(); return; }
+    // the new menu slides in from the side it sits on; the old one leaves the other way
+    var dir = br.left > $('.dd-btn', prev).getBoundingClientRect().left ? 1 : -1;
+    $('.dd-panel', prev).style.setProperty('--dx', (-24 * dir) + 'px');
+    panel.style.setProperty('--dx', '0px');
+    if (panel.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches)
+      $$('.wrap > *', panel).forEach(function (el) { el.animate([{ opacity: 0, transform: 'translateX(' + (24 * dir) + 'px)' }, { opacity: 1, transform: 'none' }], { duration: 280, delay: 60, easing: 'cubic-bezier(.32,.72,0,1)', fill: 'backwards' }); });
+    place();
+  }
+  window.addEventListener('resize', function () { if (ddCur) morph(ddCur); });
+  function syncScrim() { var on = dds.filter(function (d) { return d.classList.contains('open'); })[0] || null; document.body.classList.toggle('mega-open', !!on); morph(on); }
+  function closeAll(except) { dds.forEach(function (d) { if (d !== except) { d.classList.remove('open'); $('.dd-btn', d).setAttribute('aria-expanded', 'false'); } }); if (!except) syncScrim(); }
   var hoverT, openT;
   dds.forEach(function (dd) {
     var btn = $('.dd-btn', dd);
@@ -251,7 +278,9 @@
 
   /* ---------- Header: hide the top bar once the page scrolls ---------- */
   var header = $('#site-header'), ticking = false;
-  function onScroll() { header.classList.toggle('is-scrolled', window.scrollY > 120); ticking = false; }
+  // two thresholds: condensing the header shortens the page and the browser shifts the scroll by that much, so one
+  // threshold made it flip back and forth near 120px (the menu jittered). Condense past 140px, expand below 60px.
+  function onScroll() { var y = window.scrollY, on = header.classList.contains('is-scrolled'); if (!on && y > 140) header.classList.add('is-scrolled'); else if (on && y < 60) header.classList.remove('is-scrolled'); ticking = false; }
   window.addEventListener('scroll', function () { if (!ticking) { ticking = true; requestAnimationFrame(onScroll); } }, { passive: true });
   onScroll();
 
@@ -259,12 +288,14 @@
   var drawer = $('#drawer'), scrim = $('#drawer-scrim'), openBtn = $('#menu-open');
   function openDrawer() {
     drawer.classList.add('open'); drawer.removeAttribute('inert'); drawer.setAttribute('aria-hidden', 'false');
-    scrim.classList.remove('hidden'); openBtn.setAttribute('aria-expanded', 'true');
-    document.body.style.overflow = 'hidden'; setTimeout(function () { $('#menu-close').focus(); }, 50);
+    scrim.classList.remove('hidden'); requestAnimationFrame(function () { scrim.classList.add('show'); });
+    openBtn.setAttribute('aria-expanded', 'true');
+    // focus the panel itself (screen readers land in the menu; no ring on the close button for mouse and touch users)
+    document.body.style.overflow = 'hidden'; setTimeout(function () { drawer.focus({ preventScroll: true }); }, 50);
   }
   function closeDrawer(focusBack) {
     drawer.classList.remove('open'); drawer.setAttribute('inert', ''); drawer.setAttribute('aria-hidden', 'true');
-    scrim.classList.add('hidden'); openBtn.setAttribute('aria-expanded', 'false');
+    scrim.classList.remove('show'); scrim.classList.add('hidden'); openBtn.setAttribute('aria-expanded', 'false');
     document.body.style.overflow = ''; if (focusBack) openBtn.focus();
   }
   openBtn.addEventListener('click', openDrawer);
@@ -279,6 +310,21 @@
       else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
     }
   });
+  drawer.setAttribute('tabindex', '-1');
+  // the current page: highlighted in the menu, and its group opened
+  (function () {
+    // full paths, so /about/team and /team.html (a preview build) both match their menu link
+    var norm = function (p) { p = (p || '/').split('#')[0].split('?')[0].toLowerCase().replace(/\.html$/, '').replace(/\/index$/, '/'); return p.length > 1 ? p.replace(/\/$/, '') : '/'; };
+    var here = norm(location.pathname);
+    $$('nav[aria-label="Mobile"] > *', drawer).forEach(function (el, i) { el.style.setProperty('--i', i); });
+    $$('a.m-link', drawer).forEach(function (a) {
+      var raw = a.getAttribute('href'); if (!raw || raw.charAt(0) === '#') return;
+      var href; try { href = norm(new URL(raw, location.href).pathname); } catch (e) { return; }
+      if (href !== here) return;
+      a.classList.add('is-current'); a.setAttribute('aria-current', 'page');
+      var panel = a.closest('.m-panel'); if (panel) { var acc = panel.previousElementSibling; if (acc) acc.classList.add('is-current'); }
+    });
+  })();
   $$('.m-acc').forEach(function (b) {
     b.addEventListener('click', function () {
       var p = b.nextElementSibling, open = b.getAttribute('aria-expanded') === 'true';
@@ -324,7 +370,10 @@
     var cur = 0, DUR = 7000, done = 0, t0 = performance.now(), userPaused = reduce, hover = false;
     var rtl = function () { return doc.dir === 'rtl' ? -1 : 1; };
     function running() { return !userPaused && !hover; }
+    function ready() { root.classList.add('hx-ready'); }   // see #hero:not(.hx-ready) in input.css
+    if (document.readyState === 'complete') ready(); else window.addEventListener('load', ready, { once: true });
     function go(i) {
+      ready();
       cur = (i + slides.length) % slides.length; done = 0; t0 = performance.now();
       slides.forEach(function (s, k) { var on = k === cur; s.classList.toggle('is-on', on); if (on) s.removeAttribute('aria-hidden'); else s.setAttribute('aria-hidden', 'true'); });
       copies.forEach(function (c, k) { c.classList.toggle('is-on', k === cur); c.hidden = k !== cur; });
@@ -495,12 +544,15 @@
     var list = Array.prototype.map.call(t.content.querySelectorAll('article'), function (a) {
       var q = function (s) { var e = a.querySelector(s); return e ? e.innerHTML : ''; };
       var img = a.querySelector('img');
-      return { n: a.dataset.n, name: q('h3'), dot: a.dataset.dot, href: a.dataset.href, pillar: q('.pp'), kind: q('.pk'), cat: q('.pc'),
-        surface: a.dataset.surface, phTone: a.dataset.ph, photo: q('.ph'), img: img ? img.outerHTML : '', lede: q('.pl'),
-        rows: Array.prototype.map.call(a.querySelectorAll('dl > div'), function (r) { return [r.querySelector('dt').innerHTML, r.querySelector('dd').innerHTML]; }) };
+      var pairs = function (s) { return Array.prototype.map.call(a.querySelectorAll(s + ' > li'), function (li) { return [li.querySelector('b').innerHTML, li.querySelector('span').innerHTML]; }); };
+      return { n: a.dataset.n, status: a.dataset.status || '', name: q('h3'), dot: a.dataset.dot, href: a.dataset.href, pillar: q('.pp'), kind: q('.pk'), cat: q('.pc'),
+        surface: a.dataset.surface, phTone: a.dataset.ph, photo: q('.ph'), img: img ? img.outerHTML : '', fit: a.dataset.fit || 'cover',
+        facts: pairs('.pf'), outcomes: pairs('.po'),
+        rows: Array.prototype.map.call(a.querySelectorAll('dl > div'), function (r) { return [r.querySelector('dt').innerHTML, r.querySelector('dd').innerHTML, r.hasAttribute('data-more')]; }) };
     });
-    if (list.length) PROJECTS = list;
+    PROJECTS = list;   /* Studio is the source: no projects published means no cards */
   })();
+  if (!PROJECTS.length) { var sec = $('#projects'); if (sec) sec.hidden = true; return; }
   var stack = $('#stack'), dotsWrap = $('#stack-dots'), sCur = 0;
   PROJECTS.forEach(function (p, i) {
     var card = document.createElement('article');
@@ -521,17 +573,21 @@
           '</div>' +
           '<span class="pc-pillar"><span class="pc-pillar-dot" style="--c:' + p.dot + '" aria-hidden="true"></span>' + p.pillar + '</span>' +
         '</header>' +
-        '<div class="mt-5 flex flex-wrap gap-2"><span class="pc-pill">' + (p.kind || 'Case study') + '</span>' + (p.cat ? '<span class="pc-pill">' + p.cat + '</span>' : '') + '</div>' +
+        '<div class="mt-5 flex flex-wrap items-center gap-2">' + (/^(Ongoing|Completed|Upcoming)$/.test(p.status) ? '<span class="pjg-badge is-sm is-' + p.status.toLowerCase() + '"><span class="pjg-pulse" aria-hidden="true"></span>' + p.status + '</span>' : '') + '<span class="pc-pill">' + (p.kind || 'Case study') + '</span>' + (p.cat ? '<span class="pc-pill">' + p.cat + '</span>' : '') + '</div>' +
         '<div class="mt-6 grid min-h-0 flex-1 gap-5 md:grid-cols-12 md:gap-6">' +
-          '<div class="pc-inner flex min-h-[280px] flex-col rounded-[24px] p-4 md:col-span-5 md:p-5">' +
-            (p.img ? '<div class="pc-photo aspect-[4/3] w-full overflow-hidden rounded-[18px] md:aspect-auto md:flex-1">' + p.img + '</div>' : '<div class="ph aspect-[4/3] w-full rounded-[18px] md:aspect-auto md:flex-1" style="--ph:' + p.phTone + ';--ph-line:rgba(0,0,0,.08)"><span class="ph-cap"><b>Photo</b> · ' + p.photo + '</span></div>') +
-            '<p class="mt-4 px-1 text-[17px] font-medium leading-snug tracking-[-0.01em] md:text-[19px]">' + p.lede + '</p>' +
+          '<div class="pc-inner flex flex-col rounded-[24px] p-3 md:col-span-5 md:p-4">' +
+            /* 1:1 frame: a poster or document is shown whole on a neutral ground, a photo fills the square */
+            (p.img ? '<figure class="pc-photo pc-fit-' + p.fit + ' w-full overflow-hidden rounded-[18px]">' + p.img + '</figure>' : '<div class="ph aspect-square w-full rounded-[18px]" style="--ph:' + p.phTone + ';--ph-line:rgba(0,0,0,.08)"><span class="ph-cap"><b>Photo</b> · ' + p.photo + '</span></div>') +
+            ((p.facts || []).length ? '<div class="pc-glance"><p class="pc-label">At a glance</p><dl>' + p.facts.map(function (f) { return '<div><dt>' + f[0] + '</dt><dd>' + f[1] + '</dd></div>'; }).join('') + '</dl></div>' : '') +
           '</div>' +
-          '<div class="flex min-w-0 flex-col md:col-span-7">' +
-            '<dl class="grid flex-1 gap-3 sm:grid-cols-2">' + p.rows.map(function (r, k) {
-              return '<div class="pc-tile"><dt class="flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.16em] text-black/55"><span class="pc-tile-n tabular-nums">0' + (k + 1) + '</span>' + r[0] + '</dt><dd class="mt-3 text-[15px] leading-relaxed">' + r[1] + '</dd></div>';
+          '<div class="flex min-w-0 flex-col gap-3 md:col-span-7">' +
+            ((p.outcomes || []).length ? '<ul class="pc-impact">' + p.outcomes.map(function (o) { return '<li><b>' + o[0] + '</b><span>' + o[1] + '</span></li>'; }).join('') + '</ul>' : '') +
+            '<dl class="grid content-start gap-3 sm:grid-cols-2">' + p.rows.map(function (r) {
+              /* one lead sentence on the card; the full text is on the project page */
+              return '<div class="pc-tile"><dt class="pc-label">' + r[0] + '</dt><dd class="mt-3 text-[16px] leading-relaxed">' + r[1] + '</dd>' +
+                (r[2] ? '<a class="pc-more" href="' + p.href + '#about">Read more <span aria-hidden="true">→</span></a>' : '') + '</div>';
             }).join('') + '</dl>' +
-            '<div class="mt-5 flex flex-wrap items-center justify-end gap-x-6 gap-y-3">' +
+            '<div class="mt-auto flex flex-wrap items-center justify-end gap-x-6 gap-y-3 pt-4">' +
               '<a href="projects.html" class="link-arrow text-[14px]">All projects <span class="arr" aria-hidden="true">↗</span></a>' +
               '<a href="' + p.href + '" class="pc-btn">Explore project <span class="pc-arr" aria-hidden="true">→</span></a>' +
             '</div>' +
@@ -580,7 +636,7 @@
   ];
   (function () {   /* names come from the page's <template id="partner-data"> so each language version shows its own */
     var t = document.getElementById('partner-data'); if (!t || !t.content) return;
-    var g = Array.prototype.map.call(t.content.querySelectorAll('ul[data-g]'), function (u) { return [u.dataset.g, Array.prototype.map.call(u.children, function (li) { return li.textContent.trim(); })]; });
+    var g = Array.prototype.map.call(t.content.querySelectorAll('ul[data-g]'), function (u) { return [u.dataset.g, Array.prototype.map.call(u.children, function (li) { return { name: li.textContent.trim(), logo: li.dataset.logo || '', alt: li.dataset.alt || '', shape: li.dataset.shape || '' }; })]; });
     if (g.length) PARTNER_GROUPS = g;
   })();
 
@@ -592,8 +648,13 @@
       var b = $('.pt-filter[data-g="' + key + '"]'); if (!b) return key;
       var n = b.firstChild; return (n && n.nodeType === 3 ? n.textContent : b.textContent).trim() || key;
     }
-    function tile(name, group) {
-      return '<li class="pt-tile"><span class="pt-logo">Logo</span><span class="pt-name">' + esc(name) + '</span><span class="pt-tag">' + esc(label(group)) + '</span></li>';
+    function tile(p, group) {   /* p: a name, or {name, logo, alt} from the template (logo: the partner's logo from Studio) */
+      if (typeof p === 'string') p = { name: p, logo: '' };
+      var shape = /^is-(square|mid|wide)$/.test(p.shape || '') ? ' ' + p.shape : '';
+      var initials = p.name.replace(/[()]/g, '').split(/\s+/).filter(function (w) { return /^[A-Za-zÀ-ÿ]/.test(w) && !/^(of|in|for|the|and)$/i.test(w); }).slice(0, 2).map(function (w) { return w[0]; }).join('').toUpperCase();
+      var logo = /^(?:\.\.\/|\/)?assets\/media\/[\w.-]+$/.test(p.logo) ? '<span class="pt-logo has-img' + shape + '"><img src="' + esc(p.logo) + '" alt="' + esc(p.alt || p.name) + '" loading="lazy" decoding="async"></span>'
+        : '<span class="pt-logo is-initials" aria-hidden="true"><span>' + esc(initials) + '</span></span>';   /* no logo yet: the initials */
+      return '<li class="pt-tile">' + logo + '<span class="pt-name">' + esc(p.name) + '</span><span class="pt-tag">' + esc(label(group)) + '</span></li>';
     }
     function list(groups) {
       var out = [];
@@ -623,7 +684,7 @@
   /* Staff login: links to the AFCD Studio dashboard.
      Set STUDIO_URL once Studio has a live address; until then the link only appears on a local machine. */
   (function () {
-    var STUDIO_URL = '';
+    var STUDIO_URL = /(^|\.)afcdfoundation\.com$/.test(location.hostname) ? 'https://studio.afcdfoundation.com/studio/' : '';   /* the online Studio, on the live site only */
     var local = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
     var url = STUDIO_URL || (local ? 'http://localhost:4400/studio/' : '');
     if (!url) return;
@@ -635,7 +696,9 @@
        Studio editor for that page (Studio still asks to sign in). The x hides it until "Staff login" is used again. */
     var staff = false; try { staff = localStorage.getItem('afcd.staff') === '1'; } catch (e) { /* storage off */ }
     if (!staff) return;
-    var file = location.pathname.split('/').pop() || 'index.html';
+    // the page's file: named in the page (category/page addresses have no .html), else the last part of the address
+    var fm = document.querySelector('meta[name="afcd-file"]');
+    var file = (fm && fm.getAttribute('content')) || location.pathname.split('/').pop() || 'index.html';
     if (!/^[a-z0-9-]+\.html$/i.test(file)) return;
     var box = document.createElement('div');
     box.className = 'studio-edit';
@@ -742,6 +805,74 @@
       $$('[data-net]', b).forEach(function (a) { if (map[a.dataset.net]) a.href = map[a.dataset.net]; });
       if (navigator.share) $$('[data-shr-native]', b).forEach(function (n) { n.hidden = false; });
     });
+  })();
+
+  /* ---------- Photo galleries ([data-lb]): tiles open a full-screen viewer with arrows, swipe, keyboard and captions ---------- */
+  (function () {
+    var groups = $$('[data-lb]'); if (!groups.length) return;
+    var box = document.createElement('div');
+    box.className = 'lbx'; box.hidden = true;
+    box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-label', 'Photo viewer');
+    box.innerHTML = '<div class="lbx-top"><span class="lbx-title"></span><span class="lbx-count" aria-live="polite"></span>'
+      + '<button type="button" class="lbx-btn lbx-x" aria-label="Close"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M5 5l10 10M15 5 5 15"/></svg></button></div>'
+      + '<figure class="lbx-stage"><img alt=""><figcaption class="lbx-cap"></figcaption></figure>'
+      + '<button type="button" class="lbx-btn lbx-prev" aria-label="Previous photo"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" class="rtl:-scale-x-100"><path d="M12.5 4.5 7 10l5.5 5.5"/></svg></button>'
+      + '<button type="button" class="lbx-btn lbx-next" aria-label="Next photo"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" class="rtl:-scale-x-100"><path d="M7.5 4.5 13 10l-5.5 5.5"/></svg></button>'
+      + '<div class="lbx-strip" role="tablist" aria-label="Photos"></div>';
+    document.body.appendChild(box);
+    var img = $('.lbx-stage img', box), cap = $('.lbx-cap', box), cnt = $('.lbx-count', box), ttl = $('.lbx-title', box), strip = $('.lbx-strip', box);
+    var items = [], i = 0, opener = null;
+    function show(k) {
+      i = (k + items.length) % items.length;
+      var it = items[i];
+      img.classList.remove('is-in'); img.src = it.full; img.alt = it.alt;
+      if (img.complete) img.classList.add('is-in'); else img.onload = function () { img.classList.add('is-in'); };
+      cap.textContent = it.alt; cap.hidden = !it.alt;
+      cnt.textContent = (i + 1) + ' / ' + items.length;
+      $$('button', strip).forEach(function (b, j) { b.classList.toggle('is-on', j === i); b.setAttribute('aria-selected', String(j === i)); });
+      var on = strip.children[i]; if (on && on.scrollIntoView) on.scrollIntoView({ block: 'nearest', inline: 'center', behavior: reduce ? 'auto' : 'smooth' });
+      var multi = items.length > 1; $('.lbx-prev', box).hidden = !multi; $('.lbx-next', box).hidden = !multi; strip.hidden = !multi;
+    }
+    function open(g, k, from) {
+      items = $$('[data-lb-items] img', g).map(function (im) { return { full: im.src, alt: im.getAttribute('alt') || '' }; });
+      if (!items.length) return;
+      ttl.textContent = g.dataset.lbTitle || '';
+      strip.innerHTML = items.map(function (it, j) { return '<button type="button" role="tab" aria-label="Photo ' + (j + 1) + '"><img src="' + it.full + '" alt="" loading="lazy"></button>'; }).join('');
+      $$('button', strip).forEach(function (b, j) { b.addEventListener('click', function () { show(j); }); });
+      opener = from; box.hidden = false; document.documentElement.classList.add('lbx-open');
+      requestAnimationFrame(function () { box.classList.add('is-on'); });
+      show(k); $('.lbx-x', box).focus();
+    }
+    function close() {
+      box.classList.remove('is-on'); document.documentElement.classList.remove('lbx-open');
+      setTimeout(function () { box.hidden = true; }, reduce ? 0 : 200);
+      if (opener) opener.focus();
+    }
+    groups.forEach(function (g) {
+      $$('[data-lb-open]', g).forEach(function (b) { b.addEventListener('click', function () { open(g, +b.dataset.lbOpen, b); }); });
+    });
+    $('.lbx-x', box).addEventListener('click', close);
+    $('.lbx-prev', box).addEventListener('click', function () { show(i - 1); });
+    $('.lbx-next', box).addEventListener('click', function () { show(i + 1); });
+    box.addEventListener('click', function (e) { if (e.target === box || e.target.classList.contains('lbx-stage')) close(); });
+    document.addEventListener('keydown', function (e) {
+      if (box.hidden) return;
+      var rtl = document.dir === 'rtl';
+      if (e.key === 'Escape') close();
+      else if (e.key === 'ArrowRight') show(i + (rtl ? -1 : 1));
+      else if (e.key === 'ArrowLeft') show(i + (rtl ? 1 : -1));
+      else if (e.key === 'Tab') {   /* keep focus inside the viewer */
+        var f = $$('button', box).filter(function (b) { return !b.hidden && b.offsetParent !== null; });
+        if (!f.length) return; var first = f[0], last = f[f.length - 1];
+        if (e.shiftKey && document.activeElement === first) { last.focus(); e.preventDefault(); } else if (!e.shiftKey && document.activeElement === last) { first.focus(); e.preventDefault(); }
+      }
+    });
+    var sx = null;
+    box.addEventListener('touchstart', function (e) { sx = e.touches[0].clientX; }, { passive: true });
+    box.addEventListener('touchend', function (e) {
+      if (sx === null) return; var dx = e.changedTouches[0].clientX - sx; sx = null;
+      if (Math.abs(dx) > 40) { var fwd = dx < 0; if (document.dir === 'rtl') fwd = !fwd; show(i + (fwd ? 1 : -1)); }
+    }, { passive: true });
   })();
 
   /* ---------- Count-up numbers ([data-countup]) and gentle parallax ([data-par]) ---------- */
@@ -872,4 +1003,41 @@
     if (search) search.addEventListener('input', apply);
   })();
 
+})();
+
+// Pillar overview video: the poster photo shows until the visitor presses play; only then does the platform player
+// (or the uploaded file) load, so the page stays fast and nothing is fetched from video platforms in advance.
+(function () {
+  document.addEventListener('click', function (e) {
+    var btn = e.target.closest && e.target.closest('.plx-play');
+    if (!btn) return;
+    var fig = btn.closest('[data-plx-video]');
+    if (!fig || fig.classList.contains('is-playing')) return;
+    var kind = fig.getAttribute('data-plx-video'), src = fig.getAttribute('data-src') || '', el;
+    if (kind === 'file') {
+      el = document.createElement('video');
+      el.controls = true; el.autoplay = true; el.playsInline = true; el.preload = 'auto';
+      var so = document.createElement('source'); so.src = src; so.type = fig.getAttribute('data-type') || 'video/mp4'; el.appendChild(so);
+    } else if (/^https:\/\/(www\.youtube-nocookie\.com|player\.vimeo\.com|www\.dailymotion\.com|www\.facebook\.com|www\.instagram\.com|www\.tiktok\.com)\//.test(src)) {
+      el = document.createElement('iframe');
+      el.src = src; el.title = (fig.getAttribute('data-title') || 'Video') + ' video';
+      el.setAttribute('allow', 'autoplay; encrypted-media; fullscreen; picture-in-picture'); el.setAttribute('allowfullscreen', '');
+      el.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+    } else return;
+    fig.classList.add('is-playing'); fig.appendChild(el);
+    if (el.focus) el.focus();
+  });
+})();
+
+// Pillar objectives carousel: one square photo at a time; swipe, arrows, dots or the keyboard (the track scrolls)
+(function () {
+  document.querySelectorAll('[data-plx-car]').forEach(function (car) {
+    var track = car.querySelector('.plx-car-track'), dots = car.querySelectorAll('.plx-car-dot');
+    if (!track) return;
+    var go = function (i) { var n = track.children.length; i = (i + n) % n; track.scrollTo({ left: i * track.clientWidth }); };
+    var cur = function () { return Math.round(track.scrollLeft / Math.max(1, track.clientWidth)); };
+    car.querySelectorAll('.plx-car-btn').forEach(function (b) { b.addEventListener('click', function () { go(cur() + Number(b.getAttribute('data-dir'))); }); });
+    dots.forEach(function (d, i) { d.addEventListener('click', function () { go(i); }); });
+    var t; track.addEventListener('scroll', function () { clearTimeout(t); t = setTimeout(function () { var c = cur(); dots.forEach(function (d, i) { d.classList.toggle('is-on', i === c); if (i === c) d.setAttribute('aria-current', 'true'); else d.removeAttribute('aria-current'); }); }, 60); }, { passive: true });
+  });
 })();

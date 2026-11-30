@@ -11,15 +11,13 @@ import { APPLICATION_STATUSES, ELIGIBILITY, applyCalls, applyDecisions, applyDra
 import { AppError } from '../../http.ts';
 import { audit, type Actor } from '../../audit.ts';
 import { filePath } from './files.ts';
+import { STAGES } from './stages.ts';
 
 type Me = NonNullable<Actor>;
 type Status = (typeof APPLICATION_STATUSES)[number];
 const uuid = z.string().uuid();
 
-export const STATUS_LABEL: Record<Status, string> = {
-  submitted: 'Submitted', eligibility_review: 'Eligibility review', under_evaluation: 'Under evaluation', shortlisted: 'Shortlisted', interview: 'Interview',
-  selected: 'Selected', waitlisted: 'Waitlisted', not_selected: 'Not selected', withdrawn: 'Withdrawn',
-};
+export const STATUS_LABEL = Object.fromEntries(Object.entries(STAGES).map(([k, d]) => [k, d.label])) as Record<Status, string>;
 /** Moves staff can make directly. Final outcomes (selected, waitlisted, not selected) only come from an approved
  *  decision (decisions.ts): someone proposes, someone else approves, and nothing is sent to applicants. */
 export const MOVES: Partial<Record<Status, Status[]>> = {

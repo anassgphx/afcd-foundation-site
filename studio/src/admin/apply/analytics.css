@@ -81,9 +81,6 @@
 .an-seg { min-width: 6px; flex-basis: 0; border: 0; padding: 0; cursor: pointer; opacity: .9; }
 .an-seg:hover { opacity: 1; }
 .an-stack:has(.on) .an-seg:not(.on) { opacity: .3; }
-.an-seg.st-submitted { background: #A1A1AA; } .an-seg.st-eligibility_review { background: #3B82F6; } .an-seg.st-under_evaluation { background: #7C3AED; }
-.an-seg.st-shortlisted, .an-seg.st-interview { background: #D97706; } .an-seg.st-selected { background: #16A34A; } .an-seg.st-waitlisted { background: #F59E0B; }
-.an-seg.st-not_selected { background: #DC2626; } .an-seg.st-withdrawn { background: #64748B; }
 .an-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 6px; }
 .an-legend button { display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px; border: 1px solid transparent; border-radius: 8px; background: none; font: inherit; font-size: var(--fs-sm); cursor: pointer; }
 .an-legend button:hover { background: var(--hover); }

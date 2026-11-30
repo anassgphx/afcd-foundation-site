@@ -10,9 +10,10 @@ import { DECISION_OUTCOMES, applyCalls, applyDecisions, applySubmissionEvents, a
 import { AppError } from '../../http.ts';
 import { audit, type Actor } from '../../audit.ts';
 import type { Role } from '../../rbac.ts';
+import { OUTCOMES } from './stages.ts';
 
 type Me = NonNullable<Actor>;
-const OUTCOME_LABEL = { selected: 'Selected', waitlisted: 'Waitlisted', not_selected: 'Not selected' } as const;
+const OUTCOME_LABEL = { selected: OUTCOMES.selected.label, waitlisted: OUTCOMES.waitlisted.label, not_selected: OUTCOMES.not_selected.label } as const;
 const DECIDABLE = ['under_evaluation', 'shortlisted', 'interview'];
 
 export async function propose(db: DB, me: Me, raw: unknown) {

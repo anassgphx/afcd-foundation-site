@@ -10,16 +10,14 @@ import type { Answers, Field, FileRef, FormDef } from '../../server/modules/appl
 import { FIELD_TYPES, evaluate, t } from '../../server/modules/apply/engine.ts';
 import './submissions.css';
 import { StatusBadge as StatusBadge2 } from './badges.tsx';
+import { ELIGIBILITY_STATES, STAGES } from '../../server/modules/apply/stages.ts';
 import { BulkBar } from './Bulk.tsx';
 import { MessagesTable } from './Communications.tsx';
 
-export const APP_STATUS: Record<string, string> = {
-  submitted: 'New', eligibility_review: 'Eligibility screening', under_evaluation: 'In review', shortlisted: 'Shortlisted', interview: 'Interview',
-  selected: 'Selected', waitlisted: 'Waitlisted', not_selected: 'Not selected', withdrawn: 'Withdrawn',
-};
-export const ELIG: Record<string, string> = { eligible: 'Eligible', needs_review: 'Needs review', ineligible: 'Ineligible', not_assessed: 'Not assessed' };
-export const EligBadge = ({ e, o }: { e: string; o?: boolean }) => <span className={`badge sb-e sb-e-${e}`} title={o ? 'Corrected by staff' : 'Automatic result'}>{ELIG[e] ?? e}{o ? ' ✎' : ''}</span>;
-const StatusBadge = ({ s }: { s: string }) => <span className={`badge sb-s sb-s-${s}`}>{APP_STATUS[s] ?? s}</span>;
+export const APP_STATUS: Record<string, string> = Object.fromEntries(Object.entries(STAGES).map(([k, d]) => [k, d.label]));
+export const ELIG: Record<string, string> = Object.fromEntries(Object.entries(ELIGIBILITY_STATES).map(([k, d]) => [k, d.label]));
+export const EligBadge = ({ e, o }: { e: string; o?: boolean }) => <StatusBadge2 category="eligibility" status={e} size="sm" title={o ? 'Corrected by staff' : 'Automatic result'} label={o ? `${ELIG[e] ?? e} ✎` : undefined} />;
+const StatusBadge = ({ s }: { s: string }) => <StatusBadge2 category="stage" status={s} />;
 const MOVES: Record<string, string[]> = { submitted: ['eligibility_review', 'under_evaluation', 'withdrawn'], eligibility_review: ['submitted', 'under_evaluation', 'withdrawn'], under_evaluation: ['eligibility_review', 'withdrawn'], withdrawn: ['submitted'] };
 
 type Row = { id: string; reference: string; applicantName: string; applicantEmail: string; status: string; eligibility: string; overridden: boolean; submittedAt: string; lang: string; callId: string; callReference: string; callTitle: string };

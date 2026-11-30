@@ -7,6 +7,7 @@ import { Link, Modal, fmtDate, navigate, useToast } from '../ui.tsx';
 import { Loading } from '../pages/Dashboard.tsx';
 import { APP_STATUS } from './Submissions.tsx';
 import './evaluation.css';
+import { OUTCOMES } from '../../server/modules/apply/stages.ts';
 
 const errText = (e: unknown) => (e instanceof ApiError && e.details?.length ? `${e.message} ${e.details.map((d) => d.message).join(' ')}` : (e as Error).message);
 type Msg = { id: string; kind: string; toEmail: string; subject: string; status: string; attempts: number; lastError: string | null; sentAt: string | null; createdAt: string; nextAttemptAt: string; reference: string; submissionId: string };
@@ -122,7 +123,7 @@ function Send({ callId }: { callId: string }) {
   }
   const stage = STAGES.find((x) => x[0] === stageKey)!;
   useEffect(() => { setStageN(null); recipients(stage[1]).then((ids) => setStageN(ids.length)).catch(() => setStageN(0)); }, [stageKey, callId]);
-  const OUT: Record<string, string> = { selected: 'Selected', waitlisted: 'Waitlisted', not_selected: 'Not selected' };
+  const OUT: Record<string, string> = Object.fromEntries(Object.entries(OUTCOMES).map(([k, d]) => [k, d.label]));
   return <div className="ev-pad stack">
     <div className="cm-box"><h3>Stage emails</h3><p className="muted">Tell applicants where their application is. Each one goes to the applications at that stage now, in the applicant’s language, and nobody gets the same stage email twice. Edit the texts in Email texts.</p>
       <div className="cm-stages" role="radiogroup" aria-label="Stage email">{STAGES.map(([k, , l]) => <button key={k} type="button" role="radio" aria-checked={stageKey === k} className={`cm-stage${stageKey === k ? ' on' : ''}`} onClick={() => setStageKey(k)}>{l}</button>)}</div>

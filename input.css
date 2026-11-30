@@ -3424,3 +3424,8 @@ html[lang="en"] .nav-lang-cur::before { content: "EN"; } html[lang="fr"] .nav-la
 .pl-panel .pc-btn { background: #0B0B0B; color: #fff; box-shadow: none; }
 .pl-panel .pc-btn:hover { background: #262626; box-shadow: 0 12px 24px -16px rgba(0,0,0,.5); }
 .pl-panel .pl-photo { box-shadow: 0 0 0 1px var(--pl-line); }
+
+/* Pillar and About pages: once the "On this page" menu sticks under the header it sits a little lower (white strip
+   behind it), so it no longer touches the header */
+.pl-tabs { transition: padding .2s ease; }
+.pl-tabs.is-stuck { padding-top: 14px; padding-bottom: 10px; }

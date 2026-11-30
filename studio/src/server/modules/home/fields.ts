@@ -59,6 +59,8 @@ const KEY_LABEL: Record<string, string> = {
   'calls.link': 'Where the card goes', 'calls.kicker': 'Small label', 'closing.kicker': 'Small label',
   'news.share.kicker': 'Story box · small label', 'news.share.title': 'Story box · title', 'news.share.text': 'Story box · text',
   'news.share.cta1': 'Story box · button', 'news.share.cta2': 'Story box · second link',
+  'news.share.kicker': 'Story box · small label', 'news.share.title': 'Story box · title', 'news.share.text': 'Story box · text',
+  'news.share.cta1': 'Story box · button', 'news.share.cta2': 'Story box · second link',
 };
 
 /** The stories of a participant-stories carousel as written in the page (see "stories" in lib/page-fields.mjs). */

@@ -147,3 +147,8 @@ td.r .rs-cell { text-align: right; font-variant-numeric: tabular-nums; }
   .rs-leaf .select, .rs-val { max-width: 100%; flex: 1 1 140px; }
 }
 @media (prefers-reduced-motion: reduce) { .rs-spin { animation: none; } }
+
+/* Google Sheets in the Export menu (Sheets.tsx) */
+.rs-sheet { display: grid; gap: 6px; margin-top: 4px; padding-top: 10px; border-top: 1px solid var(--line); }
+.rs-sheet > b { font-size: var(--fs-sm); }
+.rs-sheet-btns { display: flex; flex-wrap: wrap; gap: 6px; }

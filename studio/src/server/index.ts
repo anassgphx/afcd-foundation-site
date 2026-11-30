@@ -9,6 +9,7 @@ import { enqueue } from './modules/jobs/service.ts';
 import { runCallSchedule } from './modules/apply/calls.ts';
 import { purgeExpiredDrafts } from './modules/apply/applicant.ts';
 import { processQueue } from './modules/apply/messages.ts';
+import { syncAll as syncSheets } from './modules/apply/sheets.ts';
 import { processAcks } from './modules/inbox/ack.ts';
 import { processQueue as processMailing } from './modules/mailing/queue.ts';
 import { purgeUnconfirmed } from './modules/mailing/service.ts';
@@ -58,12 +59,15 @@ const jobsTick = HEALTH.loop('jobs', 'Background jobs and the email outbox', 10_
     for (let i = 0; i < 5; i++) { const j = await runJobs(); if (!j) break; console.log(`[jobs] ${j.kind} ${j.status}${j.error ? `: ${j.error}` : ''}`); }
     // AFCD Apply outbox: a few emails every 10 seconds, with retries (modules/apply/messages.ts)
     const m = await processQueue(db, cfg); if (m.sent || m.failed) console.log(`[apply] emails sent ${m.sent}, failed ${m.failed}`);
+    // AFCD Apply → Google Sheets: linked sheets whose applications changed, every 5 minutes (modules/apply/sheets.ts)
+    if (Date.now() - lastSheets > 5 * 60_000) { lastSheets = Date.now(); const s = await syncSheets(db, cfg, fetch); if (s.synced) console.log(`[apply] google sheets updated ${s.synced}`); }
     // Contact form confirmations ("we received your message"), modules/inbox/ack.ts
     const k = await processAcks(db, cfg); if (k.sent || k.failed) console.log(`[contact-ack] sent ${k.sent}, failed ${k.failed}, skipped ${k.skipped}`);
     // Mailing list outbox: campaigns and confirmation emails, throttled for Gmail (modules/mailing/queue.ts)
     const n = await processMailing(db, cfg); if (n.sent || n.failed || n.started) console.log(`[mailing] campaigns started ${n.started}, emails sent ${n.sent}, failed ${n.failed}, skipped ${n.skipped}`);
   } catch (e) { console.error('[jobs]', e); fail((e as Error)?.message ?? String(e)); }
 });
+let lastSheets = 0;
 setInterval(() => { void jobsTick(); }, 10_000).unref();
 void tick();
 serve({ fetch: app.fetch, port: cfg.port }, (info) => {

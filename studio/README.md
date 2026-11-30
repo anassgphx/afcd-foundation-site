@@ -62,3 +62,25 @@ npx tsx tests/parity-check.ts    # rebuilds every page from the database and com
 ## Publishing and deployment
 
 Publishing rebuilds the website files in this repository. Putting them on the hosted site (GitHub Pages today, afcdfoundation.org later) is a separate step that needs a hosting decision and authorization; see "Open decisions" in the ADR.
+
+## Connecting Google (Google Sheets for AFCD Apply, and Search Console for SEO)
+
+Studio talks to Google through one OAuth client that you own. Until it is set up, the Google Sheets section of a call's
+Export menu (and SEO → Integrations) says what is missing. Nothing is sent to Google before an administrator connects.
+
+1. In the Google Cloud console (console.cloud.google.com), create a project, for example "AFCD Studio".
+2. APIs & Services → Library: enable **Google Sheets API** (and **Google Search Console API** if you use SEO).
+3. APIs & Services → OAuth consent screen: user type *Internal* if afcdteam.com is a Google Workspace, otherwise
+   *External*; app name "AFCD Studio", your support email. Scopes: `openid`, `email`, `…/auth/drive.file`
+   (and `…/auth/webmasters.readonly` for SEO). While the app is in *Testing*, add the Google account you will connect
+   as a test user, or publish the app.
+4. APIs & Services → Credentials → Create credentials → OAuth client ID → *Web application*. Authorized redirect URI:
+   `https://studio.afcdfoundation.com/studio/api/seo/google/callback` (Studio uses this one address for both).
+5. On the server, add three lines to `/srv/afcd-studio/.env` (never commit them):
+   `GOOGLE_CLIENT_ID=…` and `GOOGLE_CLIENT_SECRET=…` from step 4, and `STUDIO_ENCRYPTION_KEY=` followed by the output
+   of `openssl rand -base64 32` (it encrypts the stored Google tokens; keep it, or the connection must be made again).
+   Then `docker compose up -d studio-app` so the new settings are read.
+6. In Studio: open a call → Applicants → Table → Export → Google Sheets → **Connect Google**, and allow access.
+   Then **Create a linked Google Sheet**. Studio creates the spreadsheet in that account's Drive, fills it, and updates
+   it every 5 minutes when applications change. With the `drive.file` scope Studio can only see and change the files
+   it created itself. Sensitive answers are never sent. "Stop updating" keeps the sheet in Drive.

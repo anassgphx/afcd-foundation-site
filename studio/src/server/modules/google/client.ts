@@ -7,6 +7,9 @@ export type Http = typeof fetch;
 export const GSC_SCOPE = 'https://www.googleapis.com/auth/webmasters.readonly';
 // read-only Search Console access, plus the account email shown on the connection card
 export const GSC_SCOPES = ['openid', 'email', GSC_SCOPE];
+// Google Sheets for AFCD Apply: only the files Studio itself creates (drive.file), never the rest of the Drive
+export const SHEETS_SCOPE = 'https://www.googleapis.com/auth/drive.file';
+export const SHEETS_SCOPES = ['openid', 'email', SHEETS_SCOPE];
 
 const AUTH = 'https://accounts.google.com/o/oauth2/v2/auth';
 const TOKEN = 'https://oauth2.googleapis.com/token';
@@ -33,9 +36,9 @@ async function call<T>(http: Http, url: string, init: RequestInit): Promise<T> {
   return body as T;
 }
 
-export function authUrl(cfg: Config, state: string, challenge: string) {
+export function authUrl(cfg: Config, state: string, challenge: string, scopes: string[] = GSC_SCOPES) {
   const q = new URLSearchParams({
-    client_id: cfg.googleClientId, redirect_uri: cfg.googleRedirectUri, response_type: 'code', scope: GSC_SCOPES.join(' '),
+    client_id: cfg.googleClientId, redirect_uri: cfg.googleRedirectUri, response_type: 'code', scope: scopes.join(' '),
     state, code_challenge: challenge, code_challenge_method: 'S256', access_type: 'offline', prompt: 'consent', include_granted_scopes: 'true',
   });
   return `${AUTH}?${q}`;
@@ -68,3 +71,14 @@ export const searchAnalytics = async (http: Http, token: string, site: string, b
 export type InspectResult = { inspectionResult?: { inspectionResultLink?: string; indexStatusResult?: Record<string, any> } };
 export const inspectUrl = (http: Http, token: string, site: string, url: string) =>
   call<InspectResult>(http, INSPECT, { method: 'POST', headers: auth(token), body: JSON.stringify({ inspectionUrl: url, siteUrl: site, languageCode: 'en' }) });
+
+// ---------------------------------------------------------------- Google Sheets (AFCD Apply)
+const SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets';
+export const createSpreadsheet = (http: Http, token: string, title: string, tab: string) =>
+  call<{ spreadsheetId: string; spreadsheetUrl: string; sheets?: { properties: { sheetId: number; title: string } }[] }>(http, SHEETS, { method: 'POST', headers: auth(token),
+    body: JSON.stringify({ properties: { title }, sheets: [{ properties: { title: tab, gridProperties: { frozenRowCount: 1 } } }] }) });
+export const clearValues = (http: Http, token: string, id: string, range: string) =>
+  call<unknown>(http, `${SHEETS}/${encodeURIComponent(id)}/values/${encodeURIComponent(range)}:clear`, { method: 'POST', headers: auth(token), body: '{}' });
+/** RAW input: Google stores the values as typed, so nothing an applicant wrote is ever run as a formula. */
+export const updateValues = (http: Http, token: string, id: string, range: string, values: (string | number)[][]) =>
+  call<{ updatedRows?: number }>(http, `${SHEETS}/${encodeURIComponent(id)}/values/${encodeURIComponent(range)}?valueInputOption=RAW`, { method: 'PUT', headers: auth(token), body: JSON.stringify({ range, majorDimension: 'ROWS', values }) });

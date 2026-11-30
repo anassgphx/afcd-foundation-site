@@ -9,7 +9,7 @@ import { api, del, post, ApiError } from '../api.ts';
 import { Icon, Link, Modal, fmtDate, useCan, useMe, useToast } from '../ui.tsx';
 import { Loading } from '../pages/Dashboard.tsx';
 import type { Answers, Field, FileRef, FormDef } from '../../server/modules/apply/engine.ts';
-import { FIELD_TYPES, evaluate, t } from '../../server/modules/apply/engine.ts';
+import { FIELD_TYPES, evaluate, optionLabel, t } from '../../server/modules/apply/engine.ts';
 import { StatusBadge, stageLabel } from './badges.tsx';
 import { MessagesTable } from './Communications.tsx';
 import { Composer } from './Composer.tsx';
@@ -204,7 +204,7 @@ function AnswersView({ d }: { d: Detail }) {
   const show = (f: Field, v: unknown): ReactNode => {
     if (v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length)) return <span className="adr-empty">No answer</span>;
     if (typeof v === 'boolean') return f.type === 'consent' ? (v ? 'Agreed' : 'Not agreed') : v ? 'Yes' : 'No';
-    const opt = (x: string) => t(f.config?.options?.find((o) => o.value === x)?.label) || x;
+    const opt = (x: string) => optionLabel(f, x);
     if (f.type === 'file') return <ul className="adr-files-in">{(v as FileRef[]).map((x) => { const file = d.files.find((y) => y.id === x.id); return <li key={x.id}>{file ? <a href={fileUrl(file)}>{file.name}</a> : x.name}</li>; })}</ul>;
     if (Array.isArray(v)) return <ul className="adr-chips">{(v as string[]).map((x) => <li key={x}>{opt(x)}</li>)}</ul>;
     if (f.type === 'calculated') return `${Number(v).toLocaleString('en-GB', { maximumFractionDigits: f.config?.decimals ?? 2 })}${f.config?.unit ? ` ${f.config.unit}` : ''}`;

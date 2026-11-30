@@ -125,7 +125,7 @@ describe('campaigns', () => {
     for (const m of sent) {
       expect(m.to).not.toContain(',');
       expect(m).not.toHaveProperty('cc'); expect(m).not.toHaveProperty('bcc');
-      expect(m.headers!['List-Unsubscribe']).toMatch(/^<http:\/\/localhost:4400\/mail\/v1\/unsubscribe\/[a-f0-9]{64}>$/);
+      expect(m.headers!['List-Unsubscribe']).toMatch(/^<http:\/\/localhost:4400\/mail\/v1\/unsubscribe\/[a-f0-9]{64}\?c=[0-9a-f-]{36}>$/);
       expect(m.headers!['List-Unsubscribe-Post']).toBe('List-Unsubscribe=One-Click');
     }
     expect(sent.find((m) => m.to === 'ar@example.org')!.subject).toBe('أخبار نونبر');
@@ -234,5 +234,118 @@ describe('subscribers (staff)', () => {
 
   it('reads CSV with quotes, semicolons and a BOM', () => {
     expect(parseCsv('﻿email;name\n"a@x.org";"Doe; ""Jo"""\r\nb@x.org;\n')).toEqual([['email', 'name'], ['a@x.org', 'Doe; "Jo"'], ['b@x.org', '']]);
+  });
+});
+
+// ---------------------------------------------------------------- Newsletter builder: blocks, website items, checklist
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import sharp from 'sharp';
+import { media } from '../src/server/db/schema.ts';
+import { inlineHtml, renderBlocks } from '../src/server/modules/mailing/blocks.ts';
+import { zonedToUtc } from '../src/server/modules/apply/time.ts';
+
+describe('newsletter builder', () => {
+  const blocks = [
+    { id: 'h1', type: 'heading', text: 'Applications are open' },
+    { id: 't1', type: 'text', text: 'Hello **everyone**, read *more* on [our website](https://afcdfoundation.com/news).\n\n<script>alert(1)</script> [bad](javascript:alert(1))' },
+    { id: 'b1', type: 'button', label: 'Apply now', url: 'https://afcdfoundation.com/apply' },
+    { id: 'd1', type: 'divider' },
+    { id: 'q1', type: 'quote', text: 'It changed my year.', cite: 'Salma, participant' },
+    { id: 'c1', type: 'card', source: 'news', refId: 'x', title: 'Bootcamp in Ait Ourir', text: 'Forty young people learned digital skills.', meta: 'News · 12 November 2026', url: 'https://afcdfoundation.com/news/bootcamp', mediaId: null, alt: '', cta: '', layout: 'compact' },
+  ];
+  const draft = async (content: Record<string, unknown>, audience = { langs: [], tags: [] }) => {
+    const c = (await admin.post('/mailing/campaigns', { title: 'Builder' })).body;
+    const r = await admin.put(`/mailing/campaigns/${c.id}`, { title: 'Builder', content, audience });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    return c.id as string;
+  };
+
+  it('renders blocks into the branded email, escaped, with a text version', async () => {
+    await h.db.insert(newsletterSubscribers).values({ email: 'r@example.org', status: 'subscribed', consentAt: new Date(), confirmedAt: new Date() });
+    const id = await draft({ en: { subject: 'Blocks', preheader: '', blocks } });
+    const pv = (await admin.get(`/mailing/campaigns/${id}/preview?lang=en`)).body;
+    expect(pv.html).not.toContain('NLBLOCKS');
+    expect(pv.html).toContain('<strong>everyone</strong>');
+    expect(pv.html).toContain('<em>more</em>');
+    expect(pv.html).toContain('href="https://afcdfoundation.com/news"');
+    expect(pv.html).not.toContain('<script>');
+    expect(pv.html).not.toContain('href="javascript');
+    expect(pv.html).toContain('Bootcamp in Ait Ourir');
+    expect(pv.html).toContain('href="https://afcdfoundation.com/apply"');
+    expect(pv.text).toContain('our website (https://afcdfoundation.com/news)');
+    expect(pv.text).toContain('Apply now: https://afcdfoundation.com/apply');
+    // live preview of unsaved edits, in Arabic: right to left
+    const ar = (await admin.post(`/mailing/campaigns/${id}/preview`, { lang: 'ar', version: { subject: 'أخبار', blocks: [{ id: 'a', type: 'text', text: 'مرحبًا' }] } })).body;
+    expect(ar.html).toContain('dir="rtl"'); expect(ar.html).toContain('مرحبًا');
+    // the unsafe link blocks sending until it is fixed
+    expect((await admin.post(`/mailing/campaigns/${id}/send`, {})).status).toBe(422);
+    const safe = blocks.map((b) => (b.type === 'text' ? { ...b, text: String(b.text).replace(' [bad](javascript:alert(1))', '') } : b));
+    expect((await admin.put(`/mailing/campaigns/${id}`, { title: 'Builder', content: { en: { subject: 'Blocks', preheader: '', blocks: safe } }, audience: { langs: [], tags: [] } })).status).toBe(200);
+    // sent emails carry the blocks and the campaign in the unsubscribe link
+    expect((await admin.post(`/mailing/campaigns/${id}/send`, {})).status).toBe(200);
+    await run();
+    expect(sent).toHaveLength(1);
+    expect(sent[0].html).toContain('Bootcamp in Ait Ourir');
+    expect(sent[0].headers!['List-Unsubscribe']).toContain(`?c=${id}`);
+    const url = sent[0].headers!['List-Unsubscribe'].slice(1, -1).replace('http://localhost:4400', '');
+    expect((await h.app.request(url, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'List-Unsubscribe=One-Click' })).status).toBe(200);
+    expect((await admin.get(`/mailing/campaigns/${id}`)).body.report).toEqual({ unsubscribes: 1 });
+  });
+
+  it('only links https and mailto, and keeps placeholders out of the text', () => {
+    expect(inlineHtml('[a](http://x.org) [b](mailto:a@b.org)', '#000')).toBe('[a](http://x.org) <a href="mailto:a@b.org" target="_blank" style="color:#000;text-decoration:underline">b</a>');
+    const r = renderBlocks([{ id: 'x', type: 'columns', text: 'Side text', mediaId: '00000000-0000-4000-8000-000000000001', alt: 'A photo', side: 'right' }], { lang: 'en', img: (i, w) => `https://s/${i}-${w}.jpg`, readMore: 'Read more' });
+    expect(r.html).toContain('max-width:288px'); expect(r.html).toContain('https://s/00000000-0000-4000-8000-000000000001-416.jpg'); expect(r.text).toContain('[A photo]');
+  });
+
+  it('serves campaign images as JPEG, and nothing else', async () => {
+    const [m] = await h.db.insert(media).values({ originalName: 'p.png', storageKey: 'mailtestimg', mime: 'image/png', width: 1200, height: 800, bytes: 1, alt: 'Young people at a workshop' }).returning();
+    mkdirSync(h.cfg.mediaDir, { recursive: true });
+    writeFileSync(join(h.cfg.mediaDir, 'mailtestimg.orig.png'), await sharp({ create: { width: 1200, height: 800, channels: 4, background: { r: 10, g: 120, b: 90, alpha: 0.5 } } }).png().toBuffer());
+    expect((await h.app.request(`/mail/v1/img/${m.id}-1024.jpg`)).status).toBe(404);   // not in any campaign yet
+    const id = await draft({ en: { subject: 'Photo', blocks: [{ id: 'i', type: 'image', mediaId: m.id, alt: '', caption: '', href: '' }, { id: 't', type: 'text', text: 'Hello there.' }] } });
+    const r = await h.app.request(`/mail/v1/img/${m.id}-1024.jpg`);
+    expect(r.status).toBe(200); expect(r.headers.get('content-type')).toBe('image/jpeg');
+    const meta = await sharp(Buffer.from(await r.arrayBuffer())).metadata();
+    expect(meta).toMatchObject({ format: 'jpeg', width: 1024 });
+    expect((await h.app.request(`/mail/v1/img/${m.id}-999.jpg`)).status).toBe(404);
+    // a picture without a description can't be sent
+    const c = (await admin.get(`/mailing/campaigns/${id}`)).body;
+    expect(c.checks.find((x: any) => x.key === 'alt')).toMatchObject({ ok: false, required: true });
+    expect((await admin.post(`/mailing/campaigns/${id}/send`, {})).status).toBe(422);
+  });
+
+  it('shows a pre-send checklist, including the test sent after the last edit', async () => {
+    await h.db.insert(newsletterSubscribers).values([{ email: 'a@example.org', status: 'subscribed', consentAt: new Date(), confirmedAt: new Date(), lang: 'ar' }]);
+    const id = await draft({ en: { subject: 'Hi', preheader: 'Short', blocks: [{ id: 't', type: 'text', text: 'See [this](http://insecure.example.org).' }] } });
+    let ck = Object.fromEntries((await admin.get(`/mailing/campaigns/${id}`)).body.checks.map((x: any) => [x.key, x]));
+    expect(ck.links.ok).toBe(false); expect(ck.subject.ok).toBe(false);   // "Hi" is too short
+    expect(ck.unsubscribe.ok).toBe(true); expect(ck.audience.ok).toBe(true); expect(ck.test.ok).toBe(false);
+    expect(ck.languages).toMatchObject({ ok: false, required: false });   // an Arabic reader would get English
+    await admin.put(`/mailing/campaigns/${id}`, { title: 'Builder', content: { en: { subject: 'Our news', preheader: 'Short', blocks: [{ id: 't', type: 'text', text: 'See [this](https://afcdfoundation.com).' }] } }, audience: { langs: [], tags: [] } });
+    expect((await admin.post(`/mailing/campaigns/${id}/test`, { lang: 'en' })).status).toBe(200);
+    ck = Object.fromEntries((await admin.get(`/mailing/campaigns/${id}`)).body.checks.map((x: any) => [x.key, x]));
+    expect(ck.links.ok).toBe(true); expect(ck.subject.ok).toBe(true); expect(ck.test.ok).toBe(true);
+  });
+
+  it('schedules in Morocco time', async () => {
+    await h.db.insert(newsletterSubscribers).values({ email: 'm@example.org', status: 'subscribed', consentAt: new Date(), confirmedAt: new Date() });
+    const id = await draft({ en: { subject: 'Later', blocks: [{ id: 't', type: 'text', text: 'A fake message for later.' }] } });
+    const r = await admin.post(`/mailing/campaigns/${id}/send`, { atLocal: '2027-10-15T10:00' });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body.scheduledAt).toBe(zonedToUtc('2027-10-15T10:00', 'Africa/Casablanca')!.toISOString());   // whatever Morocco's offset is then (tz database)
+    expect(r.body.scheduledLocal).toBe('2027-10-15T10:00');
+    expect((await admin.post(`/mailing/campaigns/${(await draft({ en: { subject: 'Bad', blocks: [{ id: 't', type: 'text', text: 'Bad date here.' }] } }))}/send`, { atLocal: '2027-13-40T10:00' })).status).toBe(422);
+  });
+
+  it('fills a campaign from a template in three languages', async () => {
+    expect((await admin.get('/mailing/templates')).body.map((t: any) => t.key)).toEqual(['monthly', 'call', 'event', 'thanks']);
+    const t = (await admin.post('/mailing/templates/monthly')).body;
+    expect(t.en.subject).toBe('This month at AFCD'); expect(t.fr.subject).toBe('Ce mois-ci à l’AFCD'); expect(t.ar.subject).toBe('هذا الشهر في AFCD');
+    expect(t.en.blocks.map((b: any) => b.type)).toEqual(['text', 'divider', 'text', 'button']);   // nothing live on the test site
+    expect(t.ar.blocks.at(-1).url).toMatch(/\/ar\/$/);
+    expect((await ed.post('/mailing/templates/monthly')).status).toBe(403);
+    expect(Array.isArray((await admin.get('/mailing/sources?lang=fr')).body)).toBe(true);
   });
 });

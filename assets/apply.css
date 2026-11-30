@@ -315,3 +315,20 @@ html.ap-focus .ap-banner .ap-exit { margin-inline-start: auto; }
 /* live word count under a long answer with word limits */
 .ap-words { margin: -2px 0 0; font-size: 13px; color: var(--ac-muted); font-variant-numeric: tabular-nums; }
 .ap-words.ok { color: #115E59; }
+
+/* choice grid: a table on wide screens; on a phone each statement stacks its choices */
+.ap-gridwrap { overflow-x: auto; }
+.ap-grid { width: 100%; border-collapse: collapse; font-size: 15px; }
+.ap-grid th, .ap-grid td { padding: 10px 8px; border-bottom: 1px solid var(--ac-line); text-align: center; vertical-align: middle; }
+.ap-grid thead th { font-size: 13px; font-weight: 600; color: #57534e; }
+.ap-grid tbody th { text-align: start; font-weight: 500; }
+.ap-grid-cell { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
+.ap-grid-cell input { width: 20px; height: 20px; margin: 0; accent-color: #111; }
+.ap-grid-l { display: none; }
+@media (max-width: 640px) {
+  .ap-grid thead { display: none; }
+  .ap-grid, .ap-grid tbody, .ap-grid tr, .ap-grid th, .ap-grid td { display: block; width: auto; }
+  .ap-grid tr { padding: 10px 0; border-bottom: 1px solid var(--ac-line); }
+  .ap-grid th, .ap-grid td { border: 0; padding: 4px 0; text-align: start; }
+  .ap-grid-l { display: inline; }
+}

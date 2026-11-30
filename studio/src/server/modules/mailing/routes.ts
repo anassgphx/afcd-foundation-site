@@ -8,6 +8,9 @@ import { LANGS } from './i18n.ts';
 import * as MS from './service.ts';
 import * as CP from './campaigns.ts';
 import * as Q from './queue.ts';
+import * as SRC from './sources.ts';
+import { isLang } from './i18n.ts';
+import { AppError } from '../../http.ts';
 
 export function registerMailingRoutes(api: Hono<Env>) {
   const me = (c: { var: Env['Variables'] }) => ({ id: c.var.user!.id, email: c.var.user!.email });
@@ -47,7 +50,23 @@ export function registerMailingRoutes(api: Hono<Env>) {
     const tags = Array.isArray(b.tags) ? b.tags.filter((t): t is string => typeof t === 'string').slice(0, 20) : [];
     return c.json(await CP.audienceCount(c.var.db, { langs, tags }));
   });
-  api.get('/mailing/campaigns/:id', perm('mailing.read'), async (c) => c.json(await CP.get(c.var.db, c.req.param('id'))));
+  api.get('/mailing/campaigns/:id', perm('mailing.read'), async (c) => c.json(await CP.get(c.var.db, c.var.cfg, c.req.param('id'))));
+  // live preview of unsaved edits of one language version
+  api.post('/mailing/campaigns/:id/preview', perm('mailing.read'), async (c) => {
+    const b = await c.req.json().catch(() => ({})) as { lang?: string; version?: unknown };
+    return c.json(await CP.preview(c.var.db, c.var.cfg, c.req.param('id'), isLang(b.lang) ? b.lang : 'en', b.version));
+  });
+  // "Insert from the website" and starting points (templates), from what is live on the website
+  api.get('/mailing/sources', perm('mailing.read'), async (c) => {
+    const lang = c.req.query('lang'); return c.json(await SRC.sources(c.var.db, c.var.cfg, c.var.publisher, isLang(lang) ? lang : 'en'));
+  });
+  api.get('/mailing/templates', perm('mailing.read'), (c) => c.json(SRC.TEMPLATES.map((k) => ({ key: k, ...SRC.TEMPLATE_LABEL[k] }))));
+  api.post('/mailing/templates/:key', perm('mailing.manage'), async (c) => {
+    const key = c.req.param('key') as SRC.TemplateKey;
+    if (!SRC.TEMPLATES.includes(key)) throw new AppError(404, 'Unknown template.');
+    const [en, fr, ar] = await Promise.all((['en', 'fr', 'ar'] as const).map((l) => SRC.starter(c.var.db, c.var.cfg, c.var.publisher, key, l)));
+    return c.json({ en, fr, ar });
+  });
   api.put('/mailing/campaigns/:id', perm('mailing.manage'), async (c) => c.json(await CP.save(c.var.db, me(c), c.req.param('id'), await c.req.json())));
   api.delete('/mailing/campaigns/:id', perm('mailing.manage'), async (c) => { await CP.remove(c.var.db, me(c), c.req.param('id')); return c.json({ ok: true }); });
   api.post('/mailing/campaigns/:id/duplicate', perm('mailing.manage'), async (c) => c.json(await CP.duplicate(c.var.db, me(c), c.req.param('id'))));

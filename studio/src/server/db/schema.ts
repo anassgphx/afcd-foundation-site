@@ -643,7 +643,7 @@ export const newsletterSubscribers = pgTable('newsletter_subscribers', {
 }, (t) => [uniqueIndex('newsletter_email_uq').on(t.email), uniqueIndex('newsletter_token_uq').on(t.token), index('newsletter_status_idx').on(t.status, t.createdAt)]);
 
 export type CampaignLang = 'en' | 'fr' | 'ar';
-export type CampaignVersion = { subject: string; preheader: string; heading: string; body: string; buttonLabel: string; buttonUrl: string };
+export type CampaignVersion = { subject: string; preheader: string; heading: string; body: string; buttonLabel: string; buttonUrl: string; blocks?: unknown[] };   // blocks: modules/mailing/blocks.ts
 export type CampaignAudience = { langs: CampaignLang[]; tags: string[] };   // empty = everyone subscribed
 export const newsletterCampaigns = pgTable('newsletter_campaigns', {
   id: id(),

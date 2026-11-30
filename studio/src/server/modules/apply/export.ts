@@ -7,7 +7,7 @@ import type { DB } from '../../db/client.ts';
 import { applyCalls, applyDecisions, applyFormVersions, applySubmissions, users } from '../../db/schema.ts';
 import { AppError } from '../../http.ts';
 import { audit, type Actor } from '../../audit.ts';
-import { FIELD_TYPES, evaluate, t, type Field, type FileRef, type FormDef } from './engine.ts';
+import { FIELD_TYPES, evaluate, optionLabel, t, type Field, type FileRef, type FormDef } from './engine.ts';
 import { S, workbook, type Cell, type Sheet, type Tone } from './xlsx.ts';
 import * as R from './responses.ts';
 import { DECISIONS, ELIGIBILITY_STATES, OUTCOMES, STAGES, type StageDef } from './stages.ts';
@@ -27,7 +27,7 @@ function local(d: Date, tz: string) {
 export function answer(f: Field, v: unknown): Cell {
   if (v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length)) return '';
   if (typeof v === 'boolean') return f.type === 'consent' ? (v ? 'Agreed' : 'Not agreed') : v ? 'Yes' : 'No';
-  const opt = (x: string) => t(f.config?.options?.find((o) => o.value === x)?.label) || x;
+  const opt = (x: string) => optionLabel(f, x);
   if (f.type === 'file') return (v as FileRef[]).map((x) => x.name).join(', ');
   if (Array.isArray(v)) return (v as string[]).map(opt).join(', ');
   if (typeof v === 'number') return v;

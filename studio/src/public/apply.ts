@@ -1,7 +1,7 @@
 // AFCD Apply public form (built to ../assets/apply.js by `npm run build:apply`). Renders the call's published form with
 // the same engine the server runs, saves a draft as the applicant types, and never says "submitted" unless the server
 // answered with a reference. Plain DOM, text nodes only: nothing from the form or the server is inserted as HTML.
-import { evaluate, FIELD_TYPES, FILE_TYPES, scaleRange, t, validate, wordCount, type Answers, type Field, type FileRef, type FormDef, type Lang } from '../server/modules/apply/engine.ts';
+import { evaluate, FIELD_TYPES, FILE_TYPES, gridPair, optionLabel, scaleRange, t, validate, wordCount, type Answers, type Field, type FileRef, type FormDef, type Lang } from '../server/modules/apply/engine.ts';
 
 import { daysLeftText } from './days-left.ts';
 type Lng = 'en' | 'fr' | 'ar';
@@ -297,6 +297,18 @@ function boot() {
       case 'time':
         control = h('input', { id, className: 'ap-input ap-short', type: 'time', 'aria-describedby': describedby, value: typeof val === 'string' ? val : '' });
         control.addEventListener('change', (e) => set((e.target as HTMLInputElement).value || null)); break;
+      case 'grid': {
+        // a table: one row per statement, one radio per column; on a phone each row stacks its choices (CSS)
+        const cur = new Map((Array.isArray(val) ? (val as string[]) : []).map((x) => [x.slice(0, x.indexOf(':')), x]));
+        const save = () => set((c.rows ?? []).map((r) => cur.get(r.value)).filter(Boolean));
+        control = h('div', { className: 'ap-gridwrap', id },
+          h('table', { className: 'ap-grid', 'aria-describedby': describedby },
+            h('thead', {}, h('tr', {}, h('td', {}), ...(c.options ?? []).map((o) => h('th', { scope: 'col' }, t(o.label, lang))))),
+            h('tbody', {}, ...(c.rows ?? []).map((r) => h('tr', { role: 'radiogroup', 'aria-label': t(r.label, lang) }, h('th', { scope: 'row' }, t(r.label, lang)),
+              ...(c.options ?? []).map((o) => { const pair = gridPair(r.value, o.value); const x = h('input', { type: 'radio', name: `${id}-${r.value}`, checked: cur.get(r.value) === pair, 'aria-label': `${t(r.label, lang)}: ${t(o.label, lang)}` });
+                x.addEventListener('change', () => { cur.set(r.value, pair); save(); }); return h('td', { 'data-label': t(o.label, lang) }, h('label', { className: 'ap-grid-cell' }, x, h('span', { className: 'ap-grid-l' }, t(o.label, lang)))); }))))));
+        break;
+      }
       case 'linear_scale': case 'rating': {
         // one radio per whole number; a rating shows stars filled up to the choice
         const [lo, hi] = scaleRange(f), star = f.type === 'rating';
@@ -380,7 +392,7 @@ function boot() {
     const show = (f: Field, v: unknown) => {
       if (v === undefined) return '—';
       if (typeof v === 'boolean') return u(v ? 'yes' : 'no');
-      const opt = (x: string) => t(f.config?.options?.find((o) => o.value === x)?.label, lang) || x;
+      const opt = (x: string) => optionLabel(f, x, lang);
       if (Array.isArray(v)) return v.map((x) => (typeof x === 'string' ? opt(x) : (x as FileRef).name)).join(', ');
       return typeof v === 'string' && f.config?.options ? opt(v) : String(v);
     };

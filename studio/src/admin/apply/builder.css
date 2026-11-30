@@ -207,3 +207,11 @@
 .vc-g li ul { margin: 4px 0 0; padding-left: 16px; color: var(--ink-2); }
 .vc-tag { align-self: start; justify-self: start; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; }
 .vc-added .vc-tag { background: #EAF7EE; color: #166534; } .vc-removed .vc-tag { background: #FDEEEE; color: #B42318; } .vc-changed .vc-tag { background: #EAF2FF; color: #1D4ED8; }
+
+/* choice grid */
+.fv-gridwrap { overflow-x: auto; }
+.fv-grid { border-collapse: collapse; min-width: 100%; font-size: var(--fs-sm); }
+.fv-grid th, .fv-grid td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: center; }
+.fv-grid thead th { font-weight: 600; color: var(--muted); }
+.fv-grid tbody th { text-align: left; font-weight: 500; }
+.fv-grid input { width: 18px; height: 18px; accent-color: var(--ink); }

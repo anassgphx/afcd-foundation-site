@@ -8,6 +8,7 @@ import { api, del, patch, post, put } from '../api.ts';
 import { Icon, Link, Modal, ago, fmtDate, navigate, useCan, useMe, usePath, useToast } from '../ui.tsx';
 import { EmptyState, useUrlState } from '../DataTable.tsx';
 import { Loading } from './Dashboard.tsx';
+import { CampaignEditor } from './MailingEditor.tsx';
 
 type Lang = 'en' | 'fr' | 'ar';
 type SubStatus = 'unconfirmed' | 'subscribed' | 'unsubscribed' | 'bounced';
@@ -46,7 +47,7 @@ const Glyph = ({ n: k, ...p }: { n: string } & React.SVGProps<SVGSVGElement>) =>
 export function MailingPage() {
   const path = usePath();
   const m = path.match(/^\/studio\/mailing\/campaigns\/([0-9a-f-]{36})/);
-  if (m) return <CampaignEditor id={m[1]} />;
+  if (m) return <CampaignEditor id={m[1]} MailNotice={MailNotice} Delivery={Delivery} />;
   const tab = path.startsWith('/studio/mailing/subscribers') ? 'subscribers' : path.startsWith('/studio/mailing/campaigns') ? 'campaigns' : 'overview';
   return <div className="nl-page">
     <div className="page-h">
@@ -367,177 +368,7 @@ function CampaignsTab() {
   </div>;
 }
 
-// ================================================================ Campaign editor
-const EMPTY: Version = { subject: '', preheader: '', heading: '', body: '', buttonLabel: '', buttonUrl: '' };
-function CampaignEditor({ id }: { id: string }) {
-  const can = useCan(); const toast = useToast(); const me = useMe();
-  const [c, setC] = useState<Campaign | null>(null);
-  const [draft, setDraft] = useState<{ title: string; content: Partial<Record<Lang, Version>>; audience: { langs: Lang[]; tags: string[] } } | null>(null);
-  const [lang, setLang] = useState<Lang>('en');
-  const [saved, setSaved] = useState<'saved' | 'saving' | 'dirty' | 'error'>('saved');
-  const [tags, setTags] = useState<string[]>([]);
-  const [count, setCount] = useState<{ total: number; byLang: Record<Lang, number> } | null>(null);
-  const [dialog, setDialog] = useState<null | 'send' | 'stop' | 'delete'>(null);
-  const [mail, setMail] = useState<Queue | null>(null);
-  const [pvKey, setPvKey] = useState(0);
-  const load = useCallback(() => api<Campaign>(`/mailing/campaigns/${id}`).then((x) => { setC(x); setDraft({ title: x.title, content: x.content, audience: x.audience }); setCount(x.audienceCount ?? null); setPvKey((k) => k + 1); }).catch((e) => toast(e.message, true)), [id]);
-  useEffect(() => { load(); api<Overview>('/mailing/overview').then((o) => { setTags(o.facets.tags.map((t) => t.tag)); setMail(o.queue); }).catch(() => undefined); }, [load]);
-  const editable = c?.status === 'draft' && can('mailing.manage');
-
-  // autosave (drafts only), then refresh the preview and the audience count
-  const first = useRef(true);
-  useEffect(() => {
-    if (!draft || !editable) return;
-    if (first.current) { first.current = false; return; }
-    setSaved('dirty');
-    const t = setTimeout(async () => {
-      setSaved('saving');
-      try { const x = await put<Campaign>(`/mailing/campaigns/${id}`, draft); setC((p) => ({ ...p!, ...x, audienceCount: p?.audienceCount })); setSaved('saved'); setPvKey((k) => k + 1); }
-      catch (e) { setSaved('error'); toast((e as Error).message, true); }
-    }, 700);
-    return () => clearTimeout(t);
-  }, [draft]);
-  useEffect(() => { if (draft) post('/mailing/audience', draft.audience).then(setCount).catch(() => undefined); }, [JSON.stringify(draft?.audience)]);
-  // a sending campaign: refresh its numbers every few seconds
-  useEffect(() => { if (c?.status !== 'sending') return; const t = setInterval(load, 5000); return () => clearInterval(t); }, [c?.status, load]);
-
-  if (!c || !draft) return <div className="card"><Loading /></div>;
-  const v = { ...EMPTY, ...(draft.content[lang] ?? {}) };
-  const setV = (k: keyof Version, val: string) => setDraft({ ...draft, content: { ...draft.content, [lang]: { ...v, [k]: val } } });
-  const rtl = lang === 'ar';
-  const hasLang = (l: Lang) => !!(draft.content[l]?.subject?.trim() || draft.content[l]?.body?.trim());
-  const toggleAud = (k: 'langs' | 'tags', x: string) => { const cur = draft.audience[k] as string[]; setDraft({ ...draft, audience: { ...draft.audience, [k]: cur.includes(x) ? cur.filter((y) => y !== x) : [...cur, x] } }); };
-  const sentLike = c.status !== 'draft';
-
-  return <div className="nl-page nl-editor">
-    <div className="nl-ed-bar">
-      <Link to="/studio/mailing/campaigns" className="btn btn-ghost btn-sm"><Icon n="chev" style={{ transform: 'rotate(180deg)' }} />Campaigns</Link>
-      {editable ? <input className="input nl-title" aria-label="Campaign name (only you see it)" value={draft.title} maxLength={120} onChange={(e) => setDraft({ ...draft, title: e.target.value })} /> : <h1 className="nl-title-ro">{c.title}</h1>}
-      <span className={`nl-st c-${c.status}`}>{C_LABEL[c.status]}</span>
-      {editable && <span className={`nl-save ${saved}`} aria-live="polite">{saved === 'saved' ? 'Saved' : saved === 'saving' ? 'Saving…' : saved === 'dirty' ? 'Editing…' : 'Not saved'}</span>}
-      <span className="nl-grow" />
-      {can('mailing.manage') && <button className="btn btn-sm" onClick={async () => { try { const d = await post<Campaign>(`/mailing/campaigns/${id}/duplicate`); navigate(`/studio/mailing/campaigns/${d.id}`); } catch (e) { toast((e as Error).message, true); } }}><Glyph n="copy" />Duplicate</button>}
-      {can('mailing.manage') && (c.status === 'draft' || c.status === 'cancelled') && <button className="btn btn-sm btn-ghost btn-danger" onClick={() => setDialog('delete')} aria-label="Delete campaign"><Glyph n="trash" /></button>}
-      {can('mailing.send') && c.status === 'draft' && <button className="btn btn-primary" onClick={() => setDialog('send')} disabled={saved === 'saving' || saved === 'dirty'}><Icon n="send" />Send or schedule</button>}
-      {can('mailing.send') && (c.status === 'scheduled' || c.status === 'sending') && <button className="btn" onClick={() => setDialog('stop')}><Glyph n="stop" />{c.status === 'scheduled' ? 'Unschedule' : 'Stop sending'}</button>}
-    </div>
-    {mail && <MailNotice q={mail} />}
-    {c.status === 'scheduled' && c.scheduledAt && <div className="nl-notice info"><Glyph n="clock" /><div><b>Scheduled for {fmtDate(c.scheduledAt)}.</b> Unschedule it to make changes.</div></div>}
-    {sentLike && c.status !== 'scheduled' && <Delivery c={c} onChange={load} />}
-
-    <div className="nl-ed-grid">
-      <div className="nl-ed-form">
-        <section className="card">
-          <div className="card-h nl-lang-tabs" role="tablist" aria-label="Language version">
-            {LANGS.map(([l, label]) => <button key={l} role="tab" aria-selected={lang === l} className={lang === l ? 'on' : ''} onClick={() => setLang(l)}>
-              {label}{l === 'en' ? <em>required</em> : hasLang(l) ? <i className="nl-dot" aria-label="written" /> : <em>optional</em>}</button>)}
-          </div>
-          <div className="card-b nl-form">
-            {lang !== 'en' && !hasLang(lang) && <p className="nl-hint nl-span">People who chose {LANGS.find((x) => x[0] === lang)![1]} get the English version until you write this one.</p>}
-            <Fld label="Subject" count={[v.subject.length, 200]} span><input className="input" dir={rtl ? 'rtl' : 'ltr'} lang={lang} disabled={!editable} value={v.subject} maxLength={200} onChange={(e) => setV('subject', e.target.value)} placeholder={rtl ? 'أخبار AFCD لشهر…' : lang === 'fr' ? 'Les nouvelles de l’AFCD…' : 'AFCD news: …'} /></Fld>
-            <Fld label="Preview text" hint="Shown after the subject in most inboxes." span><input className="input" dir={rtl ? 'rtl' : 'ltr'} lang={lang} disabled={!editable} value={v.preheader} maxLength={200} onChange={(e) => setV('preheader', e.target.value)} /></Fld>
-            <Fld label="Heading" span><input className="input" dir={rtl ? 'rtl' : 'ltr'} lang={lang} disabled={!editable} value={v.heading} maxLength={200} onChange={(e) => setV('heading', e.target.value)} /></Fld>
-            <Fld label="Message" hint="Plain text. A blank line starts a new paragraph; https:// links become clickable; a line with --- draws a divider." span>
-              <textarea className="textarea nl-body" dir={rtl ? 'rtl' : 'ltr'} lang={lang} disabled={!editable} value={v.body} maxLength={20000} onChange={(e) => setV('body', e.target.value)} rows={14} /></Fld>
-            <Fld label="Button label" hint="Optional"><input className="input" dir={rtl ? 'rtl' : 'ltr'} lang={lang} disabled={!editable} value={v.buttonLabel} maxLength={60} onChange={(e) => setV('buttonLabel', e.target.value)} placeholder={rtl ? 'اقرأ المزيد' : lang === 'fr' ? 'Lire la suite' : 'Read more'} /></Fld>
-            <Fld label="Button link"><input className="input" dir="ltr" disabled={!editable} value={v.buttonUrl} maxLength={500} onChange={(e) => setV('buttonUrl', e.target.value)} placeholder="https://afcdfoundation.com/…" /></Fld>
-            <p className="nl-hint nl-span">Every email ends with your organisation’s footer and a one-click unsubscribe link in the reader’s language.</p>
-          </div>
-        </section>
-        <section className="card">
-          <div className="card-h"><h2 className="nl-h2">Audience</h2><span className="muted">{count ? <><b className="nl-count">{plural(count.total, 'person', 'people')}</b> subscribed</> : '…'}</span></div>
-          <div className="card-b nl-aud">
-            <div><span className="nl-lbl">Languages</span><div className="nl-chips">
-              <button disabled={!editable} className={`nl-chip ${draft.audience.langs.length === 0 ? 'on' : ''}`} onClick={() => setDraft({ ...draft, audience: { ...draft.audience, langs: [] } })}>Everyone</button>
-              {LANGS.map(([l, label]) => <button key={l} disabled={!editable} className={`nl-chip ${draft.audience.langs.includes(l) ? 'on' : ''}`} aria-pressed={draft.audience.langs.includes(l)} onClick={() => toggleAud('langs', l)}>{label}{count ? <em>{n(count.byLang[l])}</em> : null}</button>)}
-            </div></div>
-            <div><span className="nl-lbl">Tags <small className="muted">people with any of these</small></span><div className="nl-chips">
-              {tags.length === 0 && <span className="muted">No tags yet. Add tags to people in Subscribers to send to a group.</span>}
-              {tags.map((t) => <button key={t} disabled={!editable} className={`nl-chip ${draft.audience.tags.includes(t) ? 'on' : ''}`} aria-pressed={draft.audience.tags.includes(t)} onClick={() => toggleAud('tags', t)}>{t}</button>)}
-            </div></div>
-            <p className="nl-hint">Only people who confirmed their subscription are included. Each person gets their own email; nobody sees anyone else’s address.</p>
-          </div>
-        </section>
-        {c.problems.length > 0 && c.status === 'draft' && <section className="card nl-problems"><div className="card-b"><b>Before sending</b><ul>{c.problems.map((p) => <li key={p}>{p}</li>)}</ul></div></section>}
-      </div>
-      <Preview id={id} k={pvKey} lang={lang} canTest={can('mailing.send') && !!mail?.mailReady} me={me.user.email} />
-    </div>
-
-    {dialog === 'send' && <SendDialog c={c} count={count} queue={mail} onClose={() => setDialog(null)} onDone={load} />}
-    {dialog === 'stop' && <Modal title={c.status === 'scheduled' ? 'Unschedule this campaign?' : 'Stop sending?'} size="sm" onClose={() => setDialog(null)} footer={<><button className="btn" onClick={() => setDialog(null)}>Keep going</button>
-      <button className="btn btn-danger" onClick={async () => { try { await post(`/mailing/campaigns/${id}/cancel`); toast(c.status === 'scheduled' ? 'Unscheduled: back to draft' : 'Stopped'); setDialog(null); load(); } catch (e) { toast((e as Error).message, true); } }}>{c.status === 'scheduled' ? 'Unschedule' : 'Stop sending'}</button></>}>
-      <div className="modal-b"><p>{c.status === 'scheduled' ? 'It goes back to a draft you can edit and schedule again.' : `Emails already sent can’t be recalled. The ${n(c.stats.queued)} not sent yet are cancelled.`}</p></div></Modal>}
-    {dialog === 'delete' && <Modal title="Delete this campaign?" size="sm" onClose={() => setDialog(null)} footer={<><button className="btn" onClick={() => setDialog(null)}>Cancel</button>
-      <button className="btn btn-danger" onClick={async () => { try { await del(`/mailing/campaigns/${id}`); toast('Campaign deleted'); navigate('/studio/mailing/campaigns'); } catch (e) { toast((e as Error).message, true); } }}>Delete</button></>}>
-      <div className="modal-b"><p>“{c.title}” and its text in every language will be deleted.</p></div></Modal>}
-  </div>;
-}
-
-const Fld = ({ label, hint, count, span, children }: { label: string; hint?: string; count?: [number, number]; span?: boolean; children: ReactNode }) =>
-  <label className={`field${span ? ' nl-span' : ''}`}><span>{label}{count && count[0] > count[1] * 0.8 ? <em> {count[0]} / {count[1]}</em> : null}</span>{children}{hint && <small>{hint}</small>}</label>;
-
-function Preview({ id, k, lang: initial, canTest, me }: { id: string; k: number; lang: Lang; canTest: boolean; me: string }) {
-  const toast = useToast();
-  const [lang, setLang] = useState<Lang>(initial);
-  useEffect(() => setLang(initial), [initial]);
-  const [device, setDevice] = useState<'desktop' | 'phone'>('desktop');
-  const [pv, setPv] = useState<{ html: string; subject: string; lang: Lang; empty: boolean } | null>(null);
-  const [busy, setBusy] = useState(false);
-  useEffect(() => { api<typeof pv>(`/mailing/campaigns/${id}/preview?lang=${lang}`).then(setPv).catch(() => undefined); }, [id, k, lang]);
-  async function test() {
-    setBusy(true);
-    try { const r = await post<{ to: string; lang: Lang }>(`/mailing/campaigns/${id}/test`, { lang }); toast(`Test (${LANG_SHORT[r.lang]}) sent to ${r.to}`); } catch (e) { toast((e as Error).message, true); } finally { setBusy(false); }
-  }
-  return <aside className="card nl-preview">
-    <div className="card-h nl-pv-h">
-      <div className="seg" role="group" aria-label="Device"><button className={device === 'desktop' ? 'on' : ''} onClick={() => setDevice('desktop')}><Icon n="monitor" /> Desktop</button><button className={device === 'phone' ? 'on' : ''} onClick={() => setDevice('phone')}><Glyph n="phone" /> Phone</button></div>
-      <div className="seg" role="group" aria-label="Preview language">{LANGS.map(([l]) => <button key={l} className={lang === l ? 'on' : ''} onClick={() => setLang(l)}>{LANG_SHORT[l]}</button>)}</div>
-    </div>
-    <div className="nl-pv-meta"><span className="muted">Subject</span><b dir={pv?.lang === 'ar' ? 'rtl' : 'ltr'}>{pv?.subject || '—'}</b>{pv && pv.lang !== lang && !pv.empty && <small className="muted">No {LANGS.find((x) => x[0] === lang)![1]} version yet: showing English</small>}</div>
-    <div className={`nl-pv-stage ${device}`}>
-      {!pv ? <div className="skeleton" style={{ height: 200 }} /> : pv.empty ? <EmptyState icon="mail" text="Nothing to preview yet" sub="Write a subject and a message." />
-        : <iframe title="Email preview" sandbox="" srcDoc={pv.html} />}
-    </div>
-    {canTest && <div className="nl-pv-f"><button className="btn" disabled={busy || !pv || pv.empty} onClick={test}><Icon n="send" />{busy ? 'Sending…' : `Send a test to ${me}`}</button><small className="muted">Only you get it. Its unsubscribe link is a sample.</small></div>}
-  </aside>;
-}
-
-function SendDialog({ c, count, queue, onClose, onDone }: { c: Campaign; count: { total: number; byLang: Record<Lang, number> } | null; queue: Queue | null; onClose: () => void; onDone: () => void }) {
-  const toast = useToast();
-  const [when, setWhen] = useState<'now' | 'later'>('now');
-  const tomorrow = new Date(Date.now() + 864e5); tomorrow.setHours(9, 0, 0, 0);
-  const local = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
-  const [at, setAt] = useState(local(tomorrow));
-  const [ok, setOk] = useState(false); const [busy, setBusy] = useState(false); const [err, setErr] = useState('');
-  const total = count?.total ?? 0;
-  const minutes = queue ? Math.ceil(total / queue.pace.perMinute) : 0;
-  const overDay = queue ? total > Math.max(0, queue.pace.perDay - queue.sentLast24h) : false;
-  async function go() {
-    setBusy(true); setErr('');
-    try { await post(`/mailing/campaigns/${c.id}/send`, when === 'now' ? {} : { at: new Date(at).toISOString() }); toast(when === 'now' ? 'Sending started' : `Scheduled for ${fmtDate(new Date(at))}`); onDone(); onClose(); }
-    catch (e) { setErr((e as Error).message); setBusy(false); }
-  }
-  const blocked = c.problems.length > 0 || total === 0;
-  return <Modal title="Send this campaign" onClose={onClose} footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn btn-primary" disabled={busy || blocked || !ok} onClick={go}><Icon n="send" />{when === 'now' ? `Send to ${plural(total, 'person', 'people')}` : 'Schedule'}</button></>}>
-    <div className="modal-b nl-form">
-      <div className="nl-span nl-sum">
-        <div><span>Campaign</span><b>{c.title}</b></div>
-        <div><span>Recipients</span><b>{plural(total, 'person', 'people')}</b>{count && <small className="muted">{LANGS.filter(([l]) => count.byLang[l]).map(([l]) => `${LANG_SHORT[l]} ${n(count.byLang[l])}${l !== 'en' && !c.versions.includes(l) ? ' (get English)' : ''}`).join(' · ')}</small>}</div>
-        <div><span>Versions</span><b>{c.versions.map((v) => LANG_SHORT[v]).join(' · ') || '—'}</b></div>
-        {queue && total > 0 && <div><span>Takes about</span><b>{eta(minutes)}</b><small className="muted">{queue.pace.perMinute} a minute{overDay ? `; the daily limit of ${n(queue.pace.perDay)} means it continues tomorrow` : ''}</small></div>}
-      </div>
-      {c.problems.length > 0 && <ul className="nl-span nl-err">{c.problems.map((p) => <li key={p}>{p}</li>)}</ul>}
-      {total === 0 && <p className="nl-span nl-err">Nobody subscribed matches this audience.</p>}
-      <div className="nl-span nl-choices" role="radiogroup" aria-label="When">
-        <label className={`choice ${when === 'now' ? 'on' : ''}`}><input type="radio" checked={when === 'now'} onChange={() => setWhen('now')} /><span><b>Send now</b><small>Starts within a minute.</small></span></label>
-        <label className={`choice ${when === 'later' ? 'on' : ''}`}><input type="radio" checked={when === 'later'} onChange={() => setWhen('later')} /><span><b>Schedule</b><small>Your computer’s time zone.</small></span></label>
-      </div>
-      {when === 'later' && <label className="field nl-span"><span>Date and time</span><input className="input" type="datetime-local" value={at} min={local(new Date())} onChange={(e) => setAt(e.target.value)} /></label>}
-      <label className="check nl-span"><input type="checkbox" checked={ok} onChange={(e) => setOk(e.target.checked)} /><span>I checked the preview{c.versions.length > 1 ? ' of every language' : ''} and sent myself a test.</span></label>
-      {err && <p className="nl-err nl-span" role="alert">{err}</p>}
-    </div>
-  </Modal>;
-}
+// ================================================================ Campaign editor: pages/MailingEditor.tsx
 
 function Delivery({ c, onChange }: { c: Campaign; onChange: () => void }) {
   const can = useCan(); const toast = useToast();
@@ -563,7 +394,7 @@ function Delivery({ c, onChange }: { c: Campaign; onChange: () => void }) {
     {r && r.rows.length > 0 && <div className="nl-table-wrap"><table className="table nl-table">
       <thead><tr><th>Email</th><th>Language</th><th>Status</th><th className="nl-hide-s">When</th></tr></thead>
       <tbody>{r.rows.map((x) => <tr key={x.id}><td>{x.email}</td><td><span className="nl-lang-tag">{LANG_SHORT[x.lang] ?? x.lang}</span></td>
-        <td><span className={`nl-st m-${x.status}`}>{x.bounced ? 'bounced' : x.status}</span>{x.lastError && <small className="nl-err nl-block">{x.lastError}</small>}</td>
+        <td><span className={`nl-st m-${x.status}`}>{x.bounced ? 'bounced' : x.status}</span>{x.lastError && <small className="nl-err nl-note-block">{x.lastError}</small>}</td>
         <td className="nl-hide-s muted">{x.sentAt ? fmtDate(x.sentAt) : x.attempts ? `${x.attempts} attempt(s)` : '—'}</td></tr>)}</tbody>
     </table></div>}
     {r && r.total > r.pageSize && <div className="nl-pager"><span className="muted">{n((page - 1) * r.pageSize + 1)}–{n(Math.min(r.total, page * r.pageSize))} of {n(r.total)}</span>

@@ -79,13 +79,13 @@ export async function byToken(db: DB, token: string) {
   return s ?? null;
 }
 /** The person's own unsubscribe (link or one-click). Works whatever the current status; idempotent. */
-export async function unsubscribeByToken(db: DB, token: string, how: 'link' | 'one_click', now = new Date()) {
+export async function unsubscribeByToken(db: DB, token: string, how: 'link' | 'one_click', now = new Date(), campaignId: string | null = null) {
   const s = await byToken(db, token);
   if (!s) return null;
   if (s.status !== 'unsubscribed') {
     await db.update(S).set({ status: 'unsubscribed', unsubscribedAt: now, unsubscribeReason: how, confirmTokenHash: null, updatedAt: now }).where(eq(S.id, s.id));
     await cancelQueuedFor(db, [s.id], now);
-    await audit(db, null, 'mailing.unsubscribe', { type: 'subscriber', id: s.id }, how === 'one_click' ? 'A subscriber unsubscribed (one-click, from their email app)' : 'A subscriber unsubscribed from the link in an email');
+    await audit(db, null, 'mailing.unsubscribe', { type: 'subscriber', id: s.id }, how === 'one_click' ? 'A subscriber unsubscribed (one-click, from their email app)' : 'A subscriber unsubscribed from the link in an email', campaignId ? { campaign: campaignId } : undefined);
   }
   return s;
 }

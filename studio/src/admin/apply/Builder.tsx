@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Icon } from '../ui.tsx';
 import type { Answers, Field, FieldType, FormDef, Issue, Lang } from '../../server/modules/apply/engine.ts';
-import { FIELD_TYPES, allFields, analyze, evaluate, t, validate } from '../../server/modules/apply/engine.ts';
+import { FIELD_TYPES, allFields, analyze, evaluate, optionLabel, t, validate } from '../../server/modules/apply/engine.ts';
 import { FieldView, type Lng } from './FieldView.tsx';
 import { FieldInspector, PageInspector, RuleInspector, SettingsInspector, findField, ruleSummary, slugId, type Sel } from './Inspector.tsx';
 import { SimpleEditor, newField } from './SimpleForm.tsx';
@@ -306,7 +306,7 @@ function TestRun({ d, lang }: { d: FormDef; lang: Lng }) {
 const show = (v: unknown, f: Field, lang: Lng) => {
   if (v === undefined || v === null || v === '') return '—';
   if (typeof v === 'boolean') return v ? (lang === 'fr' ? 'Oui' : lang === 'ar' ? 'نعم' : 'Yes') : (lang === 'fr' ? 'Non' : lang === 'ar' ? 'لا' : 'No');
-  const opt = (x: string) => t(f.config?.options?.find((o) => o.value === x)?.label, lang) || x;
+  const opt = (x: string) => optionLabel(f, x, lang);
   if (Array.isArray(v)) return v.map((x) => typeof x === 'string' ? opt(x) : (x as { name: string }).name).join(', ');
   return typeof v === 'string' && f.config?.options ? opt(v) : String(v);
 };

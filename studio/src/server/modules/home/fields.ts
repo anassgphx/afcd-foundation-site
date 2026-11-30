@@ -57,6 +57,8 @@ const FIELD_LABEL: Record<string, string> = {
 const KEY_LABEL: Record<string, string> = {
   'head.kicker': 'Small label next to the breadcrumb', 'paths.kicker': 'Label above the paths', 'paths.note.title': 'Title', 'paths.note.text': 'Text', 'paths.note.link': 'Link',
   'calls.link': 'Where the card goes', 'calls.kicker': 'Small label', 'closing.kicker': 'Small label',
+  'news.share.kicker': 'Story box · small label', 'news.share.title': 'Story box · title', 'news.share.text': 'Story box · text',
+  'news.share.cta1': 'Story box · button', 'news.share.cta2': 'Story box · second link',
 };
 
 /** The stories of a participant-stories carousel as written in the page (see "stories" in lib/page-fields.mjs). */

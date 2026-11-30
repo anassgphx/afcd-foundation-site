@@ -2,6 +2,8 @@
 // version in their language, or English. Sent one email per person through the mailing queue (queue.ts), never with
 // CC/BCC lists. Sending or scheduling needs mailing.send; writing drafts needs mailing.manage.
 import { and, count, desc, eq, inArray, sql, type SQL } from 'drizzle-orm';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { z } from 'zod';
 import type { DB } from '../../db/client.ts';
 import type { Config } from '../../config.ts';
@@ -13,6 +15,10 @@ import { brand, compose, renderEmail, safeUrl } from '../settings/email-layout.t
 import { design } from '../settings/templates.ts';
 import { LANGS, WORDS, type Lang } from './i18n.ts';
 import { unsubscribeUrl } from './service.ts';
+import { blockProblems, blocksSchema, renderBlocks, okUrl, type Block } from './blocks.ts';
+import { imgUrl } from './images.ts';
+import { readMoreIn } from './sources.ts';
+import { utcToLocal, zonedToUtc } from '../apply/time.ts';
 
 type Me = NonNullable<Actor>;
 const C = newsletterCampaigns, M = newsletterMessages, S = newsletterSubscribers;
@@ -24,14 +30,18 @@ const oneLine = (max: number) => z.string().trim().max(max).refine((v) => !/[\r\
 const versionSchema = z.object({
   subject: oneLine(200).default(''), preheader: oneLine(200).default(''), heading: oneLine(200).default(''),
   body: z.string().trim().max(20_000).default(''), buttonLabel: oneLine(60).default(''), buttonUrl: z.string().trim().max(500).default(''),
+  blocks: blocksSchema.optional(),
 }).strict();
+export const TZ = 'Africa/Casablanca';   // schedules are entered and shown in Morocco time
+const LANG_NAME: Record<Lang, string> = { en: 'English', fr: 'French', ar: 'Arabic' };
 const saveSchema = z.object({
   title: z.string().trim().min(1, 'Give the campaign a name.').max(120),
   content: z.object({ en: versionSchema.optional(), fr: versionSchema.optional(), ar: versionSchema.optional() }).strict().default({}),
   audience: z.object({ langs: z.array(z.enum(LANGS)).max(3).default([]), tags: z.array(z.string().trim().toLowerCase().max(40)).max(20).default([]) }).strict().default({ langs: [], tags: [] }),
 }).strict();
 
-const filled = (v?: Partial<CampaignVersion>) => !!v && !!(v.subject?.trim() || v.body?.trim());
+const blocksOf = (v?: Partial<CampaignVersion>) => (v?.blocks ?? []) as Block[];
+const filled = (v?: Partial<CampaignVersion>) => !!v && !!(v.subject?.trim() || v.body?.trim() || blocksOf(v).length);
 /** The versions a campaign will actually send (English is required; French/Arabic only when written). */
 export function versions(c: Pick<Campaign, 'content'>) { return LANGS.filter((l) => filled(c.content[l])); }
 export const versionFor = (c: Pick<Campaign, 'content'>, lang: string): { lang: CampaignLang; v: CampaignVersion } => {
@@ -45,8 +55,9 @@ export function problems(c: Pick<Campaign, 'content' | 'audience'>): string[] {
   if (!filled(c.content.en)) out.push('Write the English version: every person without a version in their language gets it.');
   for (const l of LANGS) {
     const v = c.content[l]; if (!filled(v)) continue;
-    const name = { en: 'English', fr: 'French', ar: 'Arabic' }[l];
+    const name = LANG_NAME[l];
     if ((v!.subject ?? '').trim().length < 3) out.push(`${name}: add a subject.`);
+    if (blocksOf(v).length) { out.push(...blockProblems(blocksOf(v), name)); continue; }
     if ((v!.body ?? '').trim().length < 10) out.push(`${name}: write the message.`);
     if (v!.buttonUrl?.trim() && !safeUrl(v!.buttonUrl)) out.push(`${name}: the button link must start with https://.`);
     if (!!v!.buttonUrl?.trim() !== !!v!.buttonLabel?.trim()) out.push(`${name}: a button needs both a label and a link.`);
@@ -84,16 +95,58 @@ export async function stats(db: DB, ids: string[]) {
   }
   return out;
 }
-const view = (c: Campaign, st?: Record<string, number>) => ({ ...c, versions: versions(c), problems: problems(c), stats: st ?? { total: 0, queued: 0, sending: 0, sent: 0, failed: 0, skipped: 0, cancelled: 0, bounced: 0 } });
+const view = (c: Campaign, st?: Record<string, number>) => ({ ...c, scheduledLocal: c.scheduledAt ? utcToLocal(c.scheduledAt, TZ) : null, versions: versions(c), problems: problems(c), stats: st ?? { total: 0, queued: 0, sending: 0, sent: 0, failed: 0, skipped: 0, cancelled: 0, bounced: 0 } });
 
 export async function list(db: DB, limit = 200) {
   const rows = await db.select().from(C).orderBy(desc(C.updatedAt)).limit(limit);
   const st = await stats(db, rows.map((r) => r.id));
   return rows.map((r) => view(r, st.get(r.id)));
 }
-export async function get(db: DB, id: string) {
+export async function get(db: DB, cfg: Config, id: string) {
   const c = await load(db, id);
-  return { ...view(c, (await stats(db, [c.id])).get(c.id)), audienceCount: await audienceCount(db, c.audience) };
+  const aud = await audienceCount(db, c.audience);
+  return { ...view(c, (await stats(db, [c.id])).get(c.id)), audienceCount: aud, checks: await checklist(db, cfg, c, aud), report: await report(db, c) };
+}
+
+// ---------------------------------------------------------------- Pre-send checklist and report
+export type Check = { key: string; label: string; ok: boolean; required: boolean; detail: string };
+/** What the send dialog and the editor show before sending. Required items block sending; the others are advice. */
+export async function checklist(db: DB, cfg: Config, c: Campaign, aud: Awaited<ReturnType<typeof audienceCount>>): Promise<Check[]> {
+  const written = versions(c);
+  const all = written.flatMap((l) => blocksOf(c.content[l]).map((b) => ({ l, b })));
+  const noSubject = written.filter((l) => (c.content[l]?.subject ?? '').trim().length < 3);
+  const noPre = written.filter((l) => !(c.content[l]?.preheader ?? '').trim());
+  const noAlt = all.filter(({ b }) => 'mediaId' in b && b.mediaId && ('alt' in b ? b.alt : '').trim().length < 3);
+  const urls = all.flatMap(({ l, b }) => [
+    ...('url' in b && b.url ? [b.url] : []), ...('href' in b && b.href ? [b.href] : []),
+    ...('text' in b && typeof b.text === 'string' ? [...b.text.matchAll(/\[[^\]\n]{1,200}\]\(([^)\s]{0,500})\)/g)].map((m) => m[1]) : []),
+  ].map((u) => ({ l, u }))).concat(written.flatMap((l) => (c.content[l]?.buttonUrl ? [{ l, u: c.content[l]!.buttonUrl }] : [])));
+  const badLinks = urls.filter((x) => !okUrl(x.u));
+  const other = problems(c).filter((p) => !/subject|alt text|link/i.test(p));
+  const [lastTest] = await db.select({ at: auditLog.at }).from(auditLog).where(and(eq(auditLog.action, 'mailing.test'), eq(auditLog.entityId, c.id))).orderBy(desc(auditLog.at)).limit(1);
+  const tested = !!lastTest && lastTest.at >= c.updatedAt;
+  let unsub = false;
+  if (written.length) { try { const r = await render(db, cfg, c, 'en', { token: 'f'.repeat(64) }); unsub = r.text.includes('/mail/v1/unsubscribe/') && (r.html ?? r.text).includes('/mail/v1/unsubscribe/'); } catch { unsub = false; } }
+  const missing = (['fr', 'ar'] as const).filter((l) => !written.includes(l) && aud.byLang[l] > 0);
+  const names = (ls: readonly Lang[]) => ls.map((l) => LANG_NAME[l]).join(', ');
+  return [
+    { key: 'content', label: 'Message written', ok: written.includes('en') && !other.length, required: true, detail: other[0] ?? (written.includes('en') ? names(written) : 'Write the English version first.') },
+    { key: 'subject', label: 'Subject line', ok: written.length > 0 && !noSubject.length, required: true, detail: noSubject.length ? `Missing in ${names(noSubject)}.` : '' },
+    { key: 'preheader', label: 'Preview text', ok: written.length > 0 && !noPre.length, required: false, detail: noPre.length ? `Missing in ${names(noPre)}: inboxes show the first line instead.` : '' },
+    { key: 'alt', label: 'Images described (alt text)', ok: !noAlt.length, required: true, detail: noAlt.length ? `${noAlt.length} image(s) without a description.` : '' },
+    { key: 'links', label: 'Links valid', ok: !badLinks.length, required: true, detail: badLinks.length ? `${badLinks.length} link(s) don’t start with https://, e.g. “${badLinks[0].u.slice(0, 60)}”.` : `${urls.length} link(s) checked.` },
+    { key: 'unsubscribe', label: 'Unsubscribe link', ok: unsub, required: true, detail: unsub ? 'One-click unsubscribe in every email.' : 'The unsubscribe link is missing from the email.' },
+    { key: 'audience', label: 'Audience chosen', ok: aud.total > 0, required: true, detail: aud.total ? `${aud.total} subscribed ${aud.total === 1 ? 'person' : 'people'}.` : 'Nobody subscribed matches this audience.' },
+    { key: 'languages', label: 'Every language covered', ok: !missing.length, required: false, detail: missing.length ? missing.map((l) => `${aud.byLang[l]} ${LANG_NAME[l]} reader(s) will get English`).join('; ') + '.' : '' },
+    { key: 'test', label: 'Test sent to yourself', ok: tested, required: false, detail: tested ? 'You have been sent the current version.' : lastTest ? 'Edited since the last test: send another.' : 'Send yourself a test before sending.' },
+  ];
+}
+
+/** After sending: delivery from the outbox, and unsubscribes made from this campaign's link. */
+export async function report(db: DB, c: Pick<Campaign, 'id' | 'status'>) {
+  if (c.status === 'draft' || c.status === 'scheduled') return null;
+  const [{ unsubscribes }] = await db.select({ unsubscribes: count() }).from(auditLog).where(and(eq(auditLog.action, 'mailing.unsubscribe'), sql`${auditLog.meta}->>'campaign' = ${c.id}`));
+  return { unsubscribes };
 }
 export async function create(db: DB, me: Me, raw: unknown) {
   const r = saveSchema.safeParse(raw ?? {});
@@ -124,23 +177,51 @@ export async function remove(db: DB, me: Me, id: string) {
 }
 
 // ---------------------------------------------------------------- Rendering, preview, test
-export async function render(db: DB, cfg: Config, c: Pick<Campaign, 'content'>, lang: string, sub: { token: string } | null) {
-  const { lang: l, v } = versionFor(c, lang);
+const MARK = 'NLBLOCKS7Q2';   // stands in the layout's body for the rendered blocks
+/** The email for one person (or a preview when `sub` is null): blocks go into the branded layout's body. The unsubscribe
+ *  link carries the campaign, so the report can count who left after it. */
+export async function render(db: DB, cfg: Config, c: Pick<Campaign, 'content'> & { id?: string }, lang: string, sub: { token: string } | null, override?: CampaignVersion) {
+  const picked = versionFor(c, lang);
+  const l = override ? ((LANGS as readonly string[]).includes(lang) ? lang as Lang : 'en') : picked.lang;
+  const v = override ?? picked.v;
   const w = WORDS[l].footer;
-  const unsub = sub ? unsubscribeUrl(cfg, sub) : `${cfg.origin}/mail/v1/unsubscribe/preview`;
+  const q = c.id ? `?c=${c.id}` : '';
+  const unsub = sub ? `${unsubscribeUrl(cfg, sub)}${q}` : `${cfg.origin}/mail/v1/unsubscribe/preview`;
+  const blocks = blocksOf(v);
+  const rb = blocks.length ? renderBlocks(blocks, { lang: l, img: (id, width) => imgUrl(cfg, id, width), readMore: readMoreIn(l) }) : null;
+  const firstText = blocks.find((b): b is Extract<Block, { type: 'text' }> => b.type === 'text' && !!b.text)?.text.replace(/\s+/g, ' ').replace(/[*[\]]/g, '').slice(0, 150);
   const content = {
-    subject: v.subject, preheader: v.preheader || undefined, heading: v.heading || undefined, body: v.body, lang: l, signature: '',
-    button: v.buttonLabel && v.buttonUrl ? { label: v.buttonLabel, url: v.buttonUrl } : null,
+    subject: v.subject, preheader: v.preheader || (rb ? firstText : undefined) || undefined, heading: v.heading || undefined, body: rb ? MARK : v.body, lang: l, signature: '',
+    button: !rb && v.buttonLabel && v.buttonUrl ? { label: v.buttonLabel, url: v.buttonUrl } : null,
     unsubscribe: { url: unsub, text: w.text, label: w.label },
   };
-  return { lang: l, subject: v.subject, unsubscribe: unsub, ...(await compose(db, content)) };
+  const out = await compose(db, content);
+  if (rb) {
+    const html = out.html?.replace(new RegExp(`<p\\b[^>]*>${MARK}</p>`), rb.html);
+    if (out.html && html === out.html) throw new Error('The email layout changed: the newsletter blocks could not be placed. Nothing was sent.');
+    return { lang: l, subject: v.subject, unsubscribe: unsub, text: out.text.replace(MARK, rb.text), html };
+  }
+  return { lang: l, subject: v.subject, unsubscribe: unsub, ...out };
 }
-/** Always the branded HTML (even when branding is off, the preview shows the layout people would get with it on). */
-export async function preview(db: DB, cfg: Config, id: string, lang: string) {
+/** Always the branded HTML (even when branding is off, the preview shows the layout people would get with it on).
+ *  `raw` previews unsaved edits of one language. */
+export async function preview(db: DB, cfg: Config, id: string, lang: string, raw?: unknown) {
   const c = await load(db, id);
-  if (!filled(c.content.en) && !filled(c.content[lang as Lang])) return { lang, subject: '', html: '', text: '', empty: true };
-  const r = await render(db, cfg, c, lang, null);
-  const html = r.html ?? renderEmail({ subject: r.subject, body: r.text, lang: r.lang }, await brand(db), await design(db)).html;
+  let override: CampaignVersion | undefined;
+  if (raw !== undefined) {
+    const r = versionSchema.safeParse(raw);
+    if (!r.success) throw new AppError(422, r.error.issues[0]?.message ?? 'Check the campaign.');
+    override = r.data as CampaignVersion;
+    if (!filled(override)) override = undefined;
+  }
+  if (!override && !filled(c.content.en) && !filled(c.content[lang as Lang])) return { lang, subject: '', html: '', text: '', empty: true };
+  const r = await render(db, cfg, c, lang, null, override);
+  const b = await brand(db);
+  let html = r.html ?? renderEmail({ subject: r.subject, body: r.text, lang: r.lang }, b, await design(db)).html;
+  // the admin page only shows its own images: the logo goes in as a data: URI (real emails link to the website's logo)
+  for (const f of ['afcd-logo.png', 'afcd-logo-white.png']) {
+    try { html = html.split(`${b.siteUrl}assets/brand/${f}`).join(`data:image/png;base64,${readFileSync(resolve(cfg.siteRoot, 'assets/brand', f)).toString('base64')}`); } catch { /* no file: the alt text shows */ }
+  }
   return { lang: r.lang, subject: r.subject, html, text: r.text, empty: false };
 }
 
@@ -159,7 +240,7 @@ export async function sendTest(db: DB, cfg: Config, me: Me, id: string, raw: unk
 }
 
 // ---------------------------------------------------------------- Send, schedule, cancel
-const sendSchema = z.object({ at: z.string().datetime({ offset: true }).nullable().optional() }).strict();
+const sendSchema = z.object({ at: z.string().datetime({ offset: true }).nullable().optional(), atLocal: z.string().max(20).nullable().optional() }).strict();
 export async function send(db: DB, cfg: Config, me: Me, id: string, raw: unknown) {
   const c = await load(db, id);
   if (c.status !== 'draft') throw new AppError(409, 'This campaign was already scheduled or sent.');
@@ -167,13 +248,15 @@ export async function send(db: DB, cfg: Config, me: Me, id: string, raw: unknown
   const p = problems(c); if (p.length) throw new AppError(422, p[0], p.map((message) => ({ path: 'content', message })));
   const aud = await audienceCount(db, c.audience);
   if (!aud.total) throw new AppError(422, 'Nobody subscribed matches this audience.');
-  const at = r.data.at ? new Date(r.data.at) : new Date();
-  if (r.data.at && at.getTime() < Date.now() - 60_000) throw new AppError(422, 'Choose a time in the future.');
+  const later = r.data.atLocal ? zonedToUtc(r.data.atLocal, TZ) : r.data.at ? new Date(r.data.at) : null;
+  if (r.data.atLocal && !later) throw new AppError(422, 'Choose a valid date and time.');
+  const at = later ?? new Date();
+  if (later && at.getTime() < Date.now() - 60_000) throw new AppError(422, 'Choose a time in the future.');
   if (at.getTime() > Date.now() + 366 * 864e5) throw new AppError(422, 'Schedule within the next year.');
   const ready = mailSettings(cfg).ready;
   const [u] = await db.update(C).set({ status: 'scheduled', scheduledAt: at, sentBy: me.id, updatedBy: me.id, updatedAt: new Date() }).where(and(eq(C.id, id), eq(C.status, 'draft'))).returning();
   if (!u) throw new AppError(409, 'This campaign was already scheduled or sent.');
-  await audit(db, me, 'mailing.campaign_send', { type: 'campaign', id }, `${r.data.at ? `Scheduled “${c.title}” for ${at.toISOString()}` : `Started sending “${c.title}”`} to ${aud.total} subscriber(s)`, { audience: c.audience, count: aud.total });
+  await audit(db, me, 'mailing.campaign_send', { type: 'campaign', id }, `${later ? `Scheduled “${c.title}” for ${utcToLocal(at, TZ).replace('T', ' ')} Morocco time` : `Started sending “${c.title}”`} to ${aud.total} subscriber(s)`, { audience: c.audience, count: aud.total });
   return { ...view(u), audienceCount: aud, mailReady: ready };
 }
 /** Unschedules a scheduled campaign (back to draft), or stops a campaign that is sending: emails not yet sent are cancelled. */

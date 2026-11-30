@@ -8,6 +8,7 @@ import type { DB } from '../../db/client.ts';
 import type { Config } from '../../config.ts';
 import { WORDS, isLang, type Lang } from './i18n.ts';
 import * as MS from './service.ts';
+import { emailImage } from './images.ts';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
@@ -55,16 +56,25 @@ export function registerMailingPublicRoutes(app: Hono<Env>, db: DB, cfg: Config)
     return html(c, page(cfg, lang, { title: w.confirmedTitle, text: w.confirmedText, done: true }));
   });
 
+  // newsletter images as JPEG (only images used in a campaign); cached for a day by email clients and proxies
+  app.get('/mail/v1/img/:file', async (c) => {
+    const buf = await emailImage(db, cfg, c.req.param('file'));
+    if (!buf) return c.body(null, 404);
+    c.header('Content-Type', 'image/jpeg'); c.header('Cache-Control', 'public, max-age=86400'); c.header('Cross-Origin-Resource-Policy', 'cross-origin');
+    return c.body(new Uint8Array(buf));
+  });
   app.get('/mail/v1/unsubscribe/:token', async (c) => {
     const s = await MS.byToken(db, c.req.param('token'));
     const lang = s && isLang(s.lang) ? s.lang : guessLang(c), w = WORDS[lang].page;
     if (!s) return html(c, page(cfg, lang, { title: w.badTitle, text: w.badText }), 404);
     if (s.status === 'unsubscribed') return html(c, page(cfg, lang, { title: w.unsubDoneTitle, text: w.unsubDoneText, done: true }));
-    return html(c, page(cfg, lang, { title: w.unsubTitle, text: w.unsubText, button: { label: w.unsubButton, action: c.req.path } }));
+    const camp = c.req.query('c');
+    return html(c, page(cfg, lang, { title: w.unsubTitle, text: w.unsubText, button: { label: w.unsubButton, action: c.req.path + (camp && /^[0-9a-f-]{36}$/.test(camp) ? `?c=${camp}` : '') } }));
   });
   app.post('/mail/v1/unsubscribe/:token', limit, async (c) => {
     const oneClick = /List-Unsubscribe=One-Click/i.test(await c.req.text().catch(() => ''));
-    const s = await MS.unsubscribeByToken(db, c.req.param('token'), oneClick ? 'one_click' : 'link');
+    const camp = c.req.query('c');
+    const s = await MS.unsubscribeByToken(db, c.req.param('token'), oneClick ? 'one_click' : 'link', new Date(), camp && /^[0-9a-f-]{36}$/.test(camp) ? camp : null);
     const lang = s && isLang(s.lang) ? s.lang : guessLang(c), w = WORDS[lang].page;
     if (!s) return html(c, page(cfg, lang, { title: w.badTitle, text: w.badText }), 404);
     return html(c, page(cfg, lang, { title: w.unsubDoneTitle, text: w.unsubDoneText, done: true }));

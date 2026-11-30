@@ -38,6 +38,7 @@ const configSchema = z.object({
   expr: exprSchema.optional(), decimals: z.number().int().min(0).max(6).optional(), unit: txt(20).optional(),
   text: langSchema(LIMITS.textMax).optional(),
   minLabel: langSchema(80).optional(), maxLabel: langSchema(80).optional(),
+  rows: z.array(z.object({ value: z.string().trim().min(1).max(80).regex(/^[^<>:]+$/), label: langSchema(300) }).strict()).max(LIMITS.options).optional(),
 }).strict();
 
 const fieldSchema = z.object({

@@ -1281,7 +1281,7 @@ def project_card(p, featured=False):
     partners = project_partners(name)
     tone = PILLAR_TONE.get(slug, '#D6D3D1')
     meta = f'<div class="pjc-meta"><span class="pjc-pillar" title="{pname}"><i style="--c:{tone}" aria-hidden="true"></i><span>{pname}</span></span></div>'
-    desc = f'<p class="pjc-desc">{summary}</p>' if summary else ''
+    desc = ''   # cards stay simple: pillar, name, partner and the button; the summary is on the project page
     partner = (f'<p class="pjc-partner"><span class="pjc-k">{"Partner" if len(partners) == 1 else "Partners"}</span>'
                f'<span class="pjc-v">{", ".join(partners)}</span></p>') if partners else ''
     btn = (f'<span class="pjc-btn">Explore project <span class="pjc-arr" aria-hidden="true">↗</span></span>' if href
@@ -1443,7 +1443,7 @@ def project_details():
             bg = lg.get('bg') if lg.get('bg') in ('none', 'white', 'light', 'dark', 'pillar') else 'white'
             size = lg.get('size') if lg.get('size') in ('s', 'm', 'l') else 'm'
             tall = shape in ('3:4', '1:3') or (shape == 'original' and lg['h'] > lg['w'])
-            look = f'bg-{bg}' + (' round' if shape == 'circle' else '') + (' cover' if lg.get('fit') == 'cover' else '') + (' tall' if tall else '')
+            look = f'bg-{bg}' + (' round' if shape == 'circle' else '') + (' cover' if lg.get('fit') == 'cover' else '') + (' tall' if tall else '') + f' shape-{shape.replace(":", "x")}'
             logo_html = f'<span class="pj-logo s-{size} {look}" style="aspect-ratio:{ratio}">{media_img(lg, "pj-logo-img", "240px")}</span>'
 
         # sections that have content, numbered in order; empty ones are left out (and so are their tabs)

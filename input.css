@@ -3403,3 +3403,62 @@ html[lang="en"] .nav-lang-cur::before { content: "EN"; } html[lang="fr"] .nav-la
   .hxb-ch { padding: 10px; }
   .hxb-ch small { gap: 7px; font-size: 12.5px; }
 }
+
+/* Homepage pillars, calmer: each pillar keeps its colour as a soft tint (not the full pastel), with a fine border in the
+   same hue, black text, white icon chips in the pillar's deeper shade, and a black "Explore" button on the open card */
+.pl-tone-1 { --pl-bg: #FFF1F2; --pl-line: #FFD7DC; --pl-ink: #BE123C; }
+.pl-tone-2 { --pl-bg: #EEF7FD; --pl-line: #CFE6F7; --pl-ink: #1D6FA5; }
+.pl-tone-3 { --pl-bg: #EEFBF0; --pl-line: #CDEFD3; --pl-ink: #15803D; }
+.pl-tone-4 { --pl-bg: #FFFAE6; --pl-line: #F2E3A0; --pl-ink: #A16207; }
+.pl-panel { background: var(--pl-bg); border: 1px solid var(--pl-line); color: #0B0B0B; }
+.pl-panel .pl-inner { background: transparent; }
+.pl-panel .pl-photo { --ph: var(--pl-line); }
+.pl-panel.is-open { box-shadow: 0 28px 56px -40px rgba(0,0,0,.35); }
+.pl-panel:not(.is-open):hover { filter: none; background: color-mix(in srgb, var(--pl-bg) 70%, var(--pl-line)); }
+.pl-ico { background: #fff; color: var(--pl-ink); border: 1px solid var(--pl-line); }
+.pl-num { color: #78716C; }
+.pl-panel.is-open .pl-content .tabular-nums { color: var(--pl-ink); }
+.pl-plus { color: #57534E; opacity: .7; }
+.pl-panel.is-open .pl-plus { background: #fff; border-color: var(--pl-line); }
+.pl-one { color: #44403C; }
+.pl-panel .pc-btn { background: #0B0B0B; color: #fff; box-shadow: none; }
+.pl-panel .pc-btn:hover { background: #262626; box-shadow: 0 12px 24px -16px rgba(0,0,0,.5); }
+.pl-panel .pl-photo { box-shadow: 0 0 0 1px var(--pl-line); }
+
+/* Pillar and About pages: once the "On this page" menu sticks under the header it sits a little lower (white strip
+   behind it), so it no longer touches the header */
+.pl-tabs { transition: padding .2s ease; }
+.pl-tabs.is-stuck { padding-top: 14px; padding-bottom: 10px; }
+
+/* Project cards: every picture is shown whole inside the same square box (photos are no longer cropped); any space
+   left around a wide or tall photo is a soft neutral tone. The 2% edge zoom does not apply here. */
+.pj-card-pic:not(.pj-poster) { background: #F4F4F3; }
+.pj-card-pic img.object-cover { object-fit: contain; object-position: center; scale: none; }
+
+/* Project page, "at a glance" logo: the logo always fits whole in its box (it overflowed and was cut at the bottom on
+   wide screens), and the shape chosen in Studio is honoured: "Original shape" shows the logo as it is; a frame (1:1,
+   circle, 3:1, 2:1, 4:3, 16:9, 3:4, 1:3) keeps its proportions and its background, with the logo whole or cropped. */
+.pjg-logo .pj-logo { display: block; place-items: normal; justify-items: start; }
+/* Framed shapes: wide frames take the card width (up to 320px) with height from the ratio; square and tall frames take a
+   height by size and their width from the ratio. */
+.pjg-logo .pj-logo.shape-3x1, .pjg-logo .pj-logo.shape-2x1, .pjg-logo .pj-logo.shape-16x9, .pjg-logo .pj-logo.shape-4x3 { width: 100%; max-width: 320px; height: auto !important; }
+.pjg-logo .pj-logo.shape-1x1, .pjg-logo .pj-logo.shape-circle, .pjg-logo .pj-logo.shape-3x4 { height: 140px !important; width: auto; }
+.pjg-logo .pj-logo.s-s.shape-1x1, .pjg-logo .pj-logo.s-s.shape-circle, .pjg-logo .pj-logo.s-s.shape-3x4 { height: 104px !important; }
+.pjg-logo .pj-logo.s-l.shape-1x1, .pjg-logo .pj-logo.s-l.shape-circle, .pjg-logo .pj-logo.s-l.shape-3x4 { height: 180px !important; }
+.pjg-logo .pj-logo.shape-1x3 { height: 240px !important; width: auto; }
+.pjg-logo .pj-logo.shape-1x3 .pj-logo-img { padding: 6px !important; }
+.pjg-logo .pj-logo .pj-logo-img { height: 100%; width: auto; max-width: 100%; scale: none; object-position: left center; }
+[dir="rtl"] .pjg-logo .pj-logo .pj-logo-img { object-position: right center; }
+.pjg-logo .pj-logo:not(.shape-original) { border-radius: 14px; }
+.pjg-logo .pj-logo.shape-1x1, .pjg-logo .pj-logo.shape-circle { aspect-ratio: 1 / 1 !important; }
+.pjg-logo .pj-logo.shape-3x1 { aspect-ratio: 3 / 1 !important; } .pjg-logo .pj-logo.shape-2x1 { aspect-ratio: 2 / 1 !important; }
+.pjg-logo .pj-logo.shape-4x3 { aspect-ratio: 4 / 3 !important; } .pjg-logo .pj-logo.shape-16x9 { aspect-ratio: 16 / 9 !important; }
+.pjg-logo .pj-logo.shape-3x4 { aspect-ratio: 3 / 4 !important; } .pjg-logo .pj-logo.shape-1x3 { aspect-ratio: 1 / 3 !important; }
+.pjg-logo .pj-logo.shape-circle { border-radius: 9999px; }
+.pjg-logo .pj-logo:not(.shape-original).bg-white { background: #fff !important; box-shadow: inset 0 0 0 1px #E7E5E4 !important; }
+.pjg-logo .pj-logo:not(.shape-original).bg-light { background: #F5F5F4 !important; }
+.pjg-logo .pj-logo:not(.shape-original).bg-dark { background: #171717 !important; }
+.pjg-logo .pj-logo:not(.shape-original).bg-pillar { background: var(--pc, #F5F5F4) !important; }
+.pjg-logo .pj-logo:not(.shape-original) .pj-logo-img { width: 100%; max-width: none; object-position: center; padding: 10px !important; box-sizing: border-box; }
+.pjg-logo .pj-logo.shape-circle .pj-logo-img { padding: 16% !important; }
+.pjg-logo .pj-logo.cover:not(.shape-original) .pj-logo-img { object-fit: cover !important; padding: 0 !important; }

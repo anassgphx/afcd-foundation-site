@@ -1443,7 +1443,7 @@ def project_details():
             bg = lg.get('bg') if lg.get('bg') in ('none', 'white', 'light', 'dark', 'pillar') else 'white'
             size = lg.get('size') if lg.get('size') in ('s', 'm', 'l') else 'm'
             tall = shape in ('3:4', '1:3') or (shape == 'original' and lg['h'] > lg['w'])
-            look = f'bg-{bg}' + (' round' if shape == 'circle' else '') + (' cover' if lg.get('fit') == 'cover' else '') + (' tall' if tall else '')
+            look = f'bg-{bg}' + (' round' if shape == 'circle' else '') + (' cover' if lg.get('fit') == 'cover' else '') + (' tall' if tall else '') + f' shape-{shape.replace(":", "x")}'
             logo_html = f'<span class="pj-logo s-{size} {look}" style="aspect-ratio:{ratio}">{media_img(lg, "pj-logo-img", "240px")}</span>'
 
         # sections that have content, numbered in order; empty ones are left out (and so are their tabs)

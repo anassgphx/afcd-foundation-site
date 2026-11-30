@@ -47,6 +47,7 @@ export function CallEmails({ callId }: { callId: string }) {
   return <>
     <NotReady />
     <ReceiptSetting callId={callId} onEditText={() => setTab('templates')} />
+    <AutoStageSetting callId={callId} onEditText={() => setTab('templates')} />
     <section className="card">
       <div className="ev-bar"><div className="in-tabs ev-tabs" role="tablist">{[['outbox', 'Outbox'], ['send', 'Send'], ['templates', 'Email texts']].map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div></div>
       {tab === 'outbox' ? <Outbox callId={callId} /> : tab === 'send' ? <Send callId={callId} /> : <Templates callId={callId} />}
@@ -73,6 +74,31 @@ function ReceiptSetting({ callId, onEditText }: { callId: string; onEditText: ()
     </div>
     <button type="button" className="btn btn-sm btn-ghost" onClick={onEditText}>Edit the text</button>
     <button type="button" role="switch" aria-checked={!!on} aria-labelledby="cm-receipt-h" className="cm-switch" disabled={on === null || busy} onClick={flip}><span /></button>
+  </section>;
+}
+
+const AUTO: [string, string, string][] = [['stage_eligibility_review', 'Eligibility check started', 'Moved to Eligibility screening'], ['stage_under_evaluation', 'Application in review', 'Moved to In review'],
+  ['stage_shortlisted', 'Shortlisted', 'Moved to Shortlisted'], ['stage_interview', 'Invitation to interview', 'Moved to Interview'], ['stage_withdrawn', 'Withdrawal confirmed', 'Withdrawn by the team']];
+/** Stage emails sent automatically when an application moves to that stage, chosen per call. Off by default. */
+function AutoStageSetting({ callId, onEditText }: { callId: string; onEditText: () => void }) {
+  const toast = useToast();
+  const [saved, setSaved] = useState<string[] | null>(null); const [on, setOn] = useState<string[]>([]); const [busy, setBusy] = useState(false);
+  useEffect(() => { api(`/apply/calls/${callId}`).then((c) => { const x = c.autoStageEmails ?? []; setSaved(x); setOn(x); }).catch(() => {}); }, [callId]);
+  const changed = saved !== null && (on.length !== saved.length || on.some((k) => !saved.includes(k)));
+  async function save() {
+    setBusy(true);
+    try { const r = await put<{ stages: string[] }>(`/apply/calls/${callId}/auto-emails`, { stages: on }); setSaved(r.stages); setOn(r.stages); toast(r.stages.length ? 'Saved. These emails now go out by themselves when an application moves to the stage.' : 'Saved. No stage email goes out by itself.'); }
+    catch (x) { toast(errText(x), true); } finally { setBusy(false); }
+  }
+  return <section className={`card cm-receipt cm-auto${saved?.length ? ' on' : ''}`} aria-busy={saved === null}>
+    <div className="cm-receipt-t">
+      <h3>Stage emails sent automatically{saved ? `: ${saved.length ? `${saved.length} on` : 'off'}` : ''}</h3>
+      <p>When the team moves an application to one of these stages, its email goes out by itself, in the applicant’s language. Each applicant gets each stage email once, even if it was also sent by hand.</p>
+      <div className="cm-auto-list">{AUTO.map(([k, l, when]) => <label key={k} className="ap-check"><input type="checkbox" checked={on.includes(k)} disabled={saved === null || busy}
+        onChange={(e) => setOn((x) => (e.target.checked ? [...x, k] : x.filter((y) => y !== k)))} /><span><b>{l}</b> <small className="muted">{when}</small></span></label>)}</div>
+    </div>
+    <div className="cm-auto-btns"><button type="button" className="btn btn-sm btn-ghost" onClick={onEditText}>Edit the texts</button>
+      <button type="button" className="btn btn-sm btn-primary" disabled={!changed || busy} onClick={save}>{busy ? 'Saving…' : 'Save'}</button></div>
   </section>;
 }
 

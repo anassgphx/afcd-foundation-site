@@ -973,6 +973,7 @@ export const applyCalls = pgTable('apply_calls', {
   maxApplications: integer('max_applications'),                 // null = no cap; when reached the form stops taking new applications (0042)
   onePerEmail: boolean('one_per_email').notNull().default(false), // refuse a second application from the same email address (0042)
   allowEdits: boolean('allow_edits').notNull().default(false),   // applicants may change a submitted application until the deadline (0042)
+  autoStageEmails: text('auto_stage_emails').array().notNull().default(sql`'{}'::text[]`),   // stage emails sent automatically when an application moves to that stage (0044)
   status: applyCallStatusEnum('status').notNull().default('draft'),
   rev: integer('rev').notNull().default(1),                     // optimistic concurrency: every save must send the rev it loaded
   approvedRevisionId: uuid('approved_revision_id'),

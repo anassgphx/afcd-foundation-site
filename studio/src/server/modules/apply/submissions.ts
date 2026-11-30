@@ -13,6 +13,7 @@ import { audit, type Actor } from '../../audit.ts';
 import { filePath } from './files.ts';
 import { STAGES } from './stages.ts';
 import { applicantField, type FormDef } from './engine.ts';
+import { autoStageEmail } from './messages.ts';
 import { within } from './access.ts';
 
 type Me = NonNullable<Actor>;
@@ -150,6 +151,7 @@ async function move(tx: DB, me: Me, s: typeof applySubmissions.$inferSelect, to:
   if (s.eligibility === 'ineligible' && FORWARD.includes(to) && reason.trim().length < 3) throw new AppError(422, `${s.reference} is marked ineligible: give the reason for moving it forward anyway.`);
   await tx.update(applySubmissions).set({ status: to, updatedAt: new Date() }).where(eq(applySubmissions.id, s.id));
   await tx.insert(applySubmissionEvents).values({ submissionId: s.id, actorId: me.id, kind: 'status', fromValue: s.status, toValue: to, body: reason });
+  await autoStageEmail(tx, me, s, to);   // when the call sends this stage's email automatically
 }
 
 export async function setStatus(db: DB, me: Me, id: string, raw: unknown) {

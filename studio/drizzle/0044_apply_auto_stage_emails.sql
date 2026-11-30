@@ -1,0 +1,1 @@
+ALTER TABLE "apply_calls" ADD COLUMN "auto_stage_emails" text[] DEFAULT '{}'::text[] NOT NULL;

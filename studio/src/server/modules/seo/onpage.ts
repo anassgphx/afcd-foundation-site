@@ -107,7 +107,7 @@ function facts(root: string, file: string, host: string): Facts {
 export const contentHash = (f: { bodyText: string }) => createHash('sha256').update(f.bodyText).digest('hex').slice(0, 16);
 
 // ---------------------------------------------------------------- The checklist for one page
-const LISTING = new Set(['contact.html', 'team.html', 'news.html', 'events.html', 'projects.html', 'partners.html', 'opportunities.html', 'publications.html', 'pillars.html', 'get-involved.html']);
+const LISTING = new Set(['contact.html', 'team.html', 'news.html', 'events.html', 'projects.html', 'partners.html', 'opportunities.html', 'apply.html', 'publications.html', 'pillars.html', 'get-involved.html']);
 const GENERIC_ANCHOR = /^(click here|here|this link|link|read this|this page|more|go)$/i;
 const SEARCH_BOTS = ['Googlebot', 'Bingbot'];
 const AI_BOTS = ['OAI-SearchBot', 'PerplexityBot', 'Claude-SearchBot', 'Google-Extended'];

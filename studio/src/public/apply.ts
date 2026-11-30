@@ -3,6 +3,7 @@
 // answered with a reference. Plain DOM, text nodes only: nothing from the form or the server is inserted as HTML.
 import { evaluate, FIELD_TYPES, FILE_TYPES, t, validate, type Answers, type Field, type FileRef, type FormDef, type Lang } from '../server/modules/apply/engine.ts';
 
+import { daysLeftText } from './days-left.ts';
 type Lng = 'en' | 'fr' | 'ar';
 type DraftView = { id: string; rev: number; page: string | null; lang: Lng; answers: Answers; expiresAt: string; files: (FileRef & { field: string })[];
   call: { slug: string; title: string; state: string | null; closesAt: string | null; timeZone: string; contactEmail: string };
@@ -410,4 +411,25 @@ function boot() {
   void start();
 }
 
-if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
+/** The Open calls page (/apply): dates in the page's language and "x days left", worked out now, not when the page
+ *  was built (it is rebuilt only when a call changes). Without JavaScript the English date stays and the line is empty. */
+function openCalls() {
+  const left = document.querySelectorAll<HTMLElement>('[data-ap-left]'), dates = document.querySelectorAll<HTMLTimeElement>('time[data-ap-date]');
+  if (!left.length && !dates.length) return;
+  const l = (document.documentElement.lang || 'en').slice(0, 2);
+  const lang: Lng = l === 'fr' || l === 'ar' ? l : 'en';
+  const now = new Date();
+  for (const el of left) {
+    const at = new Date(el.dataset.apLeft || ''); if (Number.isNaN(at.getTime())) continue;
+    el.textContent = daysLeftText(at, now, lang);
+    if (at.getTime() - now.getTime() < 7 * 86_400_000) el.classList.add('soon');
+  }
+  if (lang === 'en') return;
+  for (const t of dates) {
+    const at = new Date(t.dateTime); if (Number.isNaN(at.getTime())) continue;
+    try { t.textContent = new Intl.DateTimeFormat(lang === 'ar' ? 'ar-MA' : 'fr-FR', { timeZone: t.dataset.apDate || undefined, dateStyle: 'long', timeStyle: 'short' }).format(at); } catch { /* unknown time zone: keep the English date */ }
+  }
+}
+
+function init() { openCalls(); boot(); }
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();

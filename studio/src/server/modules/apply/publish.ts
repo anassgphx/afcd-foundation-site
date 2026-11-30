@@ -9,6 +9,7 @@ import type { DB } from '../../db/client.ts';
 import type { Config } from '../../config.ts';
 import { applyCalls } from '../../db/schema.ts';
 import { applyFile, livePages, pageMarker, pageSource } from './render.ts';
+import { LIST_FILE, listItems, listMarker, listMarkerOf, listSource } from './listing.ts';
 
 const FILE = /^apply-[a-z0-9-]+\.html$/;
 
@@ -18,8 +19,11 @@ export async function writeApplyPages(db: DB, cfg: Config, pagesDir: string, out
   const live = await livePages(db);
   const keep = new Set(live.map((p) => applyFile(p.call.slug)));
   for (const dir of [pagesDir, ...outDirs]) if (existsSync(dir)) for (const f of readdirSync(dir)) if (FILE.test(f) && !keep.has(f)) rmSync(resolve(dir, f));
-  if (!live.length) return [] as string[];
   mkdirSync(pagesDir, { recursive: true });
+  // the Open calls page is always there (with a friendly empty state), so the top-bar button always has somewhere to go
+  const list = resolve(pagesDir, LIST_FILE), listTmp = `${list}.${randomBytes(4).toString('hex')}.tmp`;
+  writeFileSync(listTmp, (await listSource(db, cfg, now)).source); renameSync(listTmp, list);
+  if (!live.length) return [] as string[];
   for (const p of live) {
     const file = resolve(pagesDir, applyFile(p.call.slug));
     const tmp = `${file}.${randomBytes(4).toString('hex')}.tmp`;
@@ -35,6 +39,8 @@ export async function applyPagesStale(db: DB, cfg: Config, now = new Date()) {
   const live = await livePages(db);
   const keep = new Set(live.map((p) => applyFile(p.call.slug)));
   if (existsSync(cfg.siteRoot) && readdirSync(cfg.siteRoot).some((f) => FILE.test(f) && !keep.has(f))) return true;
+  const listBuilt = resolve(cfg.siteRoot, LIST_FILE);
+  if (!existsSync(listBuilt) || listMarkerOf(readFileSync(listBuilt, 'utf8')) !== listMarker(await listItems(db, now))) return true;
   return live.some((p) => {
     const f = resolve(cfg.siteRoot, applyFile(p.call.slug));
     return !existsSync(f) || markerOf(readFileSync(f, 'utf8')) !== pageMarker(p, now);

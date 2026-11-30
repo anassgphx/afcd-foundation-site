@@ -104,8 +104,10 @@ function parse(file) {
 }
 
 // {{cur:about}} -> "is-current" on the active item; {{aria:about}} -> aria-current on links
-// Top-bar "Open calls" button: the Opportunities page once Studio has published one, else the programmes on Get Involved.
-const OPPS_HREF = existsSync(join(SRC, 'pages', 'opportunities.html')) ? 'opportunities.html' : 'get-involved.html#programs';
+// Top-bar "Open calls" button: the Open calls page (/apply) that Studio's Apply module writes, else the Opportunities page
+// once Studio has published one, else the programmes on Get Involved. Studio → Menus → Top bar button still overrides it.
+const OPPS_HREF = existsSync(join(SRC, 'pages', 'apply.html')) ? 'apply.html'
+  : existsSync(join(SRC, 'pages', 'opportunities.html')) ? 'opportunities.html' : 'get-involved.html#programs';
 // Top-bar "Publications" button, next to Open calls: only once Studio has published a publication (publications.html exists),
 // and only while the main menu (Studio → Menus) has no item of its own for the Publications page.
 const MENU_HAS_PUBS = !!MENU?.header?.items?.some((it) => /^publications\.html(#|$)/.test(it.href || ''));

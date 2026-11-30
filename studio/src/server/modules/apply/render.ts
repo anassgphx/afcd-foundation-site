@@ -33,7 +33,7 @@ export type ApplyPage = { call: typeof applyCalls.$inferSelect; version: typeof 
 
 /** What the page must show; any change makes Studio rebuild it (the marker is compared with the file on disk). */
 // TEMPLATE goes up when this page's markup changes, so every live application page is rebuilt once after a deploy
-const TEMPLATE = 5;
+const TEMPLATE = 6;
 export const pageMarker = (p: ApplyPage, now = new Date()) => `${p.call.id}:${p.call.rev}:${p.version?.number ?? 0}:${publicState(p.call, now) ?? 'none'}:${p.logo ?? '-'}:t${TEMPLATE}`;
 
 export async function livePages(db: DB): Promise<ApplyPage[]> {
@@ -60,7 +60,8 @@ export async function pageSource(db: DB, cfg: Config, p: ApplyPage, now = new Da
   // the form's header: the project's logo, else the AFCD mark
   const [lm] = p.logo ? await db.select().from(media).where(eq(media.id, p.logo)) : [];
   const logo = lm ? publicRef(lm, 'assets/media/') : null;
-  const logoImg = logo ? `<img src="${esc(logo.src)}" alt="${esc(project?.name ? `${project.name} logo` : logo.alt)}" width="${logo.w}" height="${logo.h}" loading="lazy" decoding="async">`
+  // a small version is enough at 64px high, whatever the logo's shape (wide logos need up to ~240px across)
+  const logoImg = logo ? `<img src="${esc(logo.src)}" srcset="${esc(logo.srcset)}" sizes="240px" alt="${esc(project?.name ? `${project.name} logo` : logo.alt)}" width="${logo.w}" height="${logo.h}" loading="lazy" decoding="async">`
     : '<img src="assets/brand/afcd-mark.png" alt="AFCD Foundation" width="256" height="256" loading="lazy" decoding="async">';
   // the side card: a few facts only; status, deadline and reference have their own lines
   const facts: [string, string][] = [];

@@ -28,19 +28,22 @@ const zoneName = (tz: string) => (tz === 'Africa/Casablanca' ? 'Morocco time' : 
 const FORMAT = { in_person: 'In person', online: 'Online', hybrid: 'In person and online' } as Record<string, string>;
 const LANGUAGE = { en: 'English', fr: 'French', ar: 'Arabic', multi: 'Several languages' } as Record<string, string>;
 
-export type ApplyPage = { call: typeof applyCalls.$inferSelect; version: typeof applyFormVersions.$inferSelect | null };
+/** `logo`: the linked project's logo (a Media Library id), shown at the top of the application form. */
+export type ApplyPage = { call: typeof applyCalls.$inferSelect; version: typeof applyFormVersions.$inferSelect | null; logo: string | null };
 
 /** What the page must show; any change makes Studio rebuild it (the marker is compared with the file on disk). */
 // TEMPLATE goes up when this page's markup changes, so every live application page is rebuilt once after a deploy
-const TEMPLATE = 4;
-export const pageMarker = (p: ApplyPage, now = new Date()) => `${p.call.id}:${p.call.rev}:${p.version?.number ?? 0}:${publicState(p.call, now) ?? 'none'}:t${TEMPLATE}`;
+const TEMPLATE = 5;
+export const pageMarker = (p: ApplyPage, now = new Date()) => `${p.call.id}:${p.call.rev}:${p.version?.number ?? 0}:${publicState(p.call, now) ?? 'none'}:${p.logo ?? '-'}:t${TEMPLATE}`;
 
 export async function livePages(db: DB): Promise<ApplyPage[]> {
   const calls = await db.select().from(applyCalls).where(inArray(applyCalls.status, [...APPLY_STATUSES]));
   if (!calls.length) return [];
   const rows = await db.select({ callId: applyForms.callId, v: applyFormVersions }).from(applyForms).innerJoin(applyFormVersions, eq(applyFormVersions.id, applyForms.publishedVersionId)).where(inArray(applyForms.callId, calls.map((c) => c.id)));
   const byCall = new Map(rows.map((r) => [r.callId, r.v]));
-  return calls.map((call) => ({ call, version: byCall.get(call.id) ?? null }));
+  const pids = [...new Set(calls.map((c) => c.projectId).filter(Boolean))] as string[];
+  const logos = pids.length ? await db.select({ id: projects.id, logo: projects.logoMediaId }).from(projects).where(inArray(projects.id, pids)) : [];
+  return calls.map((call) => ({ call, version: byCall.get(call.id) ?? null, logo: logos.find((x) => x.id === call.projectId)?.logo ?? null }));
 }
 
 function assetVersion(siteRoot: string, f: string) {
@@ -54,6 +57,11 @@ export async function pageSource(db: DB, cfg: Config, p: ApplyPage, now = new Da
   const [project] = c.projectId ? await db.select({ name: projects.name, slug: projects.slug }).from(projects).where(and(eq(projects.id, c.projectId))) : [];
   const [m] = c.heroMediaId ? await db.select().from(media).where(eq(media.id, c.heroMediaId)) : [];
   const hero = m ? publicRef(m, 'assets/media/') : null;
+  // the form's header: the project's logo, else the AFCD mark
+  const [lm] = p.logo ? await db.select().from(media).where(eq(media.id, p.logo)) : [];
+  const logo = lm ? publicRef(lm, 'assets/media/') : null;
+  const logoImg = logo ? `<img src="${esc(logo.src)}" alt="${esc(project?.name ? `${project.name} logo` : logo.alt)}" width="${logo.w}" height="${logo.h}" loading="lazy" decoding="async">`
+    : '<img src="assets/brand/afcd-mark.png" alt="AFCD Foundation" width="256" height="256" loading="lazy" decoding="async">';
   // the side card: a few facts only; status, deadline and reference have their own lines
   const facts: [string, string][] = [];
   if (c.opensAt) facts.push(['Opens', when(c.opensAt, c.timeZone)]);
@@ -71,8 +79,9 @@ export async function pageSource(db: DB, cfg: Config, p: ApplyPage, now = new Da
   <div class="wrap"><div class="ap-wrap">
     <!-- application mode (Apply now): the page shows only this banner and the form; assets/apply.js switches it on -->
     <header class="ap-banner">
+      <span class="ap-banner-logo${logo ? '' : ' is-afcd'}">${logoImg}</span>
+      <div class="ap-banner-t">${project ? `<p class="ap-banner-kicker">${esc(project.name)}</p>` : ''}<p class="ap-banner-title">${title}</p>${c.closesAt ? `<p class="ap-banner-meta">Deadline ${when(c.closesAt, c.timeZone)} · ${esc(zoneName(c.timeZone))}</p>` : ''}</div>
       <a class="ap-exit" href="#top" data-ap-exit>${ARR_BACK}<span>Call details</span></a>
-      <div class="ap-banner-t"><p class="ap-banner-title">${title}</p>${c.closesAt ? `<p class="ap-banner-meta">Deadline ${when(c.closesAt, c.timeZone)} · ${esc(zoneName(c.timeZone))}</p>` : ''}</div>
     </header>
     <h2 id="apply-h" class="ap-h2 sh-title text-[30px] font-semibold tracking-[-0.04em] md:text-[40px]">Apply</h2>
     ${notice}

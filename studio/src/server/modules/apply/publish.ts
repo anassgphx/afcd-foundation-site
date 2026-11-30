@@ -29,7 +29,7 @@ export async function writeApplyPages(db: DB, cfg: Config, pagesDir: string, out
     const tmp = `${file}.${randomBytes(4).toString('hex')}.tmp`;
     writeFileSync(tmp, await pageSource(db, cfg, p, now)); renameSync(tmp, file);
   }
-  return live.map((p) => p.call.heroMediaId).filter(Boolean) as string[];
+  return live.flatMap((p) => [p.call.heroMediaId, p.logo]).filter(Boolean) as string[];   // cover images and project logos
 }
 
 const markerOf = (html: string) => /data-studio-apply-rev="([^"]+)"/.exec(html)?.[1] ?? null;

@@ -7,9 +7,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { makeApp, addUser, client } from './helpers.ts';
-import { applyCalls } from '../src/server/db/schema.ts';
+import { applyCalls, media } from '../src/server/db/schema.ts';
 import { listSource, LIST_FILE } from '../src/server/modules/apply/listing.ts';
 import { applyPagesStale, writeApplyPages } from '../src/server/modules/apply/publish.ts';
+import { livePages, pageMarker, pageSource } from '../src/server/modules/apply/render.ts';
 import { daysLeftText } from '../src/public/days-left.ts';
 import { buildLanguages, mapText } from '../../lib/i18n.mjs';
 import { APPLY_STRINGS } from '../../lib/i18n-apply.mjs';
@@ -100,6 +101,20 @@ describe('Open calls page', () => {
     expect(await applyPagesStale(h!.db, h!.cfg, NOW)).toBe(false);
     expect(readFileSync(join(h!.siteRoot, LIST_FILE), 'utf8')).toContain('Call x');
     expect(await applyPagesStale(h!.db, h!.cfg, new Date(NOW.getTime() + 11 * DAY))).toBe(true);   // its deadline passed
+  });
+
+  it('shows the project logo at the top of the application form, else the AFCD mark, and rebuilds when it changes', async () => {
+    await openCall('logo-call', 'Logo call', 10);
+    const [p] = await livePages(h!.db);
+    expect(p.logo).toBeNull();
+    const plain = await pageSource(h!.db, h!.cfg, p, NOW);
+    expect(plain).toContain('<span class="ap-banner-logo is-afcd"><img src="assets/brand/afcd-mark.png" alt="AFCD Foundation"');
+    const [m] = await h!.db.insert(media).values({ originalName: 'logo.png', storageKey: 'abc123logo', mime: 'image/png', width: 400, height: 200, bytes: 1000, alt: 'Moonshot logo' }).returning();
+    const withLogo = { ...p, logo: m.id };
+    const html = await pageSource(h!.db, h!.cfg, withLogo, NOW);
+    expect(html).toMatch(/<span class="ap-banner-logo"><img src="assets\/media\/abc123logo-\d+\.webp" alt="Moonshot logo"/);
+    expect(html.indexOf('ap-banner-logo')).toBeLessThan(html.indexOf('ap-banner-title'));          // logo, then the title and deadline
+    expect(pageMarker(withLogo, NOW)).not.toBe(pageMarker(p, NOW));                                 // a new logo rebuilds the page
   });
 
   it('says how long is left, in English, French and Arabic', () => {

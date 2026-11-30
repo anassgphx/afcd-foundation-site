@@ -9,6 +9,7 @@ import { DataTable, EmptyState, ListToolbar, TableSkeleton, useUrlState, type Co
 import { CallBadge, inZone } from './shared.tsx';
 import { ELIG, SubmissionsTable } from './Submissions.tsx';
 import { ShortlistStage, DecisionStage } from './Selection.tsx';
+import { ResponsesTable } from './Responses.tsx';
 import './submissions.css';
 
 export const STAGES: { key: string; label: string; statuses: string[]; hint: string }[] = [
@@ -68,10 +69,21 @@ export function ApplicantsPage() {
   </>;
 }
 
-/** A call's Applicants tab. */
+/** A call's Applicants tab: the stage pipeline, or every application as a spreadsheet (answers as columns, filters). */
 export function CallApplicants({ callId }: { callId: string }) {
-  const [st, set] = useUrlState({ stage: 'all', q: '', eligibility: '', bin: '' });
-  return <Pipeline call={callId} fixed bin={st.bin === '1'} setBin={(v) => set('bin', v ? '1' : '')} stage={st.stage} setStage={(v) => set('stage', v)} q={st.q} setQ={(v) => set('q', v)} eligibility={st.eligibility} setEligibility={(v) => set('eligibility', v)} />;
+  const [st, set] = useUrlState({ stage: 'all', q: '', eligibility: '', bin: '', view: '' });
+  const [title, setTitle] = useState('');
+  useEffect(() => { api<{ title: string }>(`/apply/calls/${callId}`).then((c) => setTitle(c.title)).catch(() => {}); }, [callId]);
+  // the last choice is remembered on this computer
+  const view = st.view || (() => { try { return localStorage.getItem('afcd-applicants-view') ?? 'pipeline'; } catch { return 'pipeline'; } })();
+  const pick = (v: string) => { set('view', v); try { localStorage.setItem('afcd-applicants-view', v); } catch { /* ignore */ } };
+  return <>
+    <div className="rs-switch" role="radiogroup" aria-label="How to show the applications">
+      {[['pipeline', 'Pipeline'], ['table', 'Table']].map(([k, l]) => <button key={k} type="button" role="radio" aria-checked={view === k} className={view === k ? 'on' : ''} onClick={() => pick(k)}>{l}</button>)}
+    </div>
+    {view === 'table' ? <ResponsesTable callId={callId} callTitle={title} />
+      : <Pipeline call={callId} fixed bin={st.bin === '1'} setBin={(v) => set('bin', v ? '1' : '')} stage={st.stage} setStage={(v) => set('stage', v)} q={st.q} setQ={(v) => set('q', v)} eligibility={st.eligibility} setEligibility={(v) => set('eligibility', v)} />}
+  </>;
 }
 
 function Pipeline({ call, fixed, bin = false, setBin, stage: key, setStage, q, setQ, eligibility, setEligibility }: { call: string; fixed?: boolean; bin?: boolean; setBin?: (v: boolean) => void; stage: string; setStage: (v: string) => void; q: string; setQ: (v: string) => void; eligibility: string; setEligibility: (v: string) => void }) {

@@ -281,6 +281,13 @@
       "when": 1795970294686,
       "tag": "0039_apply_receipts_default_on",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1796040861834,
+      "tag": "0040_apply_responses_views",
+      "breakpoints": true
     }
   ]
 }

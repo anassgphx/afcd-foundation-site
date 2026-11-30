@@ -85,6 +85,14 @@
 .rs-saveas .ap-check { font-size: var(--fs-sm); }
 .rs-tag { margin-left: 6px; font-size: 10px; font-weight: 600; letter-spacing: .03em; text-transform: uppercase; padding: 0 5px; border-radius: 4px; background: var(--selected); color: var(--muted); }
 
+/* export */
+.rs-export { left: auto; right: 0; width: 300px; }
+.rs-exp-what { margin: 0; font-size: var(--fs-sm); color: var(--ink-2); }
+.rs-exp-btn { display: grid; grid-template-columns: 1fr auto; gap: 1px 8px; align-items: center; padding: 9px 11px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface); font: inherit; text-align: left; cursor: pointer; }
+.rs-exp-btn b { font-size: var(--fs-md); } .rs-exp-btn small { grid-column: 1; font-size: var(--fs-xs); color: var(--muted); } .rs-exp-btn .rs-spin { grid-row: 1 / span 2; grid-column: 2; }
+.rs-exp-btn:hover:not(:disabled) { border-color: var(--ink); background: var(--hover); }
+.rs-exp-btn:disabled { opacity: .55; cursor: default; }
+
 /* selection */
 .rs-selbar { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; padding: 8px 14px; background: var(--info-bg, #EFF6FF); border-bottom: 1px solid var(--line); font-size: var(--fs-sm); }
 .rs-card .bk-bar { margin: 0; border-radius: 0; border-left: 0; border-right: 0; border-top: 0; }

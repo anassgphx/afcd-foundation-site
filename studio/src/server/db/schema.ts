@@ -12,6 +12,7 @@ const updatedAt = () => timestamp('updated_at', { withTimezone: true }).notNull(
 export const roleEnum = pgEnum('role', [
   'super_admin', 'website_admin', 'content_editor', 'content_reviewer', 'media_manager', 'seo_manager', 'read_only',
   'application_manager', 'application_reviewer',   // AFCD Apply (0027)
+  'application_viewer',                             // AFCD Apply: read-only access to applications (0041)
 ]);
 
 export const users = pgTable('users', {

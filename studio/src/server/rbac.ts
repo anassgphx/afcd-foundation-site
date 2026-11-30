@@ -41,7 +41,7 @@ export const PERMISSIONS = [
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
-export const ROLES = ['super_admin', 'website_admin', 'content_editor', 'content_reviewer', 'media_manager', 'seo_manager', 'read_only', 'application_manager', 'application_reviewer'] as const;
+export const ROLES = ['super_admin', 'website_admin', 'content_editor', 'content_reviewer', 'media_manager', 'seo_manager', 'read_only', 'application_manager', 'application_reviewer', 'application_viewer'] as const;
 export type Role = (typeof ROLES)[number];
 
 export const ROLE_LABELS: Record<Role, string> = {
@@ -54,6 +54,7 @@ export const ROLE_LABELS: Record<Role, string> = {
   read_only: 'Read-Only User',
   application_manager: 'Applications Manager',
   application_reviewer: 'Application Reviewer',
+  application_viewer: 'Applications Viewer',
 };
 
 /** One sentence per role, in plain words, for Users & roles. The permissions below are what the server enforces. */
@@ -67,6 +68,7 @@ export const ROLE_DESCRIPTIONS: Record<Role, string> = {
   read_only: 'Can look around Studio without changing anything.',
   application_manager: 'Runs calls for applications: forms, applicants, reviews, decisions and emails to applicants.',
   application_reviewer: 'Scores only the applications assigned to them.',
+  application_viewer: 'Sees calls, applications, the applications table and analytics. Cannot change, export or email anything.',
 };
 
 const READ: Permission[] = ['dashboard.read', 'project.read', 'media.read', 'page.read', 'news.read', 'partner.read', 'pillar.read', 'about.read', 'team.read', 'event.read', 'opportunity.read', 'publication.read', 'seo.read', 'translation.read'];
@@ -83,6 +85,8 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   // only see the applications assigned to them, and until then only the calls.
   application_manager: ['dashboard.read', 'media.read', 'media.upload', 'pillar.read', 'project.read', 'apply.read', 'apply.call.manage', 'apply.call.approve', 'apply.call.publish', 'apply.export', 'apply.form.edit', 'apply.submission.read', 'apply.submission.manage', 'apply.review', 'apply.evaluation.manage', 'apply.decide', 'apply.message'],
   application_reviewer: ['dashboard.read', 'apply.read', 'apply.review'],
+  // reads applicants' answers and documents; changing, exporting and emailing stay with the manager
+  application_viewer: ['dashboard.read', 'apply.read', 'apply.submission.read'],
 };
 
 export function can(role: Role, perm: Permission): boolean {

@@ -5,6 +5,7 @@ import { api, ApiError } from '../api.ts';
 import { Link } from '../ui.tsx';
 import { Loading } from '../pages/Dashboard.tsx';
 import { CallBadge } from './shared.tsx';
+import { programsReport } from './reports.ts';
 import './analytics.css';
 import './program-analytics.css';
 
@@ -50,6 +51,7 @@ export function ProgramAnalyticsPage() {
         <label className="pa-date">to <input className="input" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label></>}
       <span className="an-sp" />
       <label className="ap-check"><input type="checkbox" checked={archived} onChange={(e) => setArchived(e.target.checked)} />Include archived calls</label>
+      <button type="button" className="btn btn-sm" onClick={() => d && programsReport(d, range === 'all' ? 'All time' : range === 'year' ? `This year (since 1 January ${new Date().getFullYear()})` : range === '12m' ? 'The last 12 months' : `From ${from || 'the start'} to ${to || 'today'}`, LANG)}>Report (PDF)</button>
     </section>
 
     <div className="an-kpis pa-kpis">

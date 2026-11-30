@@ -29,11 +29,12 @@ export const exprSchema: z.ZodType<Expr> = z.lazy(() => z.union([
 
 const configSchema = z.object({
   minLength: z.number().int().min(0).max(LIMITS.textMax).optional(), maxLength: z.number().int().min(1).max(LIMITS.textMax).optional(),
+  minWords: z.number().int().min(0).max(5000).optional(), maxWords: z.number().int().min(1).max(5000).optional(),
   min: z.number().finite().optional(), max: z.number().finite().optional(), step: z.number().positive().max(1e9).optional(),
   minDate: date.optional(), maxDate: date.optional(),
   options: z.array(z.object({ value: z.string().trim().min(1).max(80).regex(/^[^<>]+$/), label: langSchema(300) }).strict()).max(LIMITS.options).optional(),
   minSelected: z.number().int().min(0).max(LIMITS.options).optional(), maxSelected: z.number().int().min(1).max(LIMITS.options).optional(), allowOther: z.boolean().optional(),
-  accept: z.array(z.enum(['pdf', 'image', 'doc', 'sheet'])).max(4).optional(), maxMb: z.number().min(0.1).max(LIMITS.maxMb).optional(), maxFiles: z.number().int().min(1).max(LIMITS.maxFiles).optional(),
+  accept: z.array(z.enum(['pdf', 'image', 'doc', 'sheet', 'video'])).max(5).optional(), maxMb: z.number().min(0.1).max(LIMITS.maxMb).optional(), maxFiles: z.number().int().min(1).max(LIMITS.maxFiles).optional(),
   expr: exprSchema.optional(), decimals: z.number().int().min(0).max(6).optional(), unit: txt(20).optional(),
   text: langSchema(LIMITS.textMax).optional(),
 }).strict();

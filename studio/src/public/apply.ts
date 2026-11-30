@@ -1,7 +1,7 @@
 // AFCD Apply public form (built to ../assets/apply.js by `npm run build:apply`). Renders the call's published form with
 // the same engine the server runs, saves a draft as the applicant types, and never says "submitted" unless the server
 // answered with a reference. Plain DOM, text nodes only: nothing from the form or the server is inserted as HTML.
-import { evaluate, FIELD_TYPES, FILE_TYPES, t, validate, type Answers, type Field, type FileRef, type FormDef, type Lang } from '../server/modules/apply/engine.ts';
+import { evaluate, FIELD_TYPES, FILE_TYPES, t, validate, wordCount, type Answers, type Field, type FileRef, type FormDef, type Lang } from '../server/modules/apply/engine.ts';
 
 import { daysLeftText } from './days-left.ts';
 type Lng = 'en' | 'fr' | 'ar';
@@ -43,6 +43,7 @@ const UI: Record<string, Record<Lng, string>> = {
   tl3: { en: 'Decision', fr: 'Décision', ar: 'القرار' }, tl3s: { en: 'We’ll email you the result', fr: 'Nous vous enverrons le résultat par e-mail', ar: 'سنرسل إليك النتيجة عبر البريد الإلكتروني' },
   backCall: { en: 'Back to the call', fr: 'Retour à l’appel', ar: 'العودة إلى الدعوة' }, more: { en: 'Other opportunities', fr: 'Autres opportunités', ar: 'فرص أخرى' },
   reviewStep: { en: 'Review', fr: 'Vérification', ar: 'المراجعة' },
+  words: { en: '{n} words · {r} asked', fr: '{n} mots · {r} demandés', ar: '{n} كلمة · المطلوب {r}' },
 };
 
 function boot() {
@@ -242,7 +243,7 @@ function boot() {
     const label = h('label', { className: 'ap-label', for: id, id: `${id}-l` }, t(f.label, lang), req);
     const set = (v: unknown) => { if (v === null || v === '' || (Array.isArray(v) && !v.length)) delete answers[f.id]; else answers[f.id] = v as never; changed(); };
     const val = answers[f.id];
-    let control: HTMLElement | null = null, out: HTMLElement | null = null;
+    let control: HTMLElement | null = null, out: HTMLElement | null = null, extra: HTMLElement | null = null;
     const ph = t(a.placeholder, lang) || undefined;
     switch (f.type) {
       case 'short_text': case 'email': case 'phone': case 'url':
@@ -250,7 +251,15 @@ function boot() {
         control.addEventListener('input', (e) => set((e.target as HTMLInputElement).value)); break;
       case 'long_text':
         control = h('textarea', { id, className: 'ap-input', rows: a.rows ?? 5, maxlength: c.maxLength ?? 5000, placeholder: ph, 'aria-describedby': describedby }, typeof val === 'string' ? val : '');
-        control.addEventListener('input', (e) => set((e.target as HTMLTextAreaElement).value)); break;
+        control.addEventListener('input', (e) => set((e.target as HTMLTextAreaElement).value));
+        if (c.minWords || c.maxWords) {
+          // a live word count next to the box, in the applicant's language
+          const counter = h('p', { className: 'ap-words', 'aria-live': 'polite' });
+          const show = () => { const n = wordCount((control as HTMLTextAreaElement).value); const ok = (!c.minWords || n >= c.minWords) && (!c.maxWords || n <= c.maxWords);
+            counter.textContent = u('words', { n, r: c.minWords && c.maxWords ? `${c.minWords}–${c.maxWords}` : c.maxWords ? `≤ ${c.maxWords}` : `≥ ${c.minWords}` }); counter.classList.toggle('ok', ok && n > 0); };
+          control.addEventListener('input', show); show(); extra = counter;
+        }
+        break;
       case 'number':
         control = h('input', { id, className: 'ap-input ap-short', type: 'number', inputmode: 'decimal', min: c.min, max: c.max, step: c.step ?? 'any', 'aria-describedby': describedby, value: typeof val === 'number' ? String(val) : '' });
         control.addEventListener('input', (e) => { const s = (e.target as HTMLInputElement).value; set(s === '' ? null : Number(s)); }); break;
@@ -286,7 +295,7 @@ function boot() {
         out = h('output', { id, className: 'ap-calc', 'aria-live': 'polite', for: '' }, '—');
         return { wrap: h('div', { className: 'ap-field', id: `${id}-w` }, h('p', { className: 'ap-label', id: `${id}-l` }, t(f.label, lang)), help, out, err), req: null, out, err };
     }
-    return { wrap: h('div', { className: `ap-field${(a.width ?? 'full') === 'half' ? ' ap-half' : ''}`, id: `${id}-w` }, label, help, control, err), req, out, err };
+    return { wrap: h('div', { className: `ap-field${(a.width ?? 'full') === 'half' ? ' ap-half' : ''}`, id: `${id}-w` }, label, help, control, extra, err), req, out, err };
   }
 
   function fileField(f: Field, id: string, label: HTMLElement, help: HTMLElement | null, err: HTMLElement, describedby: string, changed: () => void) {

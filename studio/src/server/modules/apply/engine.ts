@@ -14,10 +14,11 @@ export type Expr = number | { field: string } | { op: 'sum' | 'sub' | 'mul' | 'd
   | { op: 'count'; field: string } | { op: 'if'; cond: Cond; then: Expr; else: Expr };
 export type FieldConfig = {
   minLength?: number; maxLength?: number;            // texts
+  minWords?: number; maxWords?: number;              // texts: words, separated by spaces ("150–200 words")
   min?: number; max?: number; step?: number;         // number; for dates min/max are not used (see minDate/maxDate)
   minDate?: string; maxDate?: string;                // YYYY-MM-DD
   options?: Option[]; minSelected?: number; maxSelected?: number; allowOther?: boolean;   // choices
-  accept?: ('pdf' | 'image' | 'doc' | 'sheet')[]; maxMb?: number; maxFiles?: number;    // file
+  accept?: ('pdf' | 'image' | 'doc' | 'sheet' | 'video')[]; maxMb?: number; maxFiles?: number;    // file
   expr?: Expr; decimals?: number; unit?: string;     // calculated
   text?: Lang;                                       // statement body, consent text
 };
@@ -78,6 +79,7 @@ export const FILE_TYPES: Record<string, { label: string; mimes: string[]; ext: s
   image: { label: 'Images (JPEG, PNG, WebP)', mimes: ['image/jpeg', 'image/png', 'image/webp'], ext: ['jpg', 'jpeg', 'png', 'webp'] },
   doc: { label: 'Word (DOCX)', mimes: ['application/vnd.openxmlformats-officedocument.wordprocessingml.document'], ext: ['docx'] },
   sheet: { label: 'Excel (XLSX)', mimes: ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'], ext: ['xlsx'] },
+  video: { label: 'Video (MP4, MOV, WebM)', mimes: ['video/mp4', 'video/quicktime', 'video/webm'], ext: ['mp4', 'mov', 'webm'] },
 };
 export const LIMITS = { pages: 30, fields: 200, rules: 200, options: 100, actions: 20, condDepth: 4, condItems: 20, exprDepth: 6, textMax: 20000, maxMb: 25, maxFiles: 10 };
 export const ID = /^[a-z][a-z0-9_]{0,39}$/;
@@ -87,6 +89,8 @@ export const kindOf = (t: FieldType) => FIELD_TYPES[t]?.kind ?? 'none';
 export const t = (l: Lang | undefined, lang: 'en' | 'fr' | 'ar' = 'en') => (l ? (l[lang] || l.en || '') : '');
 
 // ---------------------------------------------------------------- Values
+/** Words as people count them: runs of characters between spaces (works for Arabic, French and English). */
+export const wordCount = (s: string) => s.trim().split(/\s+/u).filter(Boolean).length;
 const isEmpty = (v: Answer | undefined) => v === null || v === undefined || v === '' || (Array.isArray(v) && v.length === 0);
 /** Numbers are rounded to 9 decimals after each step, so 0.1 + 0.2 is 0.3 and totals never show floating noise. */
 const tidy = (n: number) => (Number.isFinite(n) ? Math.round(n * 1e9) / 1e9 : NaN);
@@ -269,6 +273,9 @@ export function checkAnswer(f: Field, v: Answer | undefined, required: boolean):
       const n = [...v.trim()].length, max = Math.min(c.maxLength ?? (f.type === 'long_text' ? 5000 : 300), LIMITS.textMax);
       if (c.minLength && n < c.minLength) return L(`Write at least ${c.minLength} characters.`, `Écrivez au moins ${c.minLength} caractères.`, `اكتب ${c.minLength} حرفًا على الأقل.`);
       if (n > max) return L(`Use at most ${max} characters.`, `Utilisez au plus ${max} caractères.`, `استخدم ${max} حرفًا على الأكثر.`);
+      const w = wordCount(v);
+      if (c.minWords && w < c.minWords) return L(`Write at least ${c.minWords} words (now ${w}).`, `Écrivez au moins ${c.minWords} mots (actuellement ${w}).`, `اكتب ${c.minWords} كلمة على الأقل (حاليًا ${w}).`);
+      if (c.maxWords && w > c.maxWords) return L(`Use at most ${c.maxWords} words (now ${w}).`, `Utilisez au plus ${c.maxWords} mots (actuellement ${w}).`, `استخدم ${c.maxWords} كلمة على الأكثر (حاليًا ${w}).`);
       if (f.type === 'email' && !EMAIL.test(v.trim())) return L('Enter a valid email address.', 'Saisissez une adresse e-mail valide.', 'أدخل بريدًا إلكترونيًا صالحًا.');
       if (f.type === 'phone' && !PHONE.test(v.trim())) return L('Enter a valid phone number.', 'Saisissez un numéro valide.', 'أدخل رقم هاتف صالحًا.');
       if (f.type === 'url' && !URL_RE.test(v.trim())) return L('Enter a full web address (https://…).', 'Saisissez une adresse complète (https://…).', 'أدخل عنوانًا كاملًا (https://…).');

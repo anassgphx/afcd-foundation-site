@@ -298,3 +298,6 @@ html.ap-focus .ap-banner .ap-exit { margin-inline-start: auto; }
   .oc-empty .oc-btn { flex: 1 1 100%; }
 }
 @media (prefers-reduced-motion: reduce) { .oc-card, .oc-btn span { transition: none; } .oc-card:hover { transform: none; } }
+/* live word count under a long answer with word limits */
+.ap-words { margin: -2px 0 0; font-size: 13px; color: var(--ac-muted); font-variant-numeric: tabular-nums; }
+.ap-words.ok { color: #115E59; }

@@ -16,7 +16,7 @@ export const filesDir = (cfg: Config) => resolve(cfg.dataDir, 'apply-files');
 export const filePath = (cfg: Config, key: string) => resolve(filesDir(cfg), key);
 const KEY = /^[0-9a-f]{32}$/;
 
-export type Detected = { kind: 'pdf' | 'image' | 'doc' | 'sheet'; mime: string; ext: string };
+export type Detected = { kind: 'pdf' | 'image' | 'doc' | 'sheet' | 'video'; mime: string; ext: string };
 const starts = (b: Uint8Array, sig: number[], at = 0) => sig.every((x, i) => b[at + i] === x);
 const has = (b: Uint8Array, s: string) => Buffer.from(b.buffer, b.byteOffset, b.byteLength).includes(Buffer.from(s, 'latin1'));
 
@@ -36,6 +36,16 @@ export async function detect(bytes: Uint8Array): Promise<Detected | { problem: s
     } catch { return { problem: 'This image could not be read. Save it again as JPEG or PNG.' }; }
     return { kind: 'image', mime: `image/${img}`, ext: img === 'jpeg' ? 'jpg' : img };
   }
+  // video: MP4 and QuickTime start with an "ftyp" box naming their brand; WebM is an EBML file whose doc type is "webm"
+  if (bytes.byteLength > 12 && starts(bytes, [0x66, 0x74, 0x79, 0x70], 4)) {
+    const brand = Buffer.from(bytes.subarray(8, 12)).toString('latin1');
+    if (brand === 'qt  ') return { kind: 'video', mime: 'video/quicktime', ext: 'mov' };
+    if (/^(isom|iso[2-9]|mp4[12]|avc1|M4V |mmp4|dash|3gp[4-9]|3g2a|MSNV)$/.test(brand)) return { kind: 'video', mime: 'video/mp4', ext: 'mp4' };
+    return { problem: 'This video format is not accepted. Use MP4, MOV or WebM.' };
+  }
+  if (starts(bytes, [0x1a, 0x45, 0xdf, 0xa3])) {
+    return Buffer.from(bytes.subarray(0, 64)).includes(Buffer.from('webm', 'latin1')) ? { kind: 'video', mime: 'video/webm', ext: 'webm' } : { problem: 'This video format is not accepted. Use MP4, MOV or WebM.' };
+  }
   if (starts(bytes, [0x50, 0x4b, 0x03, 0x04])) {          // ZIP: only Word and Excel documents, never with macros
     if (has(bytes, 'vbaProject.bin')) return { problem: 'Documents with macros are not accepted. Save it as a normal .docx/.xlsx or as PDF.' };
     if (!has(bytes, '[Content_Types].xml')) return { problem: 'This file type is not accepted.' };
@@ -43,7 +53,7 @@ export async function detect(bytes: Uint8Array): Promise<Detected | { problem: s
     if (has(bytes, 'xl/workbook.xml')) return { kind: 'sheet', mime: FILE_TYPES.sheet.mimes[0], ext: 'xlsx' };
     return { problem: 'This file type is not accepted.' };
   }
-  return { problem: 'This file type is not accepted. Use PDF, JPEG, PNG, WebP, DOCX or XLSX as the question allows.' };
+  return { problem: 'This file type is not accepted. Use PDF, JPEG, PNG, WebP, DOCX, XLSX or a video (MP4, MOV, WebM) as the question allows.' };
 }
 
 /** A display name only (the stored file uses the random key): no folders, no control or path characters, the real extension. */

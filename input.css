@@ -3429,3 +3429,8 @@ html[lang="en"] .nav-lang-cur::before { content: "EN"; } html[lang="fr"] .nav-la
    behind it), so it no longer touches the header */
 .pl-tabs { transition: padding .2s ease; }
 .pl-tabs.is-stuck { padding-top: 14px; padding-bottom: 10px; }
+
+/* Project cards: every picture is shown whole inside the same square box (photos are no longer cropped); any space
+   left around a wide or tall photo is a soft neutral tone. The 2% edge zoom does not apply here. */
+.pj-card-pic:not(.pj-poster) { background: #F4F4F3; }
+.pj-card-pic img.object-cover { object-fit: contain; object-position: center; scale: none; }

@@ -1132,7 +1132,9 @@ export const applySubmissions = pgTable('apply_submissions', {
   updatedAt: updatedAt(),
 }, (t) => [uniqueIndex('apply_submissions_reference_uq').on(t.reference), uniqueIndex('apply_submissions_draft_uq').on(t.draftId),
   uniqueIndex('apply_submissions_idem_uq').on(t.callId, t.idempotencyKey), index('apply_submissions_list_idx').on(t.callId, t.submittedAt, t.id),
-  index('apply_submissions_status_idx').on(t.callId, t.status), index('apply_submissions_elig_idx').on(t.callId, t.eligibility), index('apply_submissions_time_idx').on(t.submittedAt, t.id)]);
+  index('apply_submissions_status_idx').on(t.callId, t.status), index('apply_submissions_elig_idx').on(t.callId, t.eligibility), index('apply_submissions_time_idx').on(t.submittedAt, t.id),
+  // responses table filters (0040): "is" and "includes" on answers are written as containment, which this index serves
+  index('apply_submissions_answers_gin').using('gin', sql`${t.answers} jsonb_path_ops`)]);
 
 /** History of an application: status changes, eligibility corrections, internal notes, file downloads. */
 export const applySubmissionEvents = pgTable('apply_submission_events', {
@@ -1246,6 +1248,20 @@ export const applyMessageBatches = pgTable('apply_message_batches', {
   queuedBy: uuid('queued_by').references(() => users.id, { onDelete: 'set null' }),
   createdAt: createdAt(),
 });
+
+/** Saved views of a call's responses table (0040): a filter, the columns (order, hidden, widths, frozen), the sort.
+ *  Personal (only its owner sees it) or shared with everyone who can read the call's applications. */
+export type ResponsesView = { filter: unknown; columns: { order: string[]; hidden: string[]; widths: Record<string, number>; frozen: number }; sort: { key: string; dir: 'asc' | 'desc' } | null; stage: string; density: 'comfortable' | 'compact' };
+export const applySavedViews = pgTable('apply_saved_views', {
+  id: id(),
+  callId: uuid('call_id').notNull().references(() => applyCalls.id, { onDelete: 'cascade' }),
+  ownerId: uuid('owner_id').references(() => users.id, { onDelete: 'cascade' }),
+  shared: boolean('shared').notNull().default(false),
+  name: text('name').notNull(),
+  config: jsonb('config').$type<ResponsesView>().notNull(),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [index('apply_saved_views_call_idx').on(t.callId)]);
 
 export const applyMessages = pgTable('apply_messages', {
   id: id(),

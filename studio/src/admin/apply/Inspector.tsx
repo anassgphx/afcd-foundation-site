@@ -3,8 +3,8 @@
 // records for undo/redo.
 import { useState, type ReactNode } from 'react';
 import { Icon } from '../ui.tsx';
-import type { Action, Cond, Expr, Field, FormDef, Lang, Op, Page, Rule } from '../../server/modules/apply/engine.ts';
-import { FIELD_TYPES, FILE_TYPES, ID, OP_LABEL, OPS_FOR, allFields, choiceList, kindOf, t } from '../../server/modules/apply/engine.ts';
+import type { Action, ApplicantRole, Cond, Expr, Field, FormDef, Lang, Op, Page, Rule } from '../../server/modules/apply/engine.ts';
+import { APPLICANT_ROLES, FIELD_TYPES, FILE_TYPES, ID, OP_LABEL, OPS_FOR, allFields, choiceList, kindOf, t } from '../../server/modules/apply/engine.ts';
 
 export type Sel = { kind: 'field' | 'page' | 'rule'; id: string } | { kind: 'settings' } | null;
 type Change = (fn: (d: FormDef) => void, key?: string) => void;
@@ -117,6 +117,13 @@ export function FieldInspector({ d, f, change, locked, onSelect, onDelete }: { d
     </div>}
     {tab === 'Advanced' && <div className="in-b">
       <IdEditor d={d} f={f} change={change} locked={locked.has(f.id)} onRenamed={(id) => onSelect({ kind: 'field', id })} />
+      {(Object.entries(APPLICANT_ROLES) as [ApplicantRole, { label: string; types: string[] }][]).some(([, r]) => r.types.includes(f.type)) && <label className="field in-f"><span>This question is the applicant’s…</span>
+        <select className="select" value={f.applicant ?? ''} onChange={(e) => change((dd) => {
+          const role = e.target.value as ApplicantRole | '';
+          // one question per role: marking this one unmarks any other
+          for (const p of dd.pages) for (const x of p.fields) { if (x.id === f.id) { if (role) x.applicant = role; else delete x.applicant; } else if (role && x.applicant === role) delete x.applicant; }
+        })}><option value="">Nothing in particular</option>{(Object.entries(APPLICANT_ROLES) as [ApplicantRole, { label: string; types: string[] }][]).filter(([, r]) => r.types.includes(f.type)).map(([k, r]) => <option key={k} value={k}>{r.label}</option>)}</select>
+        <small className="muted">Used for the applicants list, search, emails and corrections. Older forms are matched by question ID.</small></label>}
       <Check label="Sensitive answer" checked={!!f.private} onChange={(v) => up((x) => { if (v) x.private = true; else delete x.private; })} hint="Hidden from reviewers in blind mode and left out of exports unless chosen." />
       {f.type === 'calculated' && <CalcEditor d={d} f={f} cfg={cfg} />}
     </div>}

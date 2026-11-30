@@ -76,3 +76,11 @@
 .cm-switch:disabled { opacity: .5; cursor: default; }
 @media (max-width: 640px) { .cm-receipt { flex-wrap: wrap; } .cm-receipt-t { flex-basis: 100%; } }
 @media (prefers-reduced-motion: reduce) { .cm-switch, .cm-switch span { transition: none; } }
+
+/* Ranking (Evaluation.tsx) */
+.rk-sum { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px; }
+.rk-sum > div:not(.rs-seg) { display: grid; } .rk-sum b { font-size: 22px; font-weight: 650; font-variant-numeric: tabular-nums; } .rk-sum small { color: var(--muted); font-size: var(--fs-xs); }
+.rk-rank { font-weight: 700; font-variant-numeric: tabular-nums; width: 52px; }
+.rk-done { display: inline-flex; align-items: center; gap: 8px; }
+.rk-meter { display: block; width: 70px; height: 6px; border-radius: 999px; background: var(--sunken); overflow: hidden; } .rk-meter i { display: block; height: 100%; background: #16A34A; }
+.rk-note { margin: 0; font-size: var(--fs-xs); }

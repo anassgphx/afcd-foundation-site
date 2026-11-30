@@ -25,7 +25,9 @@ export type FieldConfig = {
   rows?: Option[];                                   // choice grid: one line per row; `options` are the columns
 };
 export type Appearance = { width?: 'full' | 'half'; placeholder?: Lang; display?: 'radio' | 'dropdown' | 'buttons' | 'checkbox'; rows?: number };
-export type Field = { id: string; type: FieldType; label: Lang; help?: Lang; required?: boolean; config?: FieldConfig; appearance?: Appearance; private?: boolean };
+export type ApplicantRole = 'name' | 'email' | 'phone' | 'city' | 'birth_date';
+export type Field = { id: string; type: FieldType; label: Lang; help?: Lang; required?: boolean; config?: FieldConfig; appearance?: Appearance; private?: boolean;
+  applicant?: ApplicantRole };   // "this question is the applicant's name/email/…": used for lists, search, emails and corrections
 export type Page = { id: string; title: Lang; description?: Lang; fields: Field[] };
 export type Op = 'equals' | 'not_equals' | 'contains' | 'includes' | 'not_includes' | 'gt' | 'gte' | 'lt' | 'lte' | 'empty' | 'not_empty' | 'date_before' | 'date_after';
 export type Cond = { all: Cond[] } | { any: Cond[] } | { field: string; op: Op; value?: string | number | boolean };
@@ -76,6 +78,28 @@ export function choiceList(f: Field, lang: 'en' | 'fr' | 'ar' = 'en'): { value: 
 }
 /** The words for one chosen value (an option, or a grid's "Row: Column"); the value itself when unknown. */
 export const optionLabel = (f: Field, v: string, lang: 'en' | 'fr' | 'ar' = 'en') => choiceList(f, lang).find((o) => o.value === v)?.label || v;
+/** What a question can say about the applicant, and the question types that fit each. */
+export const APPLICANT_ROLES: Record<ApplicantRole, { label: string; types: FieldType[] }> = {
+  name: { label: 'Full name', types: ['short_text'] },
+  email: { label: 'Email', types: ['email'] },
+  phone: { label: 'Phone', types: ['phone', 'short_text'] },
+  city: { label: 'Town or city', types: ['short_text', 'single_choice'] },
+  birth_date: { label: 'Date of birth', types: ['date'] },
+};
+/** The question that holds this piece of the applicant's identity: the one marked for it, else (older forms) the
+ *  usual guess: an ID such as full_name, the first email or phone question, a question called city, a date of birth. */
+export function applicantField(def: FormDef, role: ApplicantRole): Field | undefined {
+  const fields = allFields(def);
+  const marked = fields.find((f) => f.applicant === role);
+  if (marked) return marked;
+  switch (role) {
+    case 'name': return fields.find((f) => /(^|_)(full_name|name|contact_name)$/.test(f.id) && f.type === 'short_text') ?? fields.find((f) => f.type === 'short_text' && f.required);
+    case 'email': return fields.find((f) => f.type === 'email');
+    case 'phone': return fields.find((f) => f.type === 'phone');
+    case 'city': return fields.find((f) => /(^|_)(city|town)$/.test(f.id));
+    case 'birth_date': return fields.find((f) => f.type === 'date' && /(birth|dob)/.test(f.id));
+  }
+}
 /** The whole numbers a linear scale or a rating offers (a scale runs from 0 or 1 to 2–10; a rating from 1 to 3–10). */
 export const scaleRange = (f: Field): [number, number] => f.type === 'rating' ? [1, Math.min(10, Math.max(3, f.config?.max ?? 5))]
   : [f.config?.min === 0 ? 0 : 1, Math.min(10, Math.max(2, f.config?.max ?? 5))];
@@ -438,6 +462,11 @@ export function analyze(def: FormDef): Issue[] {
   if (!fields.some((f) => FIELD_TYPES[f.type]?.input)) err('no_inputs', 'The form has no questions to answer.');
   if (!fields.some((f) => f.type === 'consent' && f.required)) warn('no_consent', 'Add a required consent question that links to the privacy notice.');
   if (!fields.some((f) => f.type === 'email')) warn('no_email', 'Add an email question so the team can reply and send the confirmation.');
+  for (const role of Object.keys(APPLICANT_ROLES) as ApplicantRole[]) {
+    const marked = fields.filter((f) => f.applicant === role);
+    if (marked.length > 1) err('dup_applicant', `${marked.map((f) => name(f.id)).join(' and ')} are both marked as the applicant’s ${APPLICANT_ROLES[role].label.toLowerCase()}. Keep one.`, { kind: 'field', id: marked[1].id });
+    for (const f of marked) if (!APPLICANT_ROLES[role].types.includes(f.type)) err('bad_applicant', `${name(f.id)} is a ${FIELD_TYPES[f.type]?.label.toLowerCase() ?? f.type} question, so it cannot be the applicant’s ${APPLICANT_ROLES[role].label.toLowerCase()}.`, { kind: 'field', id: f.id });
+  }
 
   for (const f of fields) {
     const ref = { kind: 'field' as const, id: f.id };

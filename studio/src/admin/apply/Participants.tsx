@@ -11,7 +11,7 @@ import './participants.css';
 
 type Col = { key: string; label: string; type?: string; page?: string; removed: boolean };
 type Person = { id: string; reference: string; name: string; email: string; status: 'selected' | 'waitlisted'; lang: string; values: Record<string, string> };
-type Data = { call: { id: string; reference: string; title: string; timeZone: string; places: number | null; location: string }; columns: Col[]; selected: Person[]; waitlisted: Person[] };
+type Data = { call: { id: string; reference: string; title: string; timeZone: string; places: number | null; location: string }; phoneKey: string | null; columns: Col[]; selected: Person[]; waitlisted: Person[] };
 const errText = (e: unknown) => (e instanceof ApiError ? e.message : (e as Error).message);
 const KEY = (id: string) => `afcd-participants:${id}`;
 const MAX_COLS = 6;
@@ -31,7 +31,7 @@ export function CallParticipants({ callId }: { callId: string }) {
     let saved: string[] | null = null;
     try { saved = JSON.parse(localStorage.getItem(KEY(callId)) || 'null'); } catch { /* none */ }
     const have = new Set(d.columns.map((c) => c.key));
-    setKeys(Array.isArray(saved) ? saved.filter((k) => have.has(k)).slice(0, MAX_COLS) : d.columns.filter((c) => c.type === 'phone' && !c.removed).slice(0, 1).map((c) => c.key));
+    setKeys(Array.isArray(saved) ? saved.filter((k) => have.has(k)).slice(0, MAX_COLS) : d.phoneKey ? [d.phoneKey] : d.columns.filter((c) => c.type === 'phone' && !c.removed).slice(0, 1).map((c) => c.key));
   }, [d]);
   const choose = (k: string[]) => { setKeys(k); try { localStorage.setItem(KEY(callId), JSON.stringify(k)); } catch { /* private mode */ } };
   const cols = useMemo(() => (keys ?? []).map((k) => d?.columns.find((c) => c.key === k)).filter(Boolean) as Col[], [keys, d]);

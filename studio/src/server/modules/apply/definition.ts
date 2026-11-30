@@ -64,6 +64,7 @@ export const formSchema = z.object({
   rules: z.array(z.object({ id, name: txt(120).optional(), when: condSchema, then: z.array(actionSchema).max(LIMITS.actions) }).strict()).max(LIMITS.rules),
   settings: z.object({
     languages: z.array(z.enum(['en', 'fr', 'ar'])).min(1).max(3), reviewStep: z.boolean(), confirmation: langSchema(2000), submitLabel: langSchema(60).optional(),
+    minutes: z.number().int().min(1).max(240).optional(),
   }).strict(),
 }).strict().superRefine((d, ctx) => {
   const n = d.pages.reduce((s, p) => s + p.fields.length, 0);

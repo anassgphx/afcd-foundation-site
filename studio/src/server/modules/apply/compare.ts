@@ -75,6 +75,7 @@ export function compareForms(a: FormDef, b: FormDef): Change[] {
   if (a.settings.reviewStep !== b.settings.reviewStep) s.push(b.settings.reviewStep ? 'Review step added' : 'Review step removed');
   if (!same(a.settings.confirmation, b.settings.confirmation)) s.push('Confirmation message changed');
   if (!same(a.settings.submitLabel, b.settings.submitLabel)) s.push('Submit button text changed');
+  if (a.settings.minutes !== b.settings.minutes) s.push(`Time to complete: ${a.settings.minutes ?? 'estimated'} → ${b.settings.minutes ?? 'estimated'}`);
   if (s.length) out.push({ what: 'settings', kind: 'changed', id: '', label: 'Form settings', details: s });
   return out;
 }

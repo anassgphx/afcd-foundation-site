@@ -39,7 +39,7 @@ export type Action =
   | { type: 'message'; message: Lang; tone?: 'info' | 'warning'; page?: string }
   | { type: 'eligibility'; result: 'eligible' | 'ineligible' | 'needs_review'; reason: Lang };
 export type Rule = { id: string; name?: string; when: Cond; then: Action[] };
-export type FormSettings = { languages: ('en' | 'fr' | 'ar')[]; reviewStep: boolean; confirmation: Lang; submitLabel?: Lang };
+export type FormSettings = { languages: ('en' | 'fr' | 'ar')[]; reviewStep: boolean; confirmation: Lang; submitLabel?: Lang; minutes?: number };   // minutes: the team's own estimate, else estimateMinutes()
 export type FormDef = { schema: 1; pages: Page[]; rules: Rule[]; settings: FormSettings };
 export type Answer = string | number | boolean | string[] | FileRef[] | null;
 export type FileRef = { id: string; name: string; bytes: number; mime: string };
@@ -100,6 +100,31 @@ export function applicantField(def: FormDef, role: ApplicantRole): Field | undef
     case 'birth_date': return fields.find((f) => f.type === 'date' && /(birth|dob)/.test(f.id));
   }
 }
+/** How long the form takes, from its questions: a few seconds for a choice, typing time for written answers (a word
+ *  limit counts at about 25 words a minute), a minute per upload, reading time for text blocks. Conditional questions
+ *  count too, so it leans long. Rounded up to whole minutes (to 5 above 10). */
+export function estimateMinutes(def: FormDef): number {
+  let s = def.settings.reviewStep ? 30 : 0;
+  for (const f of allFields(def)) {
+    const c = f.config ?? {};
+    switch (f.type) {
+      case 'short_text': s += 20; break;
+      case 'email': case 'phone': case 'url': case 'number': case 'date': case 'time': s += 12; break;
+      case 'long_text': s += c.minWords ? Math.max(60, c.minWords * 2.4) : 90; break;
+      case 'single_choice': case 'yes_no': case 'linear_scale': case 'rating': s += 8 + Math.min(10, (c.options?.length ?? 0)); break;
+      case 'multi_choice': s += 12 + Math.min(15, (c.options?.length ?? 0) * 1.5); break;
+      case 'grid': s += 6 * (c.rows?.length ?? 1); break;
+      case 'consent': s += 15; break;
+      case 'file': s += 60 * ((c.maxFiles ?? 1) > 1 ? 1.5 : 1); break;
+      case 'statement': s += Math.ceil(((t(c.text) + ' ' + t(f.label)).split(/\s+/).length / 200) * 60); break;
+      default: break;
+    }
+  }
+  const m = Math.max(1, Math.ceil(s / 60));
+  return m > 10 ? Math.ceil(m / 5) * 5 : m;
+}
+/** The time applicants are told: the team's own figure when set, else the estimate. */
+export const formMinutes = (def: FormDef) => def.settings.minutes ?? estimateMinutes(def);
 /** The whole numbers a linear scale or a rating offers (a scale runs from 0 or 1 to 2–10; a rating from 1 to 3–10). */
 export const scaleRange = (f: Field): [number, number] => f.type === 'rating' ? [1, Math.min(10, Math.max(3, f.config?.max ?? 5))]
   : [f.config?.min === 0 ? 0 : 1, Math.min(10, Math.max(2, f.config?.max ?? 5))];

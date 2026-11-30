@@ -9,6 +9,7 @@ import { readFileSync, writeFileSync, readdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { renderPage, closeIndex } from './lib/page-fields.mjs';
+import { sectionHeads } from './lib/section-heads.mjs';
 import { activeLangs, decorateEnglish, buildLanguages } from './lib/i18n.mjs';
 import { renderMenus } from './lib/menu.mjs';
 import { loadSiteSettings, applyHead, applyPage, applyOrg, PUBLIC_EMAILS } from './lib/site-settings.mjs';
@@ -291,7 +292,7 @@ for (const file of pages) {
     markActive(header, meta.active).replace(/\{\{opps_href\}\}/g, OPPS_HREF).replace('{{pubs_link}}', PUBS_LINK).trimEnd(),
     '',
     `<main id="main" data-page="${meta.active}">`,
-    renderPage(body.trim(), FIELDS[file]).replace(/\{\{opps_href\}\}/g, OPPS_HREF),
+    sectionHeads(renderPage(body.trim(), FIELDS[file])).replace(/\{\{opps_href\}\}/g, OPPS_HREF),   // one section-header style on every page (lib/section-heads.mjs)
     '</main>',
     '',
     markActive(footer, meta.active).trimEnd(),

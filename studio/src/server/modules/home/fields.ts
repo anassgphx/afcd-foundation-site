@@ -92,6 +92,9 @@ export function readFields(siteRoot: string, file: string): FieldDef[] {
     const [raw, tag, key] = m;
     const type = (attr(raw, 'data-sf-type') || 'text') as FieldType | 'plain' | 'email' | 'tel' | 'mailto';
     if (out.has(key) || type === 'tel' || type === 'mailto') continue;   // links that only follow a field shown inside them
+    // a section's description: the site no longer shows it (lib/section-heads.mjs), so it is not a Studio field; a saved
+    // value of it is cleared on the next save (staleKeys)
+    if (/\sclass="[^"]*\bsh-desc\b/.test(raw)) continue;
     // "plain" marks a copy of a field defined elsewhere on the page; a key that only appears as plain is a normal text field
     if (type === 'plain' && new RegExp(`data-sf="${key.replace(/\./g, '\\.')}"(?![^>]*data-sf-type="plain")`).test(html)) continue;
     let def: unknown = '';

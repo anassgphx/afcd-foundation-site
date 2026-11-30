@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 import type { DB } from '../../db/client.ts';
 import type { Config } from '../../config.ts';
 import { applyFields, composeSections, splitSections, type LayoutItem } from '../../../../../lib/page-fields.mjs';
+import { sectionHeads } from '../../../../../lib/section-heads.mjs';
 import { esc, renderBlocks } from '../pages/blocks.ts';
 import { buildCtx, siteUrls } from '../pages/render.ts';
 import { inArray } from 'drizzle-orm';
@@ -83,7 +84,8 @@ export async function homeCanvas(db: DB, cfg: Config, file: string, values: Reco
   const mark = (h: string) => h.replace(/\{\{cur:([a-z]+)\}\}/g, (_m, k) => (k === active ? 'is-current' : '')).replace(/\{\{aria:([a-z]+)\}\}/g, (_m, k) => (k === active ? ' aria-current="page"' : ''));
   const head = part('head').replace('{{title}}', `${file === 'index.html' ? 'Homepage' : file} · AFCD Studio`).replace('{{description}}', '')
     .replace('<head>', '<head>\n<base href="/studio/site/">').replace('</head>', `${CANVAS_CSS}\n</head>`);
-  const marked = applyFields(pageBody(cfg.siteRoot, file), await resolveFieldValues(db, values), { mark: true });
+  // the same section-header rule as the build (lib/section-heads.mjs), so the canvas shows what will be published
+  const marked = sectionHeads(applyFields(pageBody(cfg.siteRoot, file), await resolveFieldValues(db, values), { mark: true }));
   const wrapOne = (id: string, html: string, kind = 'section') => `<div data-block-id="${esc(id)}"${kind.startsWith('hidden') ? ' data-hidden="1"' : ''}>${html}</div>`;
   let body: string;
   if (!layout) { const { parts, tail } = splitSections(marked); body = parts.map((p, i) => wrapOne(partId(p, i), p.html)).join('') + tail; }

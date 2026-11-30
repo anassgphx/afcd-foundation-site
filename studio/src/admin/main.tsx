@@ -21,7 +21,7 @@ const SCREENS = {
   admin: () => import('./pages/Admin.tsx'), approvals: () => import('./pages/Approvals.tsx'),
   mailing: () => import('./pages/Mailing.tsx'),
   open: () => import('./pages/OpenPage.tsx'), profile: () => import('./pages/Profile.tsx'), settings: () => import('./pages/Settings.tsx'),
-  applyOverview: () => import('./apply/Overview.tsx'), applyCalls: () => import('./apply/Calls.tsx'), applyForms: () => import('./apply/Forms.tsx'), applySubmissions: () => import('./apply/Submissions.tsx'), applyEvaluation: () => import('./apply/Evaluation.tsx'), applyComms: () => import('./apply/Communications.tsx'),
+  applyOverview: () => import('./apply/Overview.tsx'), applyProgramAnalytics: () => import('./apply/ProgramAnalytics.tsx'), applyCalls: () => import('./apply/Calls.tsx'), applyForms: () => import('./apply/Forms.tsx'), applySubmissions: () => import('./apply/Submissions.tsx'), applyEvaluation: () => import('./apply/Evaluation.tsx'), applyComms: () => import('./apply/Communications.tsx'),
   applyWorkspace: () => import('./apply/Workspace.tsx'), applyApplicants: () => import('./apply/Applicants.tsx'),
 };
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -36,6 +36,7 @@ const TranslationsPage = screen('translations', 'TranslationsPage'), MenusPage =
 const MediaLibrary = screen('media', 'MediaLibrary'), Publishing = screen('admin', 'Publishing'), ActivityLog = screen('admin', 'ActivityLog'), Users = screen('admin', 'Users');
 const ApprovalsPage = screen('approvals', 'ApprovalsPage');
 const MailingPage = screen('mailing', 'MailingPage');
+const ProgramAnalyticsPage = screen('applyProgramAnalytics', 'ProgramAnalyticsPage');
 const ApplyOverview = screen('applyOverview', 'ApplyOverview'), CallsList = screen('applyCalls', 'CallsList'), CallWorkspace = screen('applyWorkspace', 'CallWorkspace');
 const TemplatesPage = screen('applyForms', 'TemplatesPage'), TemplateBuilder = screen('applyForms', 'TemplateBuilder');
 const ApplicantsPage = screen('applyApplicants', 'ApplicantsPage'), MyReviewsPage = screen('applyEvaluation', 'MyReviewsPage'), ReviewScreen = screen('applyEvaluation', 'ReviewScreen');
@@ -191,6 +192,7 @@ function applyRoute(path: string): { title: string; el: React.ReactElement; full
   if ((x = m(`applicants/${UUID}`))) return { title: 'Application', el: <OpenApplication key={x[1]} id={x[1]} /> };
   if (m('applicants')) return { title: 'Applicants', el: <ApplicantsPage /> };
   if ((x = m(`reviews/${UUID}`))) return { title: 'Review', el: <ReviewScreen key={x[1]} id={x[1]} /> };
+  if (m('analytics')) return { title: 'Analytics', el: <ProgramAnalyticsPage /> };
   if (m('reviews')) return { title: 'My reviews', el: <MyReviewsPage /> };
   if (m('messages')) return { title: 'Messages', el: <MessagesPage /> };
   // earlier addresses

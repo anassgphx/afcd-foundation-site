@@ -5,10 +5,11 @@
 import { and, count, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import type { DB } from '../../db/client.ts';
-import { APPLICATION_STATUSES, applyCalls, applyDrafts, applySubmissions, projects } from '../../db/schema.ts';
+import { APPLICATION_STATUSES, applyCalls, applyDrafts, applyFormVersions, applySubmissions, projects } from '../../db/schema.ts';
 import { AppError } from '../../http.ts';
 import { checkFilter, columnsFor, filterSql, node, type Column, type Node as FNode } from './responses.ts';
 import { within } from './access.ts';
+import { applicantField, type FormDef } from './engine.ts';
 
 const S = applySubmissions;
 const body = z.object({ filter: node.optional(), q: z.string().trim().max(200).default(''), statuses: z.array(z.enum(APPLICATION_STATUSES)).max(9).default([]) }).strict();
@@ -131,4 +132,80 @@ export async function overviewTrends(db: DB, now = new Date(), scope: string[] |
     return { ...c, total, selected: st.selected ?? 0, pending: PENDING.reduce((s, k) => s + (st[k] ?? 0), 0) };
   }).sort((a, b) => b.total - a.total || a.reference.localeCompare(b.reference)).slice(0, 8);
   return { days, last30, prev30, byCall, timeZone: ZONE };
+}
+
+// ---------------------------------------------------------------- Across programs
+const PERIOD = z.object({ from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), archived: z.enum(['0', '1']).optional() });
+/** Every call's applications side by side, grouped by program (the call's project): how many applied, were eligible,
+ *  were selected, the acceptance rate and mean score; applications per month; people who applied more than once; the
+ *  most frequent towns (the question marked as the applicant's town) and form languages. Counts only. `calls` limits
+ *  it to the calls a user may see (program-level access). */
+export async function programAnalytics(db: DB, raw: Record<string, string | undefined>, calls: string[] | null = null) {
+  const q = PERIOD.safeParse(raw);
+  if (!q.success) throw new AppError(422, 'Use dates like 2026-01-31.');
+  const { from, to, archived } = q.data;
+  const callRows = await db.select({ id: applyCalls.id, reference: applyCalls.reference, title: applyCalls.title, status: applyCalls.status, places: applyCalls.places,
+    projectId: applyCalls.projectId, project: projects.name }).from(applyCalls).leftJoin(projects, eq(projects.id, applyCalls.projectId))
+    .where(and(archived === '1' ? undefined : sql`${applyCalls.status} <> 'archived'`, within(applyCalls.id, calls)));
+  const ids = callRows.map((c) => c.id);
+  const when = and(isNull(S.deletedAt), ids.length ? inArray(S.callId, ids) : sql`false`,
+    from ? sql`${S.submittedAt} >= (${from}::date)::timestamp at time zone ${ZONE}` : undefined,
+    to ? sql`${S.submittedAt} < ((${to}::date) + 1)::timestamp at time zone ${ZONE}` : undefined);
+  const per = await db.select({ call: S.callId, status: S.status, elig: S.eligibility, n: count(), score: sql<number | null>`avg(${S.scoreBp})::float`, scored: sql<number>`count(${S.scoreBp})::int` })
+    .from(S).where(when).groupBy(S.callId, S.status, S.eligibility);
+  type Agg = { applications: number; eligible: number; selected: number; decided: number; scoreSum: number; scored: number };
+  const blank = (): Agg => ({ applications: 0, eligible: 0, selected: 0, decided: 0, scoreSum: 0, scored: 0 });
+  const byCall = new Map<string, Agg>();
+  for (const r of per) {
+    const a = byCall.get(r.call) ?? blank(); byCall.set(r.call, a);
+    a.applications += r.n; if (r.elig === 'eligible') a.eligible += r.n;
+    if (r.status === 'selected') a.selected += r.n;
+    if (['selected', 'waitlisted', 'not_selected'].includes(r.status)) a.decided += r.n;
+    if (r.score !== null) { a.scoreSum += r.score * r.scored; a.scored += r.scored; }
+  }
+  const progs = new Map<string, { key: string; name: string; calls: { id: string; reference: string; title: string; status: string; places: number | null; applications: number; selected: number }[] } & Agg & { places: number }>();
+  for (const c of callRows) {
+    const key = c.projectId ?? 'none';
+    const p = progs.get(key) ?? { key, name: c.project ?? 'No program', calls: [], places: 0, ...blank() }; progs.set(key, p);
+    const a = byCall.get(c.id) ?? blank();
+    p.calls.push({ id: c.id, reference: c.reference, title: c.title, status: c.status, places: c.places, applications: a.applications, selected: a.selected });
+    p.places += c.places ?? 0;
+    for (const k of ['applications', 'eligible', 'selected', 'decided', 'scoreSum', 'scored'] as const) p[k] += a[k];
+  }
+  const shape = (a: Agg) => ({ applications: a.applications, eligible: a.eligible, selected: a.selected, decided: a.decided,
+    acceptance: a.decided ? a.selected / a.decided : null, meanScore: a.scored ? a.scoreSum / a.scored / 100 : null });
+  const programs = [...progs.values()].map((p) => ({ key: p.key, name: p.name, places: p.places, calls: p.calls.sort((x, y) => y.applications - x.applications), ...shape(p) }))
+    .sort((a, b) => b.applications - a.applications || a.name.localeCompare(b.name));
+  const total = blank(); for (const p of progs.values()) for (const k of ['applications', 'eligible', 'selected', 'decided', 'scoreSum', 'scored'] as const) total[k] += p[k];
+
+  // people: by email (lower-cased at submission), never returned, only counted
+  const [people] = await db.select({ unique: sql<number>`count(distinct ${S.applicantEmail}) filter (where ${S.applicantEmail} <> '')::int`,
+    repeat: sql<number>`(select count(*)::int from (select ${S.applicantEmail} from ${S} where ${when} and ${S.applicantEmail} <> '' group by 1 having count(distinct ${S.callId}) > 1) x)` }).from(S).where(when);
+  const month = sql<string>`to_char(${S.submittedAt} at time zone ${ZONE}, 'YYYY-MM')`;
+  const months = (await db.select({ month, call: S.callId, n: count() }).from(S).where(when).groupBy(sql`1`, S.callId).orderBy(sql`1`));
+  const progOf = new Map(callRows.map((c) => [c.id, c.projectId ?? 'none']));
+  const perMonth = new Map<string, Record<string, number>>();
+  for (const r of months) { const m = perMonth.get(r.month) ?? {}; perMonth.set(r.month, m); const k = progOf.get(r.call)!; m[k] = (m[k] ?? 0) + r.n; }
+  const byLang = Object.fromEntries((await db.select({ k: S.lang, n: count() }).from(S).where(when).groupBy(S.lang)).map((r) => [r.k, r.n]));
+  // towns: each form version's question marked (or recognised) as the applicant's town
+  const versions = ids.length ? await db.select({ id: applyFormVersions.id, definition: applyFormVersions.definition }).from(applyFormVersions).where(inArray(applyFormVersions.callId, ids)) : [];
+  const towns = new Map<string, number>();
+  for (const v of versions) {
+    const f = applicantField(v.definition as unknown as FormDef, 'city');
+    if (!f) continue;
+    const rows = await db.select({ town: sql<string>`trim(${S.answers} ->> ${f.id})`, n: count() }).from(S).where(and(when, eq(S.versionId, v.id))).groupBy(sql`1`);
+    for (const r of rows) {
+      if (!r.town) continue;
+      const label = f.type === 'single_choice' ? (f.config?.options?.find((o) => o.value === r.town)?.label.en ?? r.town) : r.town.replace(/\s+/g, ' ');
+      const key = label.toLocaleLowerCase('fr');
+      towns.set(key, (towns.get(key) ?? 0) + r.n);
+    }
+  }
+  const nice = (s: string) => s.replace(/(^|[\s-])\p{L}/gu, (m) => m.toUpperCase());
+  return {
+    period: { from: from ?? null, to: to ?? null }, timeZone: ZONE,
+    totals: { calls: callRows.length, ...shape(total), uniqueApplicants: people?.unique ?? 0, repeatApplicants: people?.repeat ?? 0 },
+    programs, months: [...perMonth.entries()].map(([m, byProgram]) => ({ month: m, byProgram })),
+    byLang, towns: [...towns.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([k, n]) => ({ town: nice(k), n })),
+  };
 }

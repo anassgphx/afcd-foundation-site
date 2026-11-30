@@ -12,6 +12,7 @@ import { BulkBar, type BulkRow } from './Bulk.tsx';
 import { ApplicationDrawer } from './Drawer.tsx';
 import { STAGES } from './Applicants.tsx';
 import './responses.css';
+import { SheetPanel } from './Sheets.tsx';
 
 type Kind = 'text' | 'number' | 'date' | 'choice' | 'multi' | 'bool' | 'file';
 type Col = { key: string; label: string; kind: Kind; system: boolean; type?: string; options?: { value: string; label: string }[]; page?: string; sensitive?: boolean; removed?: boolean };
@@ -214,7 +215,7 @@ export function ResponsesTable({ callId, callTitle }: { callId: string; callTitl
       <span className="rs-sp" />
       {can('apply.export') && <div className="rs-menu">
         <button type="button" className={`btn btn-sm${panel === 'export' ? ' on' : ''}`} aria-expanded={panel === 'export'} disabled={!total} onClick={() => setPanel(panel === 'export' ? '' : 'export')}><Icon n="upload" style={{ transform: 'rotate(180deg)' }} />Export</button>
-        {panel === 'export' && <ExportMenu count={sel.size || total || 0} chosen={sel.size > 0} columns={shown.filter((c) => !c.sensitive).length} sensitive={shown.some((c) => c.sensitive)}
+        {panel === 'export' && <ExportMenu callId={callId} count={sel.size || total || 0} chosen={sel.size > 0} columns={shown.filter((c) => !c.sensitive).length} sensitive={shown.some((c) => c.sensitive)}
           onExport={async (format) => {
             try {
               const name = await postDownload(`/apply/calls/${callId}/responses/export`, { format, keys: shown.map((c) => c.key), sort: view.sort,
@@ -333,7 +334,7 @@ function FilterSummary({ filter, cols, onEdit, onClear }: { filter: FNode; cols:
 }
 
 // ---------------------------------------------------------------- export
-function ExportMenu({ count, chosen, columns, sensitive, onExport, onClose }: { count: number; chosen: boolean; columns: number; sensitive: boolean; onExport: (f: 'csv' | 'xlsx') => Promise<void>; onClose: () => void }) {
+function ExportMenu({ count, chosen, columns, sensitive, onExport, onClose, callId }: { count: number; chosen: boolean; columns: number; sensitive: boolean; onExport: (f: 'csv' | 'xlsx') => Promise<void>; onClose: () => void; callId?: string }) {
   const [busy, setBusy] = useState<'' | 'csv' | 'xlsx'>(''); const ref = useRef<HTMLDivElement>(null);
   useEffect(() => { const m = (e: MouseEvent) => { if (!ref.current?.contains(e.target as globalThis.Node) && !(e.target as HTMLElement).closest('.rs-menu')) onClose(); }; document.addEventListener('mousedown', m); return () => document.removeEventListener('mousedown', m); }, []);
   const go = async (f: 'csv' | 'xlsx') => { setBusy(f); await onExport(f); setBusy(''); };
@@ -342,6 +343,7 @@ function ExportMenu({ count, chosen, columns, sensitive, onExport, onClose }: { 
     <button type="button" className="rs-exp-btn" disabled={!!busy || count > 5000} onClick={() => go('xlsx')}><b>Excel (.xlsx)</b><small>Formatted, coloured stages, ready to print</small>{busy === 'xlsx' && <i className="rs-spin" />}</button>
     <button type="button" className="rs-exp-btn" disabled={!!busy || count > 5000} onClick={() => go('csv')}><b>CSV (.csv)</b><small>Plain values for any spreadsheet or tool</small>{busy === 'csv' && <i className="rs-spin" />}</button>
     <p className="rs-hint">{sensitive ? 'Sensitive answers are left out. ' : ''}The export is recorded in the activity log. Keep the file private and delete it when you no longer need it.</p>
+    {callId && <SheetPanel callId={callId} />}
   </div>;
 }
 

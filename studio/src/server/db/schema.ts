@@ -1008,6 +1008,21 @@ export const applyAccess = pgTable('apply_access', {
   createdAt: createdAt(),
 }, (t) => [primaryKey({ columns: [t.userId, t.projectId] })]);
 
+/** A call's applications copied to a Google Sheet that Studio created (0045). Studio rewrites the sheet's
+ *  Applications tab when the data changed; sensitive answers are never sent. Unlinking keeps the file in Drive. */
+export const applySheets = pgTable('apply_sheets', {
+  callId: uuid('call_id').primaryKey().references(() => applyCalls.id, { onDelete: 'cascade' }),
+  spreadsheetId: text('spreadsheet_id').notNull(),
+  url: text('url').notNull(),
+  status: text('status').notNull().default('linked'),            // linked | error
+  rows: integer('rows').notNull().default(0),
+  dataHash: text('data_hash'),                                    // what was last written, so unchanged data is not sent again
+  lastSyncedAt: timestamp('last_synced_at', { withTimezone: true }),
+  lastError: text('last_error'),
+  linkedBy: uuid('linked_by').references(() => users.id, { onDelete: 'set null' }),
+  linkedAt: createdAt(),
+});
+
 /** Lifecycle history of a call: status changes, extensions, reopenings, live edits. Never updated or deleted by the app. */
 export const applyCallEvents = pgTable('apply_call_events', {
   id: id(),

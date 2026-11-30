@@ -31,6 +31,8 @@ import * as SEO from './modules/seo/service.ts';
 import * as RD from './modules/seo/redirects.ts';
 import * as SCH from './modules/seo/schema.ts';
 import * as GSC from './modules/google/gsc.ts';
+import * as SHEETS from './modules/apply/sheets.ts';
+import { scopeOf } from './modules/apply/access.ts';
 import * as SITE from './modules/seo/site.ts';
 import * as JOBS from './modules/jobs/service.ts';
 import * as TR from './modules/translations/service.ts';
@@ -566,10 +568,23 @@ export function createApp(db: DB, cfg: Config, opts: { runner?: BuildRunner; goo
     // Google redirects the browser here (top-level GET, so the session cookie is sent). Errors are shown in Studio.
     const back = (q: string) => c.redirect(`/studio/seo/integrations?${q}`);
     if (!c.var.user) return back('gsc_error=' + encodeURIComponent('Please sign in to Studio, then connect again.'));
+    // the same Google redirect address serves AFCD Apply's Google Sheets connection
+    if ((await SHEETS.flowOf(db, c.req.query('state'))) === 'sheets') {
+      const done = (q: string) => c.redirect(`/studio/apply/sheets-connected?${q}`);
+      try { requirePerm(c, 'apply.export'); await SHEETS.finishConnect(db, cfg, http, actor(c), { state: c.req.query('state'), code: c.req.query('code'), error: c.req.query('error') }); return done('ok=1'); }
+      catch (e) { return done('error=' + encodeURIComponent((e as Error).message.slice(0, 300))); }
+    }
     requirePerm(c, 'seo.publish');
     try { await GSC.finishConnect(db, cfg, http, actor(c), { state: c.req.query('state'), code: c.req.query('code'), error: c.req.query('error') }); return back('gsc=connected'); }
     catch (e) { return back('gsc_error=' + encodeURIComponent((e as Error).message.slice(0, 300))); }
   });
+  // AFCD Apply → Google Sheets: one connected Google account; a call can be linked to a sheet Studio created and keeps updated
+  api.get('/apply/sheets', perm('apply.submission.read'), async (c) => c.json(await SHEETS.status(db, cfg, scopeOf(c))));
+  api.post('/apply/sheets/connect', perm('apply.call.manage'), perm('apply.export'), async (c) => c.json(await SHEETS.startConnect(db, cfg, actor(c))));
+  api.post('/apply/sheets/disconnect', perm('apply.call.manage'), perm('apply.export'), async (c) => c.json(await SHEETS.disconnect(db, cfg, http, actor(c))));
+  api.post('/apply/calls/:id/sheet', perm('apply.submission.read'), perm('apply.export'), async (c) => c.json(await SHEETS.link(db, cfg, http, actor(c), c.req.param('id')), 201));
+  api.post('/apply/calls/:id/sheet/sync', perm('apply.submission.read'), perm('apply.export'), async (c) => c.json(await SHEETS.sync(db, cfg, http, c.req.param('id'), true).catch((e) => { throw e instanceof AppError ? e : new AppError(503, `Google did not accept the update: ${(e as Error).message}`); })));
+  api.delete('/apply/calls/:id/sheet', perm('apply.submission.read'), perm('apply.export'), async (c) => c.json(await SHEETS.unlink(db, actor(c), c.req.param('id'))));
   api.get('/seo/google/properties', perm('seo.publish'), async (c) => c.json(await GSC.listProperties(db, cfg, http).catch((e) => { throw new AppError(409, (e as Error).message); })));
   api.put('/seo/google/property', perm('seo.publish'), async (c) => {
     const b = z.object({ siteUrl: z.string().min(3).max(300) }).safeParse(await c.req.json()); if (!b.success) throw new AppError(422, 'Choose a property.');

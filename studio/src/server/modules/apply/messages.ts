@@ -22,17 +22,17 @@ const uuid = z.string().uuid();
 export const VARIABLES: Record<string, string> = {
   applicant_name: 'The applicant’s name', call_title: 'The call’s title', reference: 'The application reference', contact_email: 'The call’s contact email', submitted_date: 'The date the application was submitted',
 };
-export const KEYS = ['receipt', 'stage_eligibility_review', 'missing_documents', 'stage_under_evaluation', 'stage_shortlisted', 'stage_interview', 'stage_withdrawn',
+export const KEYS = ['receipt', 'stage_eligibility_review', 'missing_documents', 'stage_under_evaluation', 'stage_shortlisted', 'stage_interview', 'reminder', 'stage_withdrawn',
   'decision_selected', 'decision_waitlisted', 'decision_not_selected'] as const;
 export type Key = (typeof KEYS)[number];
 export const KEY_LABEL: Record<Key, string> = {
   receipt: 'Application received', stage_eligibility_review: 'Eligibility check started', missing_documents: 'Missing documents or information', stage_under_evaluation: 'Application in review', stage_shortlisted: 'Shortlisted',
-  stage_interview: 'Invitation to interview', stage_withdrawn: 'Withdrawal confirmed',
+  stage_interview: 'Invitation to interview', reminder: 'Reminder', stage_withdrawn: 'Withdrawal confirmed',
   decision_selected: 'Decision: selected', decision_waitlisted: 'Decision: waitlisted', decision_not_selected: 'Decision: not selected',
 };
 /** Where each template belongs in the applicant's journey (the editor groups them this way). */
 export const KEY_GROUP: Record<Key, 'received' | 'review' | 'decision'> = {
-  receipt: 'received', stage_eligibility_review: 'review', missing_documents: 'review', stage_under_evaluation: 'review', stage_shortlisted: 'review', stage_interview: 'review', stage_withdrawn: 'review',
+  receipt: 'received', stage_eligibility_review: 'review', missing_documents: 'review', stage_under_evaluation: 'review', stage_shortlisted: 'review', stage_interview: 'review', reminder: 'review', stage_withdrawn: 'review',
   decision_selected: 'decision', decision_waitlisted: 'decision', decision_not_selected: 'decision',
 };
 /** Stage emails: the application status each one is written for. It can only be sent to applications at that stage. */
@@ -70,6 +70,11 @@ export const BUILT_IN: Record<Key, Record<Lang, MessageVariant>> = {
     en: V('Invitation to an interview: {{call_title}}', 'Dear {{applicant_name}},\n\nThank you for your application to “{{call_title}}” (reference {{reference}}). We would like to meet you for a short interview.\n\nWe will contact you shortly to agree on the date, time and place. If you have a question or a constraint, write to {{contact_email}}.'),
     fr: V('Invitation à un entretien : {{call_title}}', 'Bonjour {{applicant_name}},\n\nMerci pour votre candidature à « {{call_title}} » (référence {{reference}}). Nous souhaitons vous rencontrer pour un court entretien.\n\nNous vous contacterons très prochainement pour convenir de la date, de l’heure et du lieu. Pour toute question ou contrainte, écrivez à {{contact_email}}.'),
     ar: V('دعوة إلى مقابلة: {{call_title}}', 'مرحبًا {{applicant_name}}،\n\nشكرًا لتقديم طلبك في «{{call_title}}» (المرجع {{reference}}). نود لقاءك في مقابلة قصيرة.\n\nسنتواصل معك قريبًا للاتفاق على التاريخ والساعة والمكان. لأي سؤال أو مانع، راسلنا على {{contact_email}}.'),
+  },
+  reminder: {
+    en: V('Reminder: {{call_title}}', 'Dear {{applicant_name}},\n\nThis is a reminder about your application to “{{call_title}}” (reference {{reference}}):\n\n[What the reminder is about: the date, time and place, or what to send and by when]\n\nIf you cannot make it or have a question, write to {{contact_email}}, quoting your reference.'),
+    fr: V('Rappel : {{call_title}}', 'Bonjour {{applicant_name}},\n\nCeci est un rappel concernant votre candidature à « {{call_title}} » (référence {{reference}}) :\n\n[L’objet du rappel : la date, l’heure et le lieu, ou ce qu’il faut envoyer et avant quand]\n\nSi vous ne pouvez pas être présent(e) ou pour toute question, écrivez à {{contact_email}} en rappelant votre référence.'),
+    ar: V('تذكير: {{call_title}}', 'مرحبًا {{applicant_name}}،\n\nهذا تذكير بخصوص طلبك في «{{call_title}}» (المرجع {{reference}}):\n\n[موضوع التذكير: التاريخ والوقت والمكان، أو ما يجب إرساله وقبل أي تاريخ]\n\nإذا تعذر عليك الحضور أو كان لديك سؤال، راسلنا على {{contact_email}} مع ذكر رقمك المرجعي.'),
   },
   stage_withdrawn: {
     en: V('Your application to {{call_title}} was withdrawn', 'Dear {{applicant_name}},\n\nThis confirms that your application to “{{call_title}}” (reference {{reference}}) has been withdrawn. It will not be considered further.\n\nIf this is a mistake, write to {{contact_email}} as soon as possible.'),

@@ -162,7 +162,7 @@ describe('apply communications', () => {
     await smtpOn();
     const sids = await Promise.all([await apply(8), await apply(9, {}, 'fr'), await apply(10)].map(async (r) => (await subOf(r)).id));
     const tpl = (await mgr.get('/apply/email-templates?call=' + callId)).body.templates as { key: string; group: string; stage: string | null }[];
-    expect(tpl.map((t) => t.key)).toEqual(['receipt', 'stage_eligibility_review', 'missing_documents', 'stage_under_evaluation', 'stage_shortlisted', 'stage_interview', 'stage_withdrawn', 'decision_selected', 'decision_waitlisted', 'decision_not_selected']);
+    expect(tpl.map((t) => t.key)).toEqual(['receipt', 'stage_eligibility_review', 'missing_documents', 'stage_under_evaluation', 'stage_shortlisted', 'stage_interview', 'reminder', 'stage_withdrawn', 'decision_selected', 'decision_waitlisted', 'decision_not_selected']);
     expect(tpl.find((t) => t.key === 'stage_interview')).toMatchObject({ group: 'review', stage: 'interview' });
     for (const id of sids.slice(0, 2)) await mgr.post(`/apply/submissions/${id}/status`, { to: 'under_evaluation' });
     const send = (ids: string[], confirm = ids.length, key = 'stage_under_evaluation') => mgr.post('/apply/messages/stage', { callId, key, submissionIds: ids, confirm });
@@ -186,7 +186,7 @@ describe('apply communications', () => {
     // the picker: every template whatever the stage, each applicant's stage, language, decision and history
     const ctx = (await mgr.post('/apply/messages/compose/context', { submissionIds: ids })).body;
     expect(ctx.templates.map((t: { key: string }) => t.key)).toContain('missing_documents');
-    expect(ctx.templates).toHaveLength(10);
+    expect(ctx.templates).toHaveLength(11);
     expect(ctx.sharedTemplates).toBe(false);
     expect(ctx.recipients.map((r: { lang: string }) => r.lang).sort()).toEqual(['ar', 'en', 'fr']);
     expect(ctx.recipients.find((r: { id: string }) => r.id === ids[0])).toMatchObject({ status: 'under_evaluation', decision: null, sent: {} });

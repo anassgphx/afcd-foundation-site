@@ -6,6 +6,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { makeApp, addUser, client, ORIGIN } from './helpers.ts';
 import { applyFormVersions, applySubmissions, auditLog } from '../src/server/db/schema.ts';
+import { overviewTrends } from '../src/server/modules/apply/analytics.ts';
 
 let h: Awaited<ReturnType<typeof makeApp>>;
 let mgr: Awaited<ReturnType<typeof client>>, mgr2: Awaited<ReturnType<typeof client>>, rev: Awaited<ReturnType<typeof client>>;
@@ -174,6 +175,26 @@ describe('responses table', () => {
     expect((await mgr.raw('DELETE', `/apply/calls/${callId}/views/${mine.body.id}`)).status).toBe(200);
     expect((await mgr.get(`/apply/calls/${callId}/views`)).body).toHaveLength(1);
     expect((await rev.get(`/apply/calls/${callId}/views`)).status).toBe(403);
+  });
+});
+
+describe('overview trends', () => {
+  it('counts applications per Morocco day over 30 days, against the 30 before, and per call', async () => {
+    const now = new Date('2026-11-15T12:00:00Z');
+    const day = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Casablanca' }).format(d);
+    const t = await overviewTrends(h.db, now);
+    expect(t.days).toHaveLength(30);
+    expect(t.days[29].day).toBe('2026-11-15'); expect(t.days[0].day).toBe('2026-10-17');
+    for (const d of t.days) expect(d.n).toBe(apps.filter((a) => day(a.at) === d.day).length);
+    expect(t.last30).toBe(apps.filter((a) => day(a.at) >= '2026-10-17' && day(a.at) <= '2026-11-15').length);
+    expect(t.prev30).toBe(apps.filter((a) => day(a.at) >= '2026-09-17' && day(a.at) < '2026-10-17').length);
+    const mine = t.byCall.find((c) => c.id === callId)!;
+    expect(mine.total).toBe(apps.length);
+    expect(mine.selected).toBe(apps.filter((a) => a.status === 'selected').length);
+    expect(mine.pending).toBe(apps.filter((a) => ['submitted', 'eligibility_review', 'under_evaluation'].includes(a.status)).length);
+    const o = await mgr.get('/apply/overview');
+    expect(o.status).toBe(200); expect(o.body.trends.byCall[0].total).toBe(apps.length);
+    expect(JSON.stringify(o.body.trends)).not.toMatch(/@example\.org|Applicant \d/);
   });
 });
 

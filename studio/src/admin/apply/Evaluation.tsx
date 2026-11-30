@@ -6,7 +6,7 @@ import { api, post, put, ApiError } from '../api.ts';
 import { Icon, Link, Modal, fmtDate, useCan, useToast } from '../ui.tsx';
 import { Loading } from '../pages/Dashboard.tsx';
 import type { Answers, Field, FormDef } from '../../server/modules/apply/engine.ts';
-import { FIELD_TYPES, evaluate, t } from '../../server/modules/apply/engine.ts';
+import { FIELD_TYPES, evaluate, optionLabel, t } from '../../server/modules/apply/engine.ts';
 import { APP_STATUS, EligBadge } from './Submissions.tsx';
 import './evaluation.css';
 
@@ -161,7 +161,7 @@ export function ReviewScreen({ id }: { id: string }) {
   if (v.assignment.coi.hasConflict) return <>{head}<div className="notice n-info"><div>You declared a conflict of interest, so this application is not shown to you. The evaluation managers will reassign it.</div></div></>;
   const a = v.application!;
   const show = (fd: Field, x: unknown) => x === undefined || x === null || x === '' ? <span className="muted">No answer</span> : typeof x === 'boolean' ? (x ? 'Yes' : 'No')
-    : Array.isArray(x) ? (fd.type === 'file' ? (a.files ? (x as { id: string; name: string }[]).map((y) => <a key={y.id} href={`/studio/api/apply/reviews/${id}/files/${y.id}`}>{y.name} </a>) : 'File (hidden in blind review)') : (x as string[]).map((y) => t(fd.config?.options?.find((o) => o.value === y)?.label) || y).join(', '))
+    : Array.isArray(x) ? (fd.type === 'file' ? (a.files ? (x as { id: string; name: string }[]).map((y) => <a key={y.id} href={`/studio/api/apply/reviews/${id}/files/${y.id}`}>{y.name} </a>) : 'File (hidden in blind review)') : (x as string[]).map((y) => optionLabel(fd, y)).join(', '))
     : <span className="sb-pre">{typeof x === 'string' && fd.config?.options ? t(fd.config.options.find((o) => o.value === x)?.label) || x : String(x)}</span>;
   const live = locked ? v.review?.totalBp : null;
   return <>{head}

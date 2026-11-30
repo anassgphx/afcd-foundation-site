@@ -7,15 +7,15 @@ import type { DB } from '../../db/client.ts';
 import { applyCalls, applyDecisions, applyFormVersions, applySubmissions, users } from '../../db/schema.ts';
 import { AppError } from '../../http.ts';
 import { audit, type Actor } from '../../audit.ts';
-import { FIELD_TYPES, evaluate, t, type Field, type FileRef, type FormDef } from './engine.ts';
+import { FIELD_TYPES, evaluate, optionLabel, t, type Field, type FileRef, type FormDef } from './engine.ts';
 import { S, workbook, type Cell, type Sheet, type Tone } from './xlsx.ts';
 import * as R from './responses.ts';
+import { DECISIONS, ELIGIBILITY_STATES, OUTCOMES, STAGES, type StageDef } from './stages.ts';
 
 type Me = NonNullable<Actor>;
-const STAGE: Record<string, [string, Tone]> = { submitted: ['New', 'grey'], eligibility_review: ['Eligibility screening', 'blue'], under_evaluation: ['In review', 'violet'], shortlisted: ['Shortlisted', 'amber'],
-  interview: ['Interview', 'amber'], selected: ['Selected', 'green'], waitlisted: ['Waitlisted', 'amber'], not_selected: ['Not selected', 'red'], withdrawn: ['Withdrawn', 'slate'] };
-const ELIG: Record<string, [string, Tone]> = { not_assessed: ['Not assessed', 'grey'], needs_review: ['Needs review', 'amber'], eligible: ['Eligible', 'green'], ineligible: ['Ineligible', 'red'] };
-const OUT: Record<string, [string, Tone]> = { selected: ['Selected', 'green'], waitlisted: ['Waitlisted', 'amber'], not_selected: ['Not selected', 'red'] };
+const tone = (d: StageDef): [string, Tone] => [d.label, d.tone === 'neutral' ? 'grey' : d.tone];
+const pairs = (set: Record<string, StageDef>) => Object.fromEntries(Object.entries(set).map(([k, d]) => [k, tone(d)])) as Record<string, [string, Tone]>;
+const STAGE = pairs(STAGES), ELIG = pairs(ELIGIBILITY_STATES), OUT = pairs(OUTCOMES);
 const LANG: Record<string, string> = { en: 'English', fr: 'French', ar: 'Arabic' };
 const badge = ([v, tn]: [string, Tone]): Cell => ({ v, s: S[tn] });
 
@@ -24,10 +24,10 @@ function local(d: Date, tz: string) {
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).formatToParts(d).map((x) => [x.type, x.value]));
   return new Date(Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second));
 }
-function answer(f: Field, v: unknown): Cell {
+export function answer(f: Field, v: unknown): Cell {
   if (v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length)) return '';
   if (typeof v === 'boolean') return f.type === 'consent' ? (v ? 'Agreed' : 'Not agreed') : v ? 'Yes' : 'No';
-  const opt = (x: string) => t(f.config?.options?.find((o) => o.value === x)?.label) || x;
+  const opt = (x: string) => optionLabel(f, x);
   if (f.type === 'file') return (v as FileRef[]).map((x) => x.name).join(', ');
   if (Array.isArray(v)) return (v as string[]).map(opt).join(', ');
   if (typeof v === 'number') return v;
@@ -56,7 +56,7 @@ export async function exportApplicants(db: DB, me: Me, raw: unknown) {
       { header: 'Submitted', width: 20 }, { header: 'Language', width: 11 }, { header: 'Eligibility note', width: 40 }],
     rows: subs.map((s) => {
       const c = callOf.get(s.callId)!;
-      const decision: Cell = OUT[s.status] ? badge(OUT[s.status]) : proposed.has(s.id) ? badge(['Waiting for approval', 'amber']) : badge(['None yet', 'grey']);
+      const decision: Cell = OUT[s.status] ? badge(OUT[s.status]) : proposed.has(s.id) ? badge(tone(DECISIONS.proposed)) : badge(['None yet', 'grey']);
       return [{ v: s.reference, s: S.ref }, { v: s.applicantName, s: S.bold }, s.applicantEmail, ...(calls.length > 1 ? [c.title] : []),
         badge(STAGE[s.status] ?? [s.status, 'grey']), badge(ELIG[s.eligibility] ?? [s.eligibility, 'grey']), decision,
         s.scoreBp === null ? '' : { v: s.scoreBp / 100, s: S.num1 }, s.scoreReviews, local(s.submittedAt, c.timeZone), LANG[s.lang] ?? s.lang,
@@ -109,9 +109,10 @@ const csvCell = (v: unknown) => {
 /** Exactly what the responses table shows: the filtered applications (or the chosen ones), its visible columns in its
  *  order, as CSV (UTF-8, for any spreadsheet) or Excel. Sensitive questions are never exported; each export is audited. */
 export async function exportResponses(db: DB, me: Me, callId: string, raw: unknown) {
-  const b = z.object({ format: z.enum(['csv', 'xlsx']), keys: z.array(z.string().max(60)).min(1).max(250) }).passthrough().safeParse(raw ?? {});
+  const b = z.object({ format: z.enum(['csv', 'xlsx']), keys: z.array(z.string().max(60)).min(1).max(250), kind: z.enum(['applications', 'participants']).default('applications') }).passthrough().safeParse(raw ?? {});
   if (!b.success) throw new AppError(422, 'Choose the format and the columns to export.');
-  const { format, ...rest } = b.data as { format: 'csv' | 'xlsx' } & Record<string, unknown>;
+  const { format, kind, ...rest } = b.data as { format: 'csv' | 'xlsx'; kind: 'applications' | 'participants' } & Record<string, unknown>;
+  const what = kind === 'participants' ? 'Participants' : 'Applications';
   const { call: c0, cols, rows, filter, q } = await R.selectForExport(db, callId, rest);
   const [call] = await db.select().from(applyCalls).where(eq(applyCalls.id, c0.id));
   const by = new Map(cols.map((c) => [c.key, c]));
@@ -147,17 +148,17 @@ export async function exportResponses(db: DB, me: Me, callId: string, raw: unkno
   if (format === 'csv') {
     const lines = [take.map((k) => csvCell(by.get(k)!.label)).join(','), ...rows.map((s) => take.map((k) => { const v = value(k, s); return csvCell(v && typeof v === 'object' && !(v instanceof Date) ? v.v : v); }).join(','))];
     bytes = new TextEncoder().encode(`﻿${lines.join('\r\n')}\r\n`);
-    filename = `${call.reference}-applications-${stamp}.csv`; type = 'text/csv; charset=utf-8';
+    filename = `${call.reference}-${what.toLowerCase()}-${stamp}.csv`; type = 'text/csv; charset=utf-8';
   } else {
     const when = new Intl.DateTimeFormat('en-GB', { timeZone: call.timeZone, day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date());
-    bytes = workbook([{ name: 'Applications', title: `Applications · ${call.title}`,
+    bytes = workbook([{ name: what, title: `${what} · ${call.title}`,
       note: `${scope} · exported ${when} by ${who?.name ?? me.email} · personal data: keep it private and delete it when no longer needed. Times in ${call.timeZone}.${leftOut.length ? ' Sensitive answers left out.' : ''}`,
       columns: take.map((k) => { const c = by.get(k)!; return { header: c.label, width: c.key === '$email' ? 30 : c.key === '$name' ? 26 : c.type === 'long_text' ? 48 : c.kind === 'multi' ? 32 : c.kind === 'number' || c.key === '$score' ? 12 : 22 }; }),
       rows: rows.map((s) => take.map((k) => { const v = value(k, s); return typeof v === 'string' && v.length > 40 ? { v, s: S.wrap } : k === '$reference' ? { v: v as string, s: S.ref } : k === '$name' ? { v: v as string, s: S.bold } : v; })),
-    }], { title: `Applications · ${call.title}`, author: who?.name ?? me.email });
-    filename = `${call.reference}-applications-${stamp}.xlsx`; type = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    }], { title: `${what} · ${call.title}`, author: who?.name ?? me.email });
+    filename = `${call.reference}-${what.toLowerCase()}-${stamp}.xlsx`; type = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
   }
-  await audit(db, me, 'apply.submission.export', { type: 'apply_call', id: call.id }, `Exported ${scope} to ${format === 'csv' ? 'CSV' : 'Excel'}`,
+  await audit(db, me, 'apply.submission.export', { type: 'apply_call', id: call.id }, `Exported ${kind === 'participants' ? `the participant list (${scope})` : scope} to ${format === 'csv' ? 'CSV' : 'Excel'}`,
     { format, count: rows.length, columns: take, filter: said || null, search: q || null, chosen: !filter, sensitiveLeftOut: leftOut });
   return { bytes, filename, type };
 }

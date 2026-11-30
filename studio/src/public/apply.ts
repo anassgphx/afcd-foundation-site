@@ -1,13 +1,13 @@
 // AFCD Apply public form (built to ../assets/apply.js by `npm run build:apply`). Renders the call's published form with
 // the same engine the server runs, saves a draft as the applicant types, and never says "submitted" unless the server
 // answered with a reference. Plain DOM, text nodes only: nothing from the form or the server is inserted as HTML.
-import { evaluate, FIELD_TYPES, FILE_TYPES, t, validate, wordCount, type Answers, type Field, type FileRef, type FormDef, type Lang } from '../server/modules/apply/engine.ts';
+import { evaluate, FIELD_TYPES, FILE_TYPES, gridPair, optionLabel, scaleRange, t, validate, wordCount, type Answers, type Field, type FileRef, type FormDef, type Lang } from '../server/modules/apply/engine.ts';
 
 import { daysLeftText } from './days-left.ts';
 type Lng = 'en' | 'fr' | 'ar';
 type DraftView = { id: string; rev: number; page: string | null; lang: Lng; answers: Answers; expiresAt: string; files: (FileRef & { field: string })[];
   call: { slug: string; title: string; state: string | null; closesAt: string | null; timeZone: string; contactEmail: string };
-  version: { id: string; number: number; definition: FormDef } };
+  version: { id: string; number: number; definition: FormDef }; editing?: { reference: string } | null };
 
 const UI: Record<string, Record<Lng, string>> = {
   start: { en: 'Start my application', fr: 'Commencer ma candidature', ar: 'ابدأ طلبي' },
@@ -44,6 +44,15 @@ const UI: Record<string, Record<Lng, string>> = {
   backCall: { en: 'Back to the call', fr: 'Retour à l’appel', ar: 'العودة إلى الدعوة' }, more: { en: 'Other opportunities', fr: 'Autres opportunités', ar: 'فرص أخرى' },
   reviewStep: { en: 'Review', fr: 'Vérification', ar: 'المراجعة' },
   words: { en: '{n} words · {r} asked', fr: '{n} mots · {r} demandés', ar: '{n} كلمة · المطلوب {r}' },
+  full: { en: 'This call has received as many applications as it can take. Applications are closed.', fr: 'Cet appel a reçu autant de candidatures qu’il peut en accepter. Les candidatures sont closes.', ar: 'تلقّت هذه الدعوة العدد الأقصى من الطلبات. باب الترشح مغلق.' },
+  changeTitle: { en: 'Already applied? Change your application', fr: 'Déjà candidat ? Modifier votre candidature', ar: 'هل قدّمت طلبك؟ عدّل طلبك' },
+  changeText: { en: 'Enter the email address you applied with and your reference. We email a link that works once, for 72 hours, until the deadline.', fr: 'Saisissez l’adresse e-mail utilisée et votre référence. Nous envoyons un lien valable une fois, 72 heures, jusqu’à la date limite.', ar: 'أدخل البريد الإلكتروني الذي قدّمت به ورقمك المرجعي. نرسل رابطًا صالحًا مرة واحدة لمدة 72 ساعة حتى آخر أجل.' },
+  changeSent: { en: 'If these match an application, a link is on its way to the address it was made with. Check your inbox (and spam folder).', fr: 'Si ces informations correspondent à une candidature, un lien est envoyé à l’adresse utilisée. Vérifiez votre boîte (et les indésirables).', ar: 'إذا طابقت هذه المعلومات طلبًا، فالرابط في الطريق إلى العنوان المستخدم. تحقق من بريدك (ومجلد الرسائل غير المرغوب فيها).' },
+  sendChange: { en: 'Email me a link', fr: 'M’envoyer un lien', ar: 'أرسل لي رابطًا' },
+  editing: { en: 'You are changing your application {r}. It stays as it was until you submit your changes.', fr: 'Vous modifiez votre candidature {r}. Elle reste inchangée tant que vous n’envoyez pas vos modifications.', ar: 'أنت تعدّل طلبك {r}. يبقى كما هو حتى ترسل تعديلاتك.' },
+  saveChanges: { en: 'Submit my changes', fr: 'Envoyer mes modifications', ar: 'إرسال تعديلاتي' },
+  changed: { en: 'Changes received', fr: 'Modifications reçues', ar: 'تم استلام التعديلات' },
+  changedLead: { en: 'Thank you. Your application now has your new answers.', fr: 'Merci. Votre candidature contient maintenant vos nouvelles réponses.', ar: 'شكرًا. يتضمن طلبك الآن إجاباتك الجديدة.' },
 };
 
 function boot() {
@@ -152,7 +161,8 @@ function boot() {
     const state = live?.call.state ?? 'open';
     root.querySelector('[data-ap-loading]')?.remove();
     clear();
-    if (state !== 'open') { put(banner(u(state === 'paused' ? 'paused' : 'closed'), 'warn')); return; }
+    const allowEdits = !!(live?.call as { allowEdits?: boolean } | undefined)?.allowEdits;
+    if (state !== 'open') { put(banner(u(state === 'paused' ? 'paused' : state === 'full' ? 'full' : 'closed'), 'warn'), allowEdits ? changeBox() : null); return; }
     const begin = h('button', { type: 'button', className: 'ap-btn ap-primary' }, u('start'));
     const err = h('div');
     begin.addEventListener('click', async () => {
@@ -160,7 +170,24 @@ function boot() {
       try { const r = await call<{ token: string; draft: DraftView }>('POST', `/calls/${slug}/drafts`, { lang, t: Date.now() - started }); token = r.token; store.set(token); open(r.draft); }
       catch (e) { err.replaceChildren(banner((e as Error).message, 'bad')); (begin as HTMLButtonElement).disabled = false; }
     });
-    put(h('div', { className: 'ap-intro' }, live?.call.closesAt || embedded.closesAt ? h('p', { className: 'ap-deadline' }, u('deadline', { d: fmtDate(live?.call.closesAt ?? embedded.closesAt) })) : null, h('p', {}, u('intro')), begin, err));
+    put(h('div', { className: 'ap-intro' }, live?.call.closesAt || embedded.closesAt ? h('p', { className: 'ap-deadline' }, u('deadline', { d: fmtDate(live?.call.closesAt ?? embedded.closesAt) })) : null, h('p', {}, u('intro')), begin, err), allowEdits ? changeBox() : null);
+  }
+
+  /** "Already applied?": asks for a link to change a submitted application. The answer is the same whether or not it matched. */
+  function changeBox() {
+    const out = h('p', { className: 'ap-help', role: 'status' });
+    const email = h('input', { type: 'email', className: 'ap-input', id: 'ap-change-email', autocomplete: 'email', maxlength: 160, required: true }) as HTMLInputElement;
+    const ref = h('input', { type: 'text', className: 'ap-input', id: 'ap-change-ref', maxlength: 40, autocomplete: 'off', spellcheck: 'false', required: true }) as HTMLInputElement;
+    const trap = h('input', { type: 'text', name: 'website', tabindex: '-1', autocomplete: 'off', className: 'ap-hp', 'aria-hidden': 'true' }) as HTMLInputElement;
+    const btn = h('button', { type: 'submit', className: 'ap-btn' }, u('sendChange')) as HTMLButtonElement;
+    const form = h('form', { className: 'ap-change-f', novalidate: true },
+      h('label', { for: 'ap-change-email', className: 'ap-label' }, u('email')), email, h('label', { for: 'ap-change-ref', className: 'ap-label' }, u('ref')), ref, trap, btn);
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault(); out.textContent = ''; btn.disabled = true;
+      try { await call('POST', `/calls/${slug}/edit-link`, { email: email.value.trim(), reference: ref.value.trim(), website: trap.value }); out.textContent = u('changeSent'); }
+      catch (x) { out.textContent = (x as Error).message; } finally { btn.disabled = false; }
+    });
+    return h('details', { className: 'ap-resume ap-change' }, h('summary', {}, u('changeTitle')), h('p', { className: 'ap-help' }, u('changeText')), form, out);
   }
 
   function open(d: DraftView) {
@@ -168,14 +195,15 @@ function boot() {
     if (def.settings.languages.includes(d.lang)) lang = d.lang;
     const ev = evaluate(def, answers);
     page = d.page && (d.page === 'review' || ev.path.includes(d.page)) ? d.page : ev.path[0];
-    if (d.call.state !== 'open') { frozen = true; }
+    if (d.call.state !== 'open' && !(d.editing && d.call.state === 'full')) { frozen = true; }
     render();
   }
 
   // ---------------------------------------------------------------- pages
   function render() {
     clear(); errors = errors || {};
-    if (frozen && draft?.call.state !== 'open') put(banner(u(draft?.call.state === 'paused' ? 'paused' : 'closed'), 'warn'));
+    if (frozen && draft?.call.state !== 'open') put(banner(u(draft?.call.state === 'paused' ? 'paused' : draft?.call.state === 'full' ? 'full' : 'closed'), 'warn'));
+    if (draft?.editing) put(banner(u('editing', { r: draft.editing.reference }), 'info'));
     if (page === 'review') return renderReview();
     const ev = evaluate(def, answers);
     const p = def.pages.find((x) => x.id === page) ?? def.pages.find((x) => x.id === ev.path[0])!;
@@ -266,6 +294,37 @@ function boot() {
       case 'date':
         control = h('input', { id, className: 'ap-input ap-short', type: 'date', min: c.minDate, max: c.maxDate, 'aria-describedby': describedby, value: typeof val === 'string' ? val : '' });
         control.addEventListener('change', (e) => set((e.target as HTMLInputElement).value || null)); break;
+      case 'time':
+        control = h('input', { id, className: 'ap-input ap-short', type: 'time', 'aria-describedby': describedby, value: typeof val === 'string' ? val : '' });
+        control.addEventListener('change', (e) => set((e.target as HTMLInputElement).value || null)); break;
+      case 'grid': {
+        // a table: one row per statement, one radio per column; on a phone each row stacks its choices (CSS)
+        const cur = new Map((Array.isArray(val) ? (val as string[]) : []).map((x) => [x.slice(0, x.indexOf(':')), x]));
+        const save = () => set((c.rows ?? []).map((r) => cur.get(r.value)).filter(Boolean));
+        control = h('div', { className: 'ap-gridwrap', id },
+          h('table', { className: 'ap-grid', 'aria-describedby': describedby },
+            h('thead', {}, h('tr', {}, h('td', {}), ...(c.options ?? []).map((o) => h('th', { scope: 'col' }, t(o.label, lang))))),
+            h('tbody', {}, ...(c.rows ?? []).map((r) => h('tr', { role: 'radiogroup', 'aria-label': t(r.label, lang) }, h('th', { scope: 'row' }, t(r.label, lang)),
+              ...(c.options ?? []).map((o) => { const pair = gridPair(r.value, o.value); const x = h('input', { type: 'radio', name: `${id}-${r.value}`, checked: cur.get(r.value) === pair, 'aria-label': `${t(r.label, lang)}: ${t(o.label, lang)}` });
+                x.addEventListener('change', () => { cur.set(r.value, pair); save(); }); return h('td', { 'data-label': t(o.label, lang) }, h('label', { className: 'ap-grid-cell' }, x, h('span', { className: 'ap-grid-l' }, t(o.label, lang)))); }))))));
+        break;
+      }
+      case 'linear_scale': case 'rating': {
+        // one radio per whole number; a rating shows stars filled up to the choice
+        const [lo, hi] = scaleRange(f), star = f.type === 'rating';
+        const labels: HTMLLabelElement[] = [];
+        const paint = (n: number | null) => labels.forEach((l, i) => l.classList.toggle('on', n !== null && (star ? lo + i <= n : lo + i === n)));
+        for (let n = lo; n <= hi; n++) {
+          const r = h('input', { type: 'radio', name: id, value: String(n), checked: val === n, 'aria-label': star ? `${n} / ${hi}` : String(n) });
+          r.addEventListener('change', () => { set(n); paint(n); });
+          labels.push(h('label', { className: 'ap-scale-o' }, r, h('span', { 'aria-hidden': 'true' }, star ? '★' : String(n))) as HTMLLabelElement);
+        }
+        control = h('div', { className: `ap-scale${star ? ' ap-stars' : ''}`, role: 'radiogroup', 'aria-labelledby': `${id}-l`, 'aria-describedby': describedby, id },
+          !star && t(c.minLabel, lang) ? h('span', { className: 'ap-scale-end' }, t(c.minLabel, lang)) : null, ...labels,
+          !star && t(c.maxLabel, lang) ? h('span', { className: 'ap-scale-end' }, t(c.maxLabel, lang)) : null);
+        paint(typeof val === 'number' ? val : null);
+        break;
+      }
       case 'single_choice':
         if (a.display === 'dropdown') {
           control = h('select', { id, className: 'ap-input', 'aria-describedby': describedby }, h('option', { value: '' }, u('choose')), ...(c.options ?? []).map((o) => h('option', { value: o.value, selected: val === o.value }, t(o.label, lang))));
@@ -333,12 +392,12 @@ function boot() {
     const show = (f: Field, v: unknown) => {
       if (v === undefined) return '—';
       if (typeof v === 'boolean') return u(v ? 'yes' : 'no');
-      const opt = (x: string) => t(f.config?.options?.find((o) => o.value === x)?.label, lang) || x;
+      const opt = (x: string) => optionLabel(f, x, lang);
       if (Array.isArray(v)) return v.map((x) => (typeof x === 'string' ? opt(x) : (x as FileRef).name)).join(', ');
       return typeof v === 'string' && f.config?.options ? opt(v) : String(v);
     };
     const msg = h('div');
-    const submitBtn = h('button', { type: 'button', className: 'ap-btn ap-primary', disabled: !all.ok || frozen, onclick: () => void submit(msg, submitBtn as HTMLButtonElement) }, t(def.settings.submitLabel, lang) || u('submit'));
+    const submitBtn = h('button', { type: 'button', className: 'ap-btn ap-primary', disabled: !all.ok || frozen, onclick: () => void submit(msg, submitBtn as HTMLButtonElement) }, draft?.editing ? u('saveChanges') : t(def.settings.submitLabel, lang) || u('submit'));
     const rTotal = ev.path.length + 1;
     put(h('div', { className: 'ap-pagehead' }, h('div', { className: 'ap-head' }, h('p', { className: 'ap-step' }, u('step', { n: rTotal, m: rTotal }))),
       h('div', { className: 'ap-progress', role: 'progressbar', 'aria-valuemin': 1, 'aria-valuemax': rTotal, 'aria-valuenow': rTotal, 'aria-label': u('step', { n: rTotal, m: rTotal }) }, h('span', { style: 'width:100%' })),
@@ -358,8 +417,8 @@ function boot() {
       const KK = `afcd-apply-key:${draft?.id}`;
       let key = ''; try { key = sessionStorage.getItem(KK) || ''; } catch { /* ignore */ }
       if (!key) { key = (crypto.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`).replace(/[^A-Za-z0-9_-]/g, ''); try { sessionStorage.setItem(KK, key); } catch { /* ignore */ } }
-      let r: { reference?: string };
-      try { r = await call<{ reference?: string }>('POST', '/drafts/me/submit', { idempotencyKey: key }); }
+      let r: { reference?: string; edited?: boolean };
+      try { r = await call<{ reference?: string; edited?: boolean }>('POST', '/drafts/me/submit', { idempotencyKey: key }); }
       catch (e) {
         const err = e as Error & { status?: number; details?: { path: string; message: string; messages?: Lang }[] };
         if (err.status === 422 && err.details?.length) {
@@ -369,6 +428,8 @@ function boot() {
           (root.querySelector('.ap-summary .ap-msg') as HTMLElement | null)?.focus();
           return;
         }
+        const dup = err.details?.find((x) => x.path === 'duplicate');
+        if (dup) throw new Error(t(dup.messages, lang) || dup.message);
         throw e;
       }
       if (!r.reference) throw new Error(u('error'));
@@ -388,7 +449,7 @@ function boot() {
       const confirmation = t(def.settings.confirmation, lang);
       put(h('div', { className: 'ap-done', role: 'status' },
         tick,
-        h('h3', { tabindex: '-1' }, u('done')), h('p', { className: 'ap-done-lead' }, u('thanks')),
+        h('h3', { tabindex: '-1' }, u(r.edited ? 'changed' : 'done')), h('p', { className: 'ap-done-lead' }, u(r.edited ? 'changedLead' : 'thanks')),
         h('div', { className: 'ap-ref' }, h('span', { className: 'ap-ref-l' }, u('ref')), h('strong', { className: 'ap-ref-v' }, ref), copyBtn),
         h('p', { className: 'ap-help' }, u('keepRef')),
         h('div', { className: 'ap-next-box' }, h('h4', {}, u('next2')),
@@ -406,7 +467,7 @@ function boot() {
   }
 
   function resumeBox() {
-    if (frozen) return null;
+    if (frozen || draft?.editing) return null;
     const out = h('p', { className: 'ap-help', role: 'status' });
     const email = h('input', { type: 'email', className: 'ap-input', id: 'ap-resume-email', autocomplete: 'email', maxlength: 160 }) as HTMLInputElement;
     const form = h('form', { className: 'ap-resume-f', novalidate: true }, h('label', { for: 'ap-resume-email', className: 'ap-label' }, u('email')), email, h('button', { type: 'submit', className: 'ap-btn' }, u('send')));

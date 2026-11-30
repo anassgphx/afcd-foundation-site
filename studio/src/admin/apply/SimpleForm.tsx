@@ -16,7 +16,8 @@ const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v));
 
 export function newField(type: FieldType, taken: Set<string>): Field {
   const label: Record<FieldType, string> = { short_text: 'Question', long_text: 'Question', email: 'Email', phone: 'Phone', url: 'Web address', number: 'Number', date: 'Date',
-    single_choice: 'Question', multi_choice: 'Question', yes_no: 'Yes or no?', consent: 'I agree to…', file: 'Upload a file', statement: '', calculated: 'Total' };
+    single_choice: 'Question', multi_choice: 'Question', yes_no: 'Yes or no?', consent: 'I agree to…', file: 'Upload a file', statement: '', calculated: 'Total',
+    linear_scale: 'How much do you agree?', rating: 'How would you rate it?', time: 'Time', grid: 'How much do you agree with each statement?' };
   const id = slugId(type === 'statement' ? 'text_block' : label[type], taken, 'q');
   const f: Field = { id, type, label: { en: label[type] } };
   if (type === 'single_choice' || type === 'multi_choice') f.config = { options: [{ value: 'option_1', label: { en: 'Option 1' } }] };
@@ -24,11 +25,14 @@ export function newField(type: FieldType, taken: Set<string>): Field {
   if (type === 'statement') f.config = { text: { en: '' } };
   if (type === 'calculated') f.config = { expr: { op: 'sum', args: [0] }, decimals: 2 };
   if (type === 'consent') { f.required = true; f.config = { text: { en: '' } }; }
+  if (type === 'linear_scale') f.config = { min: 1, max: 5, minLabel: { en: 'Not at all' }, maxLabel: { en: 'Very much' } };
+  if (type === 'rating') f.config = { max: 5 };
+  if (type === 'grid') f.config = { rows: [{ value: 'row_1', label: { en: 'Statement 1' } }, { value: 'row_2', label: { en: 'Statement 2' } }], options: [{ value: 'disagree', label: { en: 'Disagree' } }, { value: 'neutral', label: { en: 'Neutral' } }, { value: 'agree', label: { en: 'Agree' } }] };
   return f;
 }
 
 // ---------------------------------------------------------------- question types, as people name them
-type Kind = 'short_text' | 'long_text' | 'radio' | 'multi_choice' | 'dropdown' | 'file' | 'date' | 'number' | 'email' | 'phone' | 'url' | 'yes_no' | 'consent';
+type Kind = 'short_text' | 'long_text' | 'radio' | 'multi_choice' | 'dropdown' | 'file' | 'date' | 'number' | 'email' | 'phone' | 'url' | 'yes_no' | 'consent' | 'linear_scale' | 'rating' | 'time' | 'grid';
 const P: Record<string, ReactNode> = {
   short_text: <path d="M4 10h16M4 15h9" />,
   long_text: <path d="M4 6h16M4 10h16M4 14h16M4 18h10" />,
@@ -44,6 +48,10 @@ const P: Record<string, ReactNode> = {
   yes_no: <><rect x="2.5" y="7" width="19" height="10" rx="5" /><circle cx="16.5" cy="12" r="3" fill="currentColor" /></>,
   consent: <><path d="M12 3 5 6v5c0 4.5 3 8.5 7 10 4-1.5 7-5.5 7-10V6z" /><path d="m9 12 2 2 4-4" /></>,
   statement: <path d="M4 7V5h11v2M9.5 5v14M13 12v-1.5h7V12M16.5 10.5V19" />,
+  linear_scale: <><path d="M3 12h18" /><circle cx="5" cy="12" r="1.8" fill="currentColor" /><circle cx="12" cy="12" r="1.8" fill="currentColor" /><circle cx="19" cy="12" r="1.8" fill="currentColor" /></>,
+  rating: <path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z" />,
+  time: <><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></>,
+  grid: <><rect x="3.5" y="4" width="17" height="16" rx="2" /><path d="M3.5 9.5h17M3.5 14.5h17M10 4v16" /></>,
   section: <><rect x="3.5" y="4" width="17" height="6" rx="1.5" /><rect x="3.5" y="14" width="17" height="6" rx="1.5" /></>,
   add: <><circle cx="12" cy="12" r="9" /><path d="M12 8v8M8 12h8" /></>,
   copy: <><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" /></>,
@@ -58,7 +66,8 @@ const KINDS: { k: Kind; label: string }[][] = [
   [{ k: 'short_text', label: 'Short answer' }, { k: 'long_text', label: 'Paragraph' }],
   [{ k: 'radio', label: 'Multiple choice' }, { k: 'multi_choice', label: 'Checkboxes' }, { k: 'dropdown', label: 'Drop-down' }],
   [{ k: 'file', label: 'File upload' }],
-  [{ k: 'date', label: 'Date' }, { k: 'number', label: 'Number' }],
+  [{ k: 'linear_scale', label: 'Linear scale' }, { k: 'rating', label: 'Rating' }, { k: 'grid', label: 'Choice grid' }],
+  [{ k: 'date', label: 'Date' }, { k: 'time', label: 'Time' }, { k: 'number', label: 'Number' }],
   [{ k: 'email', label: 'Email' }, { k: 'phone', label: 'Phone' }, { k: 'url', label: 'Web address' }],
   [{ k: 'yes_no', label: 'Yes / No' }, { k: 'consent', label: 'Agreement (tick to accept)' }],
 ];
@@ -79,6 +88,9 @@ function setKind(f: Field, k: Kind) {
   if (isChoice(k)) f.config = { options: isChoice(was) && options?.length ? options : [{ value: 'option_1', label: { en: 'Option 1' } }] };
   else if (k === 'file') f.config = { accept: ['pdf'], maxMb: 5, maxFiles: 1 };
   else if (k === 'consent') { f.config = { text: { en: '' } }; f.required = true; }
+  else if (k === 'linear_scale') f.config = { min: 1, max: 5, minLabel: { en: 'Not at all' }, maxLabel: { en: 'Very much' } };
+  else if (k === 'rating') f.config = { max: 5 };
+  else if (k === 'grid') f.config = { rows: [{ value: 'row_1', label: { en: 'Statement 1' } }, { value: 'row_2', label: { en: 'Statement 2' } }], options: isChoice(was) && options?.length ? options : [{ value: 'disagree', label: { en: 'Disagree' } }, { value: 'neutral', label: { en: 'Neutral' } }, { value: 'agree', label: { en: 'Agree' } }] };
   else f.config = undefined;
   if (!f.appearance) delete f.appearance;
   if (!f.config) delete f.config;
@@ -295,6 +307,35 @@ function Body({ f, k, locked, edit, focusOpt, setFocusOpt }: { f: Field; k: Kind
     return <div className="sf-line">{ph}</div>;
   }
   if (k === 'long_text') return <div className="sf-line long">Long answer text</div>;
+  if (k === 'time') return <div className="sf-line">Time (hh:mm)</div>;
+  if (k === 'grid') {
+    // rows and columns, each a short list edited in place; values stay stable once created (answers are stored by them)
+    const list = (which: 'rows' | 'options', word: string) => {
+      const items = f.config?.[which] ?? [];
+      const add = () => edit(f.id, (g) => { const used = new Set((g.config?.[which] ?? []).map((o) => o.value)); let i = items.length + 1; while (used.has(`${word.toLowerCase()}_${i}`)) i++;
+        g.config = { ...(g.config ?? {}), [which]: [...(g.config?.[which] ?? []), { value: `${word.toLowerCase()}_${i}`, label: { en: `${word} ${items.length + 1}` } }] }; });
+      return <div className="sf-grid-list"><b>{word}s</b>{items.map((o, i) => <div key={o.value} className="sf-opt"><span className="sf-opt-mark">{i + 1}.</span>
+        <input value={o.label.en ?? ''} aria-label={`${word} ${i + 1}`} onChange={(e) => edit(f.id, (g) => { const x = g.config![which]!.find((y) => y.value === o.value); if (x) x.label = { ...x.label, en: e.target.value }; }, `${f.id}:${which}:${o.value}`)} />
+        {items.length > 1 && <button type="button" className="sf-icon sm" aria-label={`Remove ${word.toLowerCase()} ${i + 1}`} disabled={locked} onClick={() => edit(f.id, (g) => { g.config![which] = g.config![which]!.filter((y) => y.value !== o.value); })}><G n="x" size={16} /></button>}</div>)}
+        <button type="button" className="sf-add-opt" onClick={add}>Add {word.toLowerCase()}</button></div>;
+    };
+    return <div className="sf-grid">{list('rows', 'Row')}{list('options', 'Column')}</div>;
+  }
+  if (k === 'linear_scale') {
+    const c = f.config ?? {}, lo = c.min === 0 ? 0 : 1, hi = c.max ?? 5;
+    const lab = (which: 'minLabel' | 'maxLabel', ph: string) => <input className="sf-scale-lab" value={c[which]?.en ?? ''} placeholder={ph} aria-label={ph}
+      onChange={(e) => edit(f.id, (g) => { g.config = { ...(g.config ?? {}), [which]: e.target.value ? { ...(g.config?.[which] ?? { en: '' }), en: e.target.value } : undefined }; }, `${f.id}:${which}`)} />;
+    return <div className="sf-scale">
+      <div className="sf-file-row"><label>From <select className="select" value={lo} onChange={(e) => edit(f.id, (g) => { g.config = { ...(g.config ?? {}), min: Number(e.target.value) }; })}>{[0, 1].map((n) => <option key={n}>{n}</option>)}</select></label>
+        <label>to <select className="select" value={hi} onChange={(e) => edit(f.id, (g) => { g.config = { ...(g.config ?? {}), max: Number(e.target.value) }; })}>{[2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => <option key={n}>{n}</option>)}</select></label></div>
+      <div className="sf-scale-row">{lab('minLabel', 'Label (optional)')}<span className="sf-scale-dots">{Array.from({ length: hi - lo + 1 }, (_, i) => <span key={i}>{lo + i}</span>)}</span>{lab('maxLabel', 'Label (optional)')}</div>
+    </div>;
+  }
+  if (k === 'rating') {
+    const n = f.config?.max ?? 5;
+    return <div className="sf-scale"><div className="sf-file-row"><label>Stars <select className="select" value={n} onChange={(e) => edit(f.id, (g) => { g.config = { ...(g.config ?? {}), max: Number(e.target.value) }; })}>{[3, 4, 5, 6, 7, 8, 9, 10].map((x) => <option key={x}>{x}</option>)}</select></label></div>
+      <div className="sf-stars" aria-hidden="true">{'★'.repeat(n)}</div></div>;
+  }
   if (k === 'yes_no') return <div className="sf-opts ro"><div className="sf-opt"><span className="sf-opt-mark"><G n="radio-off" /></span>Yes</div><div className="sf-opt"><span className="sf-opt-mark"><G n="radio-off" /></span>No</div></div>;
   if (k === 'consent') return <div className="sf-consent"><span className="sf-opt-mark"><G n="box-off" /></span>
     <textarea rows={2} value={f.config?.text?.en ?? ''} placeholder="What the applicant agrees to (optional: the question above is shown next to the tick box)" aria-label="Agreement text"

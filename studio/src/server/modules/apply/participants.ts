@@ -1,0 +1,50 @@
+// AFCD Apply → a call's participants: the applicants whose "Selected" decision was approved, taken straight from their
+// applications (nothing typed again), optionally with the waiting list. Studio shows them as a list to export or print;
+// answers are written with the labels of the form version each person answered. Sensitive answers and files are left out.
+import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
+import { z } from 'zod';
+import type { DB } from '../../db/client.ts';
+import type { Actor } from '../../audit.ts';
+import { audit } from '../../audit.ts';
+import { applyCalls, applyFormVersions, applySubmissions } from '../../db/schema.ts';
+import { AppError } from '../../http.ts';
+import type { Field, FormDef } from './engine.ts';
+import { answer } from './export.ts';
+import { columnsFor } from './responses.ts';
+
+type Me = NonNullable<Actor>;
+const S = applySubmissions;
+const uuid = z.string().uuid();
+
+export async function participants(db: DB, callId: string) {
+  if (!uuid.safeParse(callId).success) throw new AppError(404, 'Call not found.');
+  const [call] = await db.select({ id: applyCalls.id, reference: applyCalls.reference, title: applyCalls.title, timeZone: applyCalls.timeZone, places: applyCalls.places, location: applyCalls.location })
+    .from(applyCalls).where(eq(applyCalls.id, callId));
+  if (!call) throw new AppError(404, 'Call not found.');
+  const columns = (await columnsFor(db, callId)).filter((c) => !c.system && !c.sensitive && c.kind !== 'file');
+  const rows = await db.select().from(S).where(and(eq(S.callId, callId), isNull(S.deletedAt), inArray(S.status, ['selected', 'waitlisted']))).orderBy(asc(S.applicantName), asc(S.reference));
+  const versions = rows.length ? await db.select({ id: applyFormVersions.id, definition: applyFormVersions.definition }).from(applyFormVersions).where(inArray(applyFormVersions.id, [...new Set(rows.map((r) => r.versionId))])) : [];
+  const fieldOf = new Map(versions.map((v) => [v.id, new Map((v.definition as FormDef).pages.flatMap((p) => p.fields).map((f) => [f.id, f]))]));
+  const out = rows.map((s) => {
+    const fields = fieldOf.get(s.versionId);
+    const values: Record<string, string> = {};
+    for (const c of columns) {
+      const f = fields?.get(c.key) ?? ({ id: c.key, type: c.type ?? 'short_text', label: { en: c.label } } as Field);
+      const v = answer(f, (s.answers as Record<string, unknown>)[c.key]);
+      values[c.key] = v instanceof Date ? v.toISOString().slice(0, 10) : v && typeof v === 'object' ? String(v.v ?? '') : String(v ?? '');
+    }
+    return { id: s.id, reference: s.reference, name: s.applicantName, email: s.applicantEmail, status: s.status as 'selected' | 'waitlisted', lang: s.lang, values };
+  });
+  return { call, columns: columns.map(({ key, label, type, page, removed }) => ({ key, label, type, page, removed: !!removed })),
+    selected: out.filter((r) => r.status === 'selected'), waitlisted: out.filter((r) => r.status === 'waitlisted') };
+}
+
+/** Printing a list of named people is recorded like an export (who, when, how many, which columns). */
+export async function recordPrint(db: DB, me: Me, callId: string, raw: unknown) {
+  const b = z.object({ count: z.number().int().min(0).max(5000), columns: z.array(z.string().max(160)).max(60), waitlist: z.boolean() }).strict().safeParse(raw);
+  if (!b.success || !uuid.safeParse(callId).success) throw new AppError(422, 'Say what is printed.');
+  const [c] = await db.select({ reference: applyCalls.reference }).from(applyCalls).where(eq(applyCalls.id, callId));
+  if (!c) throw new AppError(404, 'Call not found.');
+  await audit(db, me, 'apply.participants.print', { type: 'apply_call', id: callId }, `Printed the participant list of ${c.reference} (${b.data.count} ${b.data.count === 1 ? 'person' : 'people'}${b.data.waitlist ? ', with the waiting list' : ''})`, b.data);
+  return { ok: true };
+}

@@ -24,9 +24,9 @@ function zip(files: { name: string; data: string }[]) {
 
 // ---------------------------------------------------------------- styles (index = the `s` attribute of a cell)
 export const S = { text: 1, header: 2, title: 3, note: 4, date: 5, num1: 6, ref: 7, wrap: 8, bold: 9,
-  grey: 10, blue: 11, violet: 12, amber: 13, green: 14, red: 15, slate: 16 } as const;
-export type Tone = 'grey' | 'blue' | 'violet' | 'amber' | 'green' | 'red' | 'slate';
-const TONES: Record<Tone, [string, string]> = { grey: ['F3F3F1', '3F3F46'], blue: ['EAF2FF', '1D4ED8'], violet: ['F1EDFF', '5B21B6'], amber: ['FEF6E4', '92400E'], green: ['EAF7EE', '166534'], red: ['FDEEEE', 'B42318'], slate: ['F1F3F5', '475569'] };
+  grey: 10, blue: 11, violet: 12, amber: 13, green: 14, red: 15, slate: 16, teal: 17, dark: 18 } as const;
+export type Tone = 'grey' | 'blue' | 'violet' | 'amber' | 'green' | 'red' | 'slate' | 'teal' | 'dark';
+const TONES: Record<Tone, [string, string]> = { grey: ['F3F3F1', '3F3F46'], blue: ['EAF2FF', '1D4ED8'], violet: ['F1EDFF', '5B21B6'], amber: ['FEF6E4', '92400E'], green: ['EAF7EE', '166534'], red: ['FDEEEE', 'B42318'], slate: ['F1F3F5', '475569'], teal: ['E6F6F4', '0F766E'], dark: ['E7E7E9', '27272A'] };
 const tones = Object.values(TONES);
 const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">

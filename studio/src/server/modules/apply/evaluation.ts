@@ -11,6 +11,7 @@ import { AppError } from '../../http.ts';
 import { audit, type Actor } from '../../audit.ts';
 import { can, type Role } from '../../rbac.ts';
 import { allFields, type FormDef } from './engine.ts';
+import { within } from './access.ts';
 
 type Me = NonNullable<Actor>;
 const uuid = z.string().uuid();
@@ -191,10 +192,10 @@ async function mine(db: DB, me: Me, assignmentId: string) {
   return a;
 }
 
-export async function myAssignments(db: DB, me: Me) {
+export async function myAssignments(db: DB, me: Me, calls: string[] | null = null) {
   return db.select({ id: applyAssignments.id, status: applyAssignments.status, reference: applySubmissions.reference, callTitle: applyCalls.title, callReference: applyCalls.reference, createdAt: applyAssignments.createdAt, reviewStatus: applyReviews.status })
     .from(applyAssignments).innerJoin(applySubmissions, eq(applySubmissions.id, applyAssignments.submissionId)).innerJoin(applyCalls, eq(applyCalls.id, applyAssignments.callId))
-    .leftJoin(applyReviews, eq(applyReviews.assignmentId, applyAssignments.id)).where(and(eq(applyAssignments.reviewerId, me.id), isNull(applySubmissions.deletedAt))).orderBy(desc(applyAssignments.createdAt)).limit(500);
+    .leftJoin(applyReviews, eq(applyReviews.assignmentId, applyAssignments.id)).where(and(eq(applyAssignments.reviewerId, me.id), isNull(applySubmissions.deletedAt), within(applyAssignments.callId, calls))).orderBy(desc(applyAssignments.createdAt)).limit(500);
 }
 
 /** Conflict of interest, declared before the application is shown. A conflict closes the assignment for this reviewer. */
@@ -301,8 +302,8 @@ export async function reviewsOf(db: DB, submissionId: string) {
 }
 
 /** Dashboard: pending reviews and reviewer workload across open evaluations. */
-export async function workloadSummary(db: DB) {
-  const rows = await db.select({ name: users.name, status: applyAssignments.status, n: count() }).from(applyAssignments).innerJoin(users, eq(users.id, applyAssignments.reviewerId)).groupBy(users.name, applyAssignments.status);
+export async function workloadSummary(db: DB, calls: string[] | null = null) {
+  const rows = await db.select({ name: users.name, status: applyAssignments.status, n: count() }).from(applyAssignments).innerJoin(users, eq(users.id, applyAssignments.reviewerId)).where(within(applyAssignments.callId, calls)).groupBy(users.name, applyAssignments.status);
   const by = new Map<string, { name: string; pending: number; final: number }>();
   for (const r of rows) { const w = by.get(r.name) ?? { name: r.name, pending: 0, final: 0 }; if (r.status === 'final') w.final += r.n; else if (r.status !== 'conflict') w.pending += r.n; by.set(r.name, w); }
   const list = [...by.values()].sort((a, b) => b.pending - a.pending);

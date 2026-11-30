@@ -9,6 +9,7 @@ import { api, post, ApiError } from '../api.ts';
 import { Icon, fmtDate, useToast } from '../ui.tsx';
 import { StatusBadge, stageLabel } from './badges.tsx';
 import './composer.css';
+import { OUTCOMES } from '../../server/modules/apply/stages.ts';
 
 type Lang = 'en' | 'fr' | 'ar';
 type Variant = { subject: string; body: string };
@@ -28,7 +29,7 @@ const PICKER: [string, string, string[]][] = [
   ['withdrawn', 'Withdrawn', ['stage_withdrawn']],
 ];
 const OUTCOME: Record<string, string> = { decision_selected: 'selected', decision_waitlisted: 'waitlisted', decision_not_selected: 'not_selected' };
-const OUTCOME_LABEL: Record<string, string> = { selected: 'Selected', waitlisted: 'Waitlisted', not_selected: 'Not selected' };
+const OUTCOME_LABEL: Record<string, string> = Object.fromEntries(Object.entries(OUTCOMES).map(([k, d]) => [k, d.label]));
 const EARLY = ['submitted', 'eligibility_review', 'under_evaluation'];
 const PLACEHOLDER = /\[[^\]\n]{2,120}\]/;
 const errText = (e: unknown) => (e instanceof ApiError && e.details?.length ? `${e.message} ${e.details.map((d) => d.message).join(' ')}` : (e as Error).message);

@@ -44,6 +44,8 @@ export function registerApplyPublicRoutes(app: Hono<Env>, db: DB, cfg: Config) {
   app.delete('/apply/v1/drafts/me/files/:id', async (c) => c.json(await A.deleteFile(db, cfg, await draft(c), c.req.param('id'))));
   app.post('/apply/v1/drafts/me/resume-link', small, async (c) => c.json(await A.sendResumeLink(db, cfg, await draft(c), await json(c), clientIp(c))));
   app.post('/apply/v1/resume', small, async (c) => c.json(await A.resumeDraft(db, await json(c))));
+  // "Change my application": emails a change link to the address the application was made with (same answer either way)
+  app.post('/apply/v1/calls/:slug/edit-link', small, async (c) => c.json(await A.sendEditLink(db, cfg, c.req.param('slug'), await json(c), clientIp(c))));
   // Final submission: one transaction, idempotent (applicant.ts submitDraft). A submitted draft can no longer be opened.
   app.post('/apply/v1/drafts/me/submit', small, async (c) => {
     const d = await A.draftFromToken(db, c.req.header('authorization'), new Date(), { allowSubmitted: true });

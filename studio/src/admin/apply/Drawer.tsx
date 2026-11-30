@@ -9,11 +9,12 @@ import { api, del, post, ApiError } from '../api.ts';
 import { Icon, Link, Modal, fmtDate, useCan, useMe, useToast } from '../ui.tsx';
 import { Loading } from '../pages/Dashboard.tsx';
 import type { Answers, Field, FileRef, FormDef } from '../../server/modules/apply/engine.ts';
-import { FIELD_TYPES, evaluate, t } from '../../server/modules/apply/engine.ts';
+import { FIELD_TYPES, evaluate, optionLabel, t } from '../../server/modules/apply/engine.ts';
 import { StatusBadge, stageLabel } from './badges.tsx';
 import { MessagesTable } from './Communications.tsx';
 import { Composer } from './Composer.tsx';
 import './drawer.css';
+import { OUTCOMES } from '../../server/modules/apply/stages.ts';
 
 type Decision = { id: string; outcome: string; status: string; reason: string; decisionNote: string; createdAt: string; decidedAt: string | null; notifiedAt: string | null; proposedBy: string | null; proposer: string | null; decider: string | null };
 export type Detail = { id: string; reference: string; applicantName: string; applicantEmail: string; status: string; eligibility: string; lang: string; submittedAt: string; answers: Answers;
@@ -30,7 +31,7 @@ type Review = { assignmentId: string; reviewer: string; status: string; coi: nul
 
 const TABS = ['Overview', 'Answers', 'Documents', 'Eligibility', 'Evaluation', 'Decision', 'Emails', 'Activity'] as const;
 type Tab = (typeof TABS)[number];
-const OUTCOME: Record<string, string> = { selected: 'Selected', waitlisted: 'Waitlisted', not_selected: 'Not selected' };
+const OUTCOME: Record<string, string> = Object.fromEntries(Object.entries(OUTCOMES).map(([k, d]) => [k, d.label]));
 const TEMPLATE_OF: Record<string, string> = { selected: 'decision_selected', waitlisted: 'decision_waitlisted', not_selected: 'decision_not_selected' };
 const DECIDABLE = ['under_evaluation', 'shortlisted', 'interview'];
 const MOVE_LABEL: Record<string, string> = { eligibility_review: 'Send to eligibility screening', under_evaluation: 'Send to In review', shortlisted: 'Shortlist', interview: 'Invite to interview', submitted: 'Back to New', withdrawn: 'Withdraw' };
@@ -103,7 +104,6 @@ export function ApplicationDrawer({ id, ids, onClose, onNav, onChanged }: { id: 
           <button type="button" className="adr-icon" disabled={at <= 0} onClick={() => onNav(ids[at - 1])} aria-label="Previous application" title="Previous ( [ )"><Icon n="chev" style={{ transform: 'rotate(180deg)' }} /></button>
           <button type="button" className="adr-icon" disabled={at < 0 || at >= ids.length - 1} onClick={() => onNav(ids[at + 1])} aria-label="Next application" title="Next ( ] )"><Icon n="chev" /></button>
           <button type="button" className="adr-icon adr-hide-sm" onClick={() => setFull((v) => !v)} aria-label={full ? 'Smaller' : 'Full screen'} aria-pressed={full} title={full ? 'Smaller' : 'Full screen'}><Icon n="monitor" /></button>
-          {d && <Link className="adr-icon adr-hide-sm" to={`/studio/apply/applicants/${d.id}`} aria-label="Open as a page" title="Open as a page"><Icon n="ext" /></Link>}
           <button type="button" className="adr-icon" onClick={onClose} aria-label="Close" title="Close (Esc)"><Icon n="x" /></button>
         </div>
       </header>
@@ -204,7 +204,7 @@ function AnswersView({ d }: { d: Detail }) {
   const show = (f: Field, v: unknown): ReactNode => {
     if (v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length)) return <span className="adr-empty">No answer</span>;
     if (typeof v === 'boolean') return f.type === 'consent' ? (v ? 'Agreed' : 'Not agreed') : v ? 'Yes' : 'No';
-    const opt = (x: string) => t(f.config?.options?.find((o) => o.value === x)?.label) || x;
+    const opt = (x: string) => optionLabel(f, x);
     if (f.type === 'file') return <ul className="adr-files-in">{(v as FileRef[]).map((x) => { const file = d.files.find((y) => y.id === x.id); return <li key={x.id}>{file ? <a href={fileUrl(file)}>{file.name}</a> : x.name}</li>; })}</ul>;
     if (Array.isArray(v)) return <ul className="adr-chips">{(v as string[]).map((x) => <li key={x}>{opt(x)}</li>)}</ul>;
     if (f.type === 'calculated') return `${Number(v).toLocaleString('en-GB', { maximumFractionDigits: f.config?.decimals ?? 2 })}${f.config?.unit ? ` ${f.config.unit}` : ''}`;
@@ -374,11 +374,12 @@ function DecisionTab({ d, outbox, me, role, onDone, onEmail }: { d: Detail; outb
 
 function Activity({ d, manage, onDone }: { d: Detail; manage: boolean; onDone: (m: string) => void }) {
   const [note, setNote] = useState(''); const [busy, setBusy] = useState(false); const toast = useToast();
-  const EV: Record<string, string> = { email: 'Email', decision: 'Decision', submitted: 'Submitted by the applicant', status: 'Stage changed', eligibility: 'Eligibility', note: 'Note', download: 'Document opened' };
-  const what = (e: Detail['events'][number]) => e.kind === 'status' ? `${stageLabel(e.fromValue ?? '')} → ${stageLabel(e.toValue ?? '')}` : e.kind === 'decision' ? (e.toValue ?? '').replace(':', ' · ').replace('_', ' ') : e.kind === 'eligibility' ? `${e.fromValue ?? ''} → ${e.toValue ?? ''}`.replace(/_/g, ' ') : e.kind === 'download' ? String(e.meta?.name ?? '') : '';
+  const EV: Record<string, string> = { email: 'Email', decision: 'Decision', submitted: 'Submitted by the applicant', status: 'Stage changed', eligibility: 'Eligibility', note: 'Note', download: 'Document opened', edited: 'Changed by the applicant' };
+  const label = (fid: string) => t(d.version.definition.pages.flatMap((p) => p.fields).find((x) => x.id === fid)?.label) || fid;
+  const what = (e: Detail['events'][number]) => e.kind === 'edited' ? (((e.meta?.fields as string[] | undefined) ?? []).map(label).join(', ') || 'no answer changed') : e.kind === 'status' ? `${stageLabel(e.fromValue ?? '')} → ${stageLabel(e.toValue ?? '')}` : e.kind === 'decision' ? (e.toValue ?? '').replace(':', ' · ').replace('_', ' ') : e.kind === 'eligibility' ? `${e.fromValue ?? ''} → ${e.toValue ?? ''}`.replace(/_/g, ' ') : e.kind === 'download' ? String(e.meta?.name ?? '') : '';
   return <section className="adr-card">
     {manage && <div className="adr-note-f"><textarea className="textarea" rows={2} maxLength={5000} placeholder="Internal note (never shown to the applicant)" value={note} onChange={(e) => setNote(e.target.value)} />
       <button type="button" className="btn btn-sm" disabled={!note.trim() || busy} onClick={async () => { setBusy(true); try { await post(`/apply/submissions/${d.id}/notes`, { body: note.trim() }); setNote(''); onDone('Note added'); } catch (e) { toast(errText(e), true); } finally { setBusy(false); } }}>Add note</button></div>}
-    <ol className="timeline">{d.events.map((e) => <li key={e.id}><b>{EV[e.kind] ?? e.kind}{what(e) ? `: ${what(e)}` : ''}</b>{e.body && <q>{e.body}</q>}<small>{e.actorName ?? (e.kind === 'submitted' ? 'Applicant' : 'System')} · {fmtDate(e.createdAt)}</small></li>)}</ol>
+    <ol className="timeline">{d.events.map((e) => <li key={e.id}><b>{EV[e.kind] ?? e.kind}{what(e) ? `: ${what(e)}` : ''}</b>{e.body && <q>{e.body}</q>}<small>{e.actorName ?? (e.kind === 'submitted' || e.kind === 'edited' ? 'Applicant' : 'System')} · {fmtDate(e.createdAt)}</small></li>)}</ol>
   </section>;
 }

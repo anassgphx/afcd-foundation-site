@@ -11,15 +11,14 @@ import { APPLICATION_STATUSES, ELIGIBILITY, applyCalls, applyDecisions, applyDra
 import { AppError } from '../../http.ts';
 import { audit, type Actor } from '../../audit.ts';
 import { filePath } from './files.ts';
+import { STAGES } from './stages.ts';
+import { within } from './access.ts';
 
 type Me = NonNullable<Actor>;
 type Status = (typeof APPLICATION_STATUSES)[number];
 const uuid = z.string().uuid();
 
-export const STATUS_LABEL: Record<Status, string> = {
-  submitted: 'Submitted', eligibility_review: 'Eligibility review', under_evaluation: 'Under evaluation', shortlisted: 'Shortlisted', interview: 'Interview',
-  selected: 'Selected', waitlisted: 'Waitlisted', not_selected: 'Not selected', withdrawn: 'Withdrawn',
-};
+export const STATUS_LABEL = Object.fromEntries(Object.entries(STAGES).map(([k, d]) => [k, d.label])) as Record<Status, string>;
 /** Moves staff can make directly. Final outcomes (selected, waitlisted, not selected) only come from an approved
  *  decision (decisions.ts): someone proposes, someone else approves, and nothing is sent to applicants. */
 export const MOVES: Partial<Record<Status, Status[]>> = {
@@ -47,12 +46,13 @@ function dec(c: string) {
 }
 
 /** Newest first, 50 at a time, keyset pagination on (submitted_at, id), which the indexes cover. */
-export async function listSubmissions(db: DB, raw: Record<string, string | undefined>) {
+export async function listSubmissions(db: DB, raw: Record<string, string | undefined>, calls: string[] | null = null) {
   const p = listSchema.safeParse(raw);
   if (!p.success) throw new AppError(422, 'Check the filters.');
   const f = p.data;
   const where: SQL[] = [f.bin ? isNotNull(applySubmissions.deletedAt) : isNull(applySubmissions.deletedAt)];
   if (f.call) where.push(eq(applySubmissions.callId, f.call));
+  const sc = within(applySubmissions.callId, calls); if (sc) where.push(sc);
   if (f.status?.length) where.push(f.status.length === 1 ? eq(applySubmissions.status, f.status[0]) : inArray(applySubmissions.status, f.status));
   if (f.eligibility) where.push(eq(applySubmissions.eligibility, f.eligibility));
   if (f.q) {
@@ -74,19 +74,19 @@ export async function listSubmissions(db: DB, raw: Record<string, string | undef
 }
 
 /** Counts per call for the filters and the overview (never personal data). */
-export async function submissionCounts(db: DB, callId?: string) {
-  const w = and(isNull(applySubmissions.deletedAt), callId ? eq(applySubmissions.callId, callId) : undefined);
-  const [{ deleted }] = await db.select({ deleted: count() }).from(applySubmissions).where(and(isNotNull(applySubmissions.deletedAt), callId ? eq(applySubmissions.callId, callId) : undefined));
+export async function submissionCounts(db: DB, callId?: string, calls: string[] | null = null) {
+  const w = and(isNull(applySubmissions.deletedAt), callId ? eq(applySubmissions.callId, callId) : undefined, within(applySubmissions.callId, calls));
+  const [{ deleted }] = await db.select({ deleted: count() }).from(applySubmissions).where(and(isNotNull(applySubmissions.deletedAt), callId ? eq(applySubmissions.callId, callId) : undefined, within(applySubmissions.callId, calls)));
   const byStatus = await db.select({ k: applySubmissions.status, n: count() }).from(applySubmissions).where(w).groupBy(applySubmissions.status);
   const byElig = await db.select({ k: applySubmissions.eligibility, n: count() }).from(applySubmissions).where(w).groupBy(applySubmissions.eligibility);
-  const [{ drafts }] = await db.select({ drafts: count() }).from(applyDrafts).where(callId ? and(eq(applyDrafts.status, 'active'), eq(applyDrafts.callId, callId)) : eq(applyDrafts.status, 'active'));
+  const [{ drafts }] = await db.select({ drafts: count() }).from(applyDrafts).where(and(eq(applyDrafts.status, 'active'), callId ? eq(applyDrafts.callId, callId) : undefined, within(applyDrafts.callId, calls)));
   return { status: Object.fromEntries(byStatus.map((r) => [r.k, r.n])), eligibility: Object.fromEntries(byElig.map((r) => [r.k, r.n])), drafts, deleted, total: byStatus.reduce((s, r) => s + r.n, 0) };
 }
 
 /** Applications per call and status, and drafts in progress per call: the Applicants table. Counts only, no personal data. */
-export async function countsByCall(db: DB) {
-  const rows = await db.select({ call: applySubmissions.callId, k: applySubmissions.status, n: count() }).from(applySubmissions).where(isNull(applySubmissions.deletedAt)).groupBy(applySubmissions.callId, applySubmissions.status);
-  const drafts = await db.select({ call: applyDrafts.callId, n: count() }).from(applyDrafts).where(eq(applyDrafts.status, 'active')).groupBy(applyDrafts.callId);
+export async function countsByCall(db: DB, calls: string[] | null = null) {
+  const rows = await db.select({ call: applySubmissions.callId, k: applySubmissions.status, n: count() }).from(applySubmissions).where(and(isNull(applySubmissions.deletedAt), within(applySubmissions.callId, calls))).groupBy(applySubmissions.callId, applySubmissions.status);
+  const drafts = await db.select({ call: applyDrafts.callId, n: count() }).from(applyDrafts).where(and(eq(applyDrafts.status, 'active'), within(applyDrafts.callId, calls))).groupBy(applyDrafts.callId);
   const out: Record<string, { status: Record<string, number>; total: number; drafts: number }> = {};
   const of = (id: string) => (out[id] ??= { status: {}, total: 0, drafts: 0 });
   for (const r of rows) { const o = of(r.call); o.status[r.k] = r.n; o.total += r.n; }

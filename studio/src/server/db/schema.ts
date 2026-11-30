@@ -970,6 +970,9 @@ export const applyCalls = pgTable('apply_calls', {
   seoDescription: text('seo_description').notNull().default(''),
   unlisted: boolean('unlisted').notNull().default(false),      // reachable by link only: noindex, not in the sitemap
   receiptEnabled: boolean('receipt_enabled').notNull().default(true),    // email a receipt after each application (0032; on by default since 0039)
+  maxApplications: integer('max_applications'),                 // null = no cap; when reached the form stops taking new applications (0042)
+  onePerEmail: boolean('one_per_email').notNull().default(false), // refuse a second application from the same email address (0042)
+  allowEdits: boolean('allow_edits').notNull().default(false),   // applicants may change a submitted application until the deadline (0042)
   status: applyCallStatusEnum('status').notNull().default('draft'),
   rev: integer('rev').notNull().default(1),                     // optimistic concurrency: every save must send the rev it loaded
   approvedRevisionId: uuid('approved_revision_id'),
@@ -993,6 +996,16 @@ export const applyCallRevisions = pgTable('apply_call_revisions', {
   createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
   createdAt: createdAt(),
 }, (t) => [uniqueIndex('apply_call_revisions_num_uq').on(t.callId, t.number)]);
+
+/** Program-level access (0043): an applications user with rows here sees only the calls of these projects; a user with
+ *  none sees every call. Super administrators and website administrators are never limited. */
+export const applyAccess = pgTable('apply_access', {
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  // restrict: deleting a project must never widen someone's access (projects/manage.ts says to remove it here first)
+  projectId: uuid('project_id').notNull().references(() => projects.id, { onDelete: 'restrict' }),
+  createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: createdAt(),
+}, (t) => [primaryKey({ columns: [t.userId, t.projectId] })]);
 
 /** Lifecycle history of a call: status changes, extensions, reopenings, live edits. Never updated or deleted by the app. */
 export const applyCallEvents = pgTable('apply_call_events', {
@@ -1090,6 +1103,7 @@ export const applyResumeTokens = pgTable('apply_resume_tokens', {
   id: id(),
   draftId: uuid('draft_id').notNull().references(() => applyDrafts.id, { onDelete: 'cascade' }),
   tokenHash: text('token_hash').notNull(),
+  purpose: text('purpose').notNull().default('resume'),     // resume (continue a draft) | edit (change a submitted application, 0042)
   ipHash: text('ip_hash'),
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
   usedAt: timestamp('used_at', { withTimezone: true }),

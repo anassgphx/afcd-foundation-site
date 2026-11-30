@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { post, ApiError } from '../api.ts';
 import { Icon, navigate } from '../ui.tsx';
 import { StatusBadge } from './badges.tsx';
+import { BAR, ELIGIBILITY_STATES, STAGES, type StageKey } from '../../server/modules/apply/stages.ts';
 import './analytics.css';
 
 type Leaf = { key: string; op: string; value?: string | number | string[]; value2?: string | number };
@@ -20,9 +21,8 @@ type Q = { key: string; label: string; kind: string; type?: string; page?: strin
 type Data = { total: number; everyone: number; drafts: number; byStatus: Record<string, number>; byEligibility: Record<string, number>; byLang: Record<string, number>;
   perDay: { day: string; n: number }[]; decided: number; acceptance: number | null; score: { mean: number | null; n: number }; timeZone: string; questions: Q[] };
 
-const STAGES: [string, string][] = [['submitted', 'New'], ['eligibility_review', 'Eligibility'], ['under_evaluation', 'In review'], ['shortlisted', 'Shortlisted'], ['interview', 'Interview'],
-  ['selected', 'Selected'], ['waitlisted', 'Waitlisted'], ['not_selected', 'Not selected'], ['withdrawn', 'Withdrawn']];
-const ELIG: [string, string][] = [['eligible', 'Eligible'], ['needs_review', 'Needs review'], ['ineligible', 'Ineligible'], ['not_assessed', 'Not assessed']];
+const STAGE_LIST: [string, string][] = Object.entries(STAGES).map(([k, d]) => [k, d.label]);
+const ELIG: [string, string][] = Object.entries(ELIGIBILITY_STATES).map(([k, d]) => [k, d.label]);
 const LANG: Record<string, string> = { en: 'English', fr: 'French', ar: 'Arabic' };
 const MONTH = (m: string) => new Date(`${m}-01T12:00:00Z`).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' });
 const pct = (n: number, of: number) => (of ? `${Math.round((n / of) * 100)}%` : '—');
@@ -70,7 +70,7 @@ export function CallAnalytics({ callId }: { callId: string }) {
   const chipText = (l: Leaf) => {
     const sys: Record<string, string> = { $status: 'Stage', $eligibility: 'Eligibility', $lang: 'Language', $submitted: 'Submitted' };
     const q = qByKey.get(l.key); const name = sys[l.key] ?? q?.label ?? l.key;
-    const lab = (v: string) => (l.key === '$status' ? STAGES.find((s) => s[0] === v)?.[1] : l.key === '$eligibility' ? ELIG.find((s) => s[0] === v)?.[1] : l.key === '$lang' ? LANG[v]
+    const lab = (v: string) => (l.key === '$status' ? STAGE_LIST.find((s) => s[0] === v)?.[1] : l.key === '$eligibility' ? ELIG.find((s) => s[0] === v)?.[1] : l.key === '$lang' ? LANG[v]
       : q && q.chart === 'bars' ? q.buckets.find((b) => b.value === v)?.label : undefined) ?? v;
     if (l.op === 'is_true' || l.op === 'is_false') return `${name}: ${l.op === 'is_true' ? 'Yes' : 'No'}`;
     if (l.op === 'between') return `${name}: ${l.key === '$submitted' || q?.chart === 'months' ? MONTH(String(l.value).slice(0, 7)) : l.value === l.value2 ? l.value : `${l.value} to ${l.value2}`}`;
@@ -105,9 +105,9 @@ export function CallAnalytics({ callId }: { callId: string }) {
 
     <div className="an-grid">
       <section className="card an-card an-wide"><header><h3>Stage</h3><small>Where each application is now</small></header>
-        <div className="an-stack" role="group" aria-label="Applications by stage">{STAGES.filter(([k]) => d.byStatus[k]).map(([k, l]) => <button key={k} type="button" className={`an-seg st-${k}${isOn('$status', k) ? ' on' : ''}`}
-          style={{ flexGrow: d.byStatus[k] }} onClick={() => toggleValue('$status', 'is_any', k)} title={`${l}: ${d.byStatus[k]} (${pct(d.byStatus[k], d.total)})`}><span className="sr-only">{l}</span></button>)}</div>
-        <ul className="an-legend">{STAGES.filter(([k]) => d.byStatus[k]).map(([k]) => <li key={k}><button type="button" className={isOn('$status', k) ? 'on' : ''} onClick={() => toggleValue('$status', 'is_any', k)}>
+        <div className="an-stack" role="group" aria-label="Applications by stage">{STAGE_LIST.filter(([k]) => d.byStatus[k]).map(([k, l]) => <button key={k} type="button" className={`an-seg${isOn('$status', k) ? ' on' : ''}`}
+          style={{ flexGrow: d.byStatus[k], background: BAR[STAGES[k as StageKey].tone] }} onClick={() => toggleValue('$status', 'is_any', k)} title={`${l}: ${d.byStatus[k]} (${pct(d.byStatus[k], d.total)})`}><span className="sr-only">{l}</span></button>)}</div>
+        <ul className="an-legend">{STAGE_LIST.filter(([k]) => d.byStatus[k]).map(([k]) => <li key={k}><button type="button" className={isOn('$status', k) ? 'on' : ''} onClick={() => toggleValue('$status', 'is_any', k)}>
           <StatusBadge category="stage" status={k} size="sm" /><b>{d.byStatus[k]}</b><small>{pct(d.byStatus[k], d.total)}</small></button></li>)}</ul>
       </section>
       <section className="card an-card"><header><h3>Eligibility</h3></header>

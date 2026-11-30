@@ -8,9 +8,10 @@ import { Loading } from '../pages/Dashboard.tsx';
 import { APP_STATUS, EligBadge } from './Submissions.tsx';
 import { pts } from './Evaluation.tsx';
 import './evaluation.css';
+import { OUTCOMES } from '../../server/modules/apply/stages.ts';
 
 const errText = (e: unknown) => (e instanceof ApiError && e.details?.length ? `${e.message} ${e.details.map((d) => d.message).join(' ')}` : (e as Error).message);
-const OUTCOME: Record<string, string> = { selected: 'Selected', waitlisted: 'Waitlisted', not_selected: 'Not selected' };
+const OUTCOME: Record<string, string> = Object.fromEntries(Object.entries(OUTCOMES).map(([k, d]) => [k, d.label]));
 type A = { id: string; reference: string; applicantName: string; status: string; eligibility: string; scoreBp: number | null; scoreReviews: number; disagreement: boolean };
 
 function Confirm({ title, n, children, okLabel, onClose, onRun, needReason = true }: { title: string; n: number; children?: React.ReactNode; okLabel: string; onClose: () => void; onRun: (reason: string) => Promise<void>; needReason?: boolean }) {

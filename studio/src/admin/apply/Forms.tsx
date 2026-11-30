@@ -7,6 +7,7 @@ import { Loading } from '../pages/Dashboard.tsx';
 import type { FormDef, Issue } from '../../server/modules/apply/engine.ts';
 import { Builder } from './Builder.tsx';
 import { CallBadge, CALL_TYPES } from './shared.tsx';
+import { VersionCompare } from './Compare.tsx';
 
 const errText = (e: unknown) => e instanceof ApiError && e.details?.length ? `${e.message} ${e.details.map((d) => d.message).join(' ')}` : (e as Error).message;
 async function readJsonFile(file: File) {
@@ -35,7 +36,7 @@ type Loaded = { call: { id: string; reference: string; title: string; status: st
 export function CallFormBuilder({ callId }: { callId: string }) {
   const can = useCan(); const toast = useToast();
   const [x, setX] = useState<Loaded | null>(null); const [key, setKey] = useState(0);
-  const [dialog, setDialog] = useState<null | 'publish' | 'template' | 'saveTpl' | 'versions'>(null);
+  const [dialog, setDialog] = useState<null | 'publish' | 'template' | 'saveTpl' | 'versions' | 'compare'>(null);
   const [busy, setBusy] = useState(false); const [note, setNote] = useState(''); const [errs, setErrs] = useState<string[]>([]); const [tplName, setTplName] = useState('');
   const pending = useRef<{ rev: number } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -68,13 +69,14 @@ export function CallFormBuilder({ callId }: { callId: string }) {
     <a href={`/studio/api/apply/calls/${callId}/form/export`} download>Export JSON</a>
     {can('apply.form.edit') && <button type="button" onClick={() => { setTplName(`${x.call.title} form`); setDialog('saveTpl'); }}>Save as template…</button>}
     {!!x.versions?.length && <button type="button" onClick={() => setDialog('versions')}>Published versions ({x.versions.length})</button>}
+    {!!x.versions?.length && <button type="button" onClick={() => setDialog('compare')}>Compare versions…</button>}
   </div></details>;
   return <>
     <input ref={fileRef} type="file" accept="application/json,.json" hidden onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) void importFile(file); }} />
     <Builder key={`${f.id}:${key}`} initial={f.definition} rev={f.rev} locked={locked} back={back} title={x.call.title}
       subtitle={<><span className="mono">{x.call.reference}</span> · Application form{x.call.openedAt ? <span title="The call has opened, so questions already published keep their ID, type and options."> · published questions are locked</span> : ''}</>}
       status={<span className={`ap-fstate${!last ? ' none' : x.unpublishedChanges ? ' warn' : ' ok'}`}>{!last ? 'Not published' : x.unpublishedChanges ? `v${last.number} live · changes not published` : `v${last.number} published`}</span>}
-      save={saveFn} menu={menu}
+      save={saveFn} autosave menu={menu}
       onPublish={can('apply.call.publish') ? async (_def, rev) => { pending.current = { rev }; const fresh = await load(); setErrs((fresh.breaking ?? []).length ? fresh.breaking! : []); setDialog('publish'); } : undefined}
       publishLabel="Publish…" />
     {dialog === 'publish' && <Modal size="sm" title="Publish this form?" onClose={() => !busy && setDialog(null)} footer={<><button className="btn" disabled={busy} onClick={() => setDialog(null)}>Cancel</button>
@@ -94,6 +96,7 @@ export function CallFormBuilder({ callId }: { callId: string }) {
     {dialog === 'saveTpl' && <Modal size="sm" title="Save as a template" onClose={() => setDialog(null)} footer={<><button className="btn" onClick={() => setDialog(null)}>Cancel</button>
       <button className="btn btn-primary" disabled={busy || tplName.trim().length < 2} onClick={async () => { setBusy(true); try { const t = await post<{ id: string }>('/apply/templates', { meta: { name: tplName.trim() }, from: { callId } }); setDialog(null); toast('Template saved (the last saved form, version 1).'); void t; } catch (e) { toast(errText(e), true); } finally { setBusy(false); } }}>Save template</button></>}>
       <div className="modal-b stack"><label className="field"><span>Name</span><input className="input" autoFocus maxLength={120} value={tplName} onChange={(e) => setTplName(e.target.value)} /></label><small className="muted">Uses the saved form. Save first if you have changes.</small></div></Modal>}
+    {dialog === 'compare' && <Modal title="Compare versions" onClose={() => setDialog(null)}><div className="modal-b"><VersionCompare callId={callId} versions={x.versions!} working={f.definition} /></div></Modal>}
     {dialog === 'versions' && <Modal size="sm" title="Published versions" onClose={() => setDialog(null)}><div className="modal-b"><ol className="timeline">{x.versions!.map((v) => <li key={v.id}><b>Version {v.number}{v.current ? ' · same as the working form' : ''}</b>{v.note && <q>{v.note}</q>}<small>{v.publishedBy ?? 'Unknown'} · {fmtDate(v.createdAt)}</small></li>)}</ol></div></Modal>}
   </>;
 }

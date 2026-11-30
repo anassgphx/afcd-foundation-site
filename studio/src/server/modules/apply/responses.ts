@@ -10,7 +10,8 @@ import { APPLICATION_STATUSES, ELIGIBILITY, applyCalls, applyFormVersions, apply
 import { HTTPException } from 'hono/http-exception';
 import { AppError } from '../../http.ts';
 import { audit, type Actor } from '../../audit.ts';
-import { FIELD_TYPES, kindOf, t, type FieldType, type FormDef } from './engine.ts';
+import { choiceList, FIELD_TYPES, kindOf, t, type FieldType, type FormDef } from './engine.ts';
+import { eligibilityLabel, stageLabel } from './stages.ts';
 
 type Me = NonNullable<Actor>;
 /** How a column can be filtered and sorted. */
@@ -18,16 +19,13 @@ export type ColKind = 'text' | 'number' | 'date' | 'choice' | 'multi' | 'bool' |
 export type Column = { key: string; label: string; kind: ColKind; system: boolean; type?: FieldType; options?: { value: string; label: string }[];
   page?: string; sensitive?: boolean; removed?: boolean; half?: boolean };
 
-const STAGE_LABEL: Record<string, string> = { submitted: 'New', eligibility_review: 'Eligibility screening', under_evaluation: 'In review', shortlisted: 'Shortlisted', interview: 'Interview',
-  selected: 'Selected', waitlisted: 'Waitlisted', not_selected: 'Not selected', withdrawn: 'Withdrawn' };
-const ELIG_LABEL: Record<string, string> = { not_assessed: 'Not assessed', needs_review: 'Needs review', eligible: 'Eligible', ineligible: 'Ineligible' };
 /** Columns every call has, from the application itself rather than its answers. Keys start with "$". */
 const SYSTEM: Column[] = [
   { key: '$reference', label: 'Reference', kind: 'text', system: true },
   { key: '$name', label: 'Applicant', kind: 'text', system: true },
   { key: '$email', label: 'Email', kind: 'text', system: true },
-  { key: '$status', label: 'Stage', kind: 'choice', system: true, options: APPLICATION_STATUSES.map((v) => ({ value: v, label: STAGE_LABEL[v] })) },
-  { key: '$eligibility', label: 'Eligibility', kind: 'choice', system: true, options: ELIGIBILITY.map((v) => ({ value: v, label: ELIG_LABEL[v] ?? v })) },
+  { key: '$status', label: 'Stage', kind: 'choice', system: true, options: APPLICATION_STATUSES.map((v) => ({ value: v, label: stageLabel(v) })) },
+  { key: '$eligibility', label: 'Eligibility', kind: 'choice', system: true, options: ELIGIBILITY.map((v) => ({ value: v, label: eligibilityLabel(v) })) },
   { key: '$score', label: 'Score', kind: 'number', system: true },
   { key: '$submitted', label: 'Submitted', kind: 'date', system: true },
   { key: '$lang', label: 'Language', kind: 'choice', system: true, options: [{ value: 'en', label: 'English' }, { value: 'fr', label: 'French' }, { value: 'ar', label: 'Arabic' }] },
@@ -45,7 +43,7 @@ export async function columnsFor(db: DB, callId: string): Promise<Column[]> {
     for (const p of def.pages ?? []) for (const f of p.fields ?? []) {
       const kind = KIND[kindOf(f.type)];
       if (!kind || !FIELD_TYPES[f.type]?.input) continue;               // layout blocks have no answers
-      const opts = (f.config?.options ?? []).map((o) => ({ value: o.value, label: t(o.label) || o.value }));
+      const opts = choiceList(f).map((o) => ({ value: o.value, label: o.label || o.value }));
       const had = seen.get(f.id);
       if (had) {                                                          // an older version: keep its old options filterable
         if (had.options) for (const o of opts) if (!had.options.some((x) => x.value === o.value)) had.options.push({ ...o, label: `${o.label} (old option)` });

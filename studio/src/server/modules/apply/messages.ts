@@ -11,6 +11,7 @@ import { AppError } from '../../http.ts';
 import { audit, type Actor } from '../../audit.ts';
 import { deliver, mailSettings } from '../inbox/mail.ts';
 import { compose } from '../settings/email-layout.ts';
+import { within } from './access.ts';
 
 type Me = NonNullable<Actor>;
 type Lang = 'en' | 'fr' | 'ar';
@@ -179,6 +180,18 @@ export async function setReceipt(db: DB, me: Me, callId: string, raw: unknown) {
   if (!c) throw new AppError(404, 'Call not found.');
   await audit(db, me, 'apply.receipts', { type: 'apply_call', id: callId }, `Receipt emails ${b.data.enabled ? 'on' : 'off'} for ${c.reference}`);
   return { enabled: c.receiptEnabled };
+}
+
+/** How applications are taken: an optional cap, one per email address, and changes after submitting (until the deadline).
+ *  Operational settings, like the confirmation email: they apply at once, without a new approval of the call. */
+export async function setSubmissionSettings(db: DB, me: Me, callId: string, raw: unknown) {
+  const b = z.object({ maxApplications: z.number().int().min(1).max(100000).nullable(), onePerEmail: z.boolean(), allowEdits: z.boolean() }).strict().safeParse(raw);
+  if (!b.success || !uuid.safeParse(callId).success) throw new AppError(422, 'Use a whole number of at least 1 for the maximum, or leave it empty.');
+  const [c] = await db.update(applyCalls).set({ ...b.data, updatedAt: new Date() }).where(eq(applyCalls.id, callId)).returning();
+  if (!c) throw new AppError(404, 'Call not found.');
+  const parts = [c.maxApplications ? `at most ${c.maxApplications} applications` : 'no maximum', c.onePerEmail ? 'one per email address' : 'several per email allowed', c.allowEdits ? 'changes allowed until the deadline' : 'no changes after submitting'];
+  await audit(db, me, 'apply.submission_settings', { type: 'apply_call', id: callId }, `${c.reference}: ${parts.join(', ')}`);
+  return { maxApplications: c.maxApplications, onePerEmail: c.onePerEmail, allowEdits: c.allowEdits };
 }
 
 /** Decision emails for APPROVED decisions that were not sent yet, one per applicant, after a confirmed count. */
@@ -442,8 +455,8 @@ export async function cancel(db: DB, me: Me, id: string) {
   return { ok: true };
 }
 
-export async function listMessages(db: DB, q: { call?: string; status?: string; submission?: string }) {
-  const w = [q.call && uuid.safeParse(q.call).success ? eq(applyMessages.callId, q.call) : undefined, q.status ? eq(applyMessages.status, q.status) : undefined,
+export async function listMessages(db: DB, q: { call?: string; status?: string; submission?: string }, calls: string[] | null = null) {
+  const w = [within(applyMessages.callId, calls), q.call && uuid.safeParse(q.call).success ? eq(applyMessages.callId, q.call) : undefined, q.status ? eq(applyMessages.status, q.status) : undefined,
     q.submission && uuid.safeParse(q.submission).success ? eq(applyMessages.submissionId, q.submission) : undefined].filter(Boolean);
   return db.select({ id: applyMessages.id, kind: applyMessages.kind, toEmail: applyMessages.toEmail, subject: applyMessages.subject, status: applyMessages.status, attempts: applyMessages.attempts,
     lastError: applyMessages.lastError, sentAt: applyMessages.sentAt, createdAt: applyMessages.createdAt, nextAttemptAt: applyMessages.nextAttemptAt, reference: applySubmissions.reference, submissionId: applyMessages.submissionId, decisionId: applyMessages.decisionId })
@@ -458,8 +471,8 @@ export async function messageBody(db: DB, id: string) {
 }
 
 /** For the dashboard: emails waiting, failed, and whether sending is set up. */
-export async function outboxSummary(db: DB, cfg: Config) {
-  const rows = await db.select({ s: applyMessages.status, n: sql<number>`count(*)::int` }).from(applyMessages).groupBy(applyMessages.status);
+export async function outboxSummary(db: DB, cfg: Config, calls: string[] | null = null) {
+  const rows = await db.select({ s: applyMessages.status, n: sql<number>`count(*)::int` }).from(applyMessages).where(within(applyMessages.callId, calls)).groupBy(applyMessages.status);
   const by = Object.fromEntries(rows.map((r) => [r.s, r.n]));
   return { queued: (by.queued ?? 0) + (by.sending ?? 0), failed: by.failed ?? 0, sent: by.sent ?? 0, ready: mailSettings(cfg).ready };
 }

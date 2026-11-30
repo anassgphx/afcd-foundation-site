@@ -1,7 +1,7 @@
 // AFCD Apply → one call as a workspace: Overview, Details, Form, Applicants, Reviews and Emails as tabs, so the call
 // you are working on stays in view. Each tab is the screen that already does the job; this file only frames them.
 import { useEffect, useState } from 'react';
-import { api } from '../api.ts';
+import { api, put, ApiError } from '../api.ts';
 import { Icon, Link, useCan, useMe, useToast } from '../ui.tsx';
 import { Loading } from '../pages/Dashboard.tsx';
 import { CallBadge, inZone, relative } from './shared.tsx';
@@ -9,12 +9,14 @@ import { CallEditor } from './Calls.tsx';
 import { CallFormBuilder } from './Forms.tsx';
 import { CallApplicants, STAGES, stageCount } from './Applicants.tsx';
 import { CallAnalytics } from './Analytics.tsx';
+import { CallParticipants } from './Participants.tsx';
 import { CallReviews } from './Evaluation.tsx';
 import { CallEmails } from './Communications.tsx';
 import './workspace.css';
 
-export type CallTab = 'overview' | 'details' | 'form' | 'applicants' | 'analytics' | 'reviews' | 'emails';
+export type CallTab = 'overview' | 'details' | 'form' | 'applicants' | 'analytics' | 'participants' | 'reviews' | 'emails';
 type Summary = { id: string; reference: string; title: string; status: string; timeZone: string; opensAt: string | null; closesAt: string | null; serverTime: string; problems: string[]; receiptEnabled?: boolean;
+  maxApplications: number | null; onePerEmail: boolean; allowEdits: boolean;
   page: null | { file: string; expected: boolean; onSite: boolean; current: boolean; hasForm?: boolean } };
 type Counts = { status: Record<string, number>; total: number; drafts: number };
 const RELEASED = ['scheduled', 'open', 'paused', 'closed', 'under_evaluation', 'completed'];
@@ -27,7 +29,7 @@ export function CallTabs({ id, tab }: { id: string; tab: CallTab }) {
   useEffect(() => { if (can('apply.submission.read')) api<Counts>(`/apply/submissions/counts?call=${id}`).then((c) => setN(c.total)).catch(() => {}); }, [id]);
   const tabs: [CallTab, string, string, boolean][] = [
     ['overview', 'Overview', '', true], ['details', 'Details', '/details', true], ['form', 'Form', '/form', true],
-    ['applicants', 'Applicants', '/applicants', can('apply.submission.read')], ['analytics', 'Analytics', '/analytics', can('apply.submission.read')], ['reviews', 'Reviews', '/reviews', can('apply.evaluation.manage')], ['emails', 'Emails', '/emails', can('apply.message')],
+    ['applicants', 'Applicants', '/applicants', can('apply.submission.read')], ['analytics', 'Analytics', '/analytics', can('apply.submission.read')], ['participants', 'Participants', '/participants', can('apply.submission.read')], ['reviews', 'Reviews', '/reviews', can('apply.evaluation.manage')], ['emails', 'Emails', '/emails', can('apply.message')],
   ];
   return <nav className="cw-tabs" aria-label="Call sections">{tabs.filter((t) => t[3]).map(([k, l, p]) =>
     <Link key={k} to={`${base(id)}${p}`} className={k === tab ? 'on' : ''} aria-current={k === tab ? 'page' : undefined}>{l}{k === 'applicants' && n !== null && n > 0 && <em>{n}</em>}</Link>)}</nav>;
@@ -60,7 +62,7 @@ function Framed({ id, tab }: { id: string; tab: Exclude<CallTab, 'details' | 'fo
         <Link className="btn" to={`${base(id)}/details`}>Edit details</Link></div>
     </div>
     <CallTabs id={id} tab={tab} />
-    {tab === 'overview' ? <CallOverview c={c} /> : tab === 'applicants' ? <CallApplicants callId={id} /> : tab === 'analytics' ? <CallAnalytics callId={id} /> : tab === 'reviews' ? <CallReviews callId={id} /> : <CallEmails callId={id} />}
+    {tab === 'overview' ? <CallOverview c={c} /> : tab === 'applicants' ? <CallApplicants callId={id} /> : tab === 'analytics' ? <CallAnalytics callId={id} /> : tab === 'participants' ? <CallParticipants callId={id} /> : tab === 'reviews' ? <CallReviews callId={id} /> : <CallEmails callId={id} />}
   </>;
 }
 
@@ -108,6 +110,41 @@ function CallOverview({ c }: { c: Summary }) {
         <ul className="cw-pipe">{pipe.map((s) => { const n = stageCount(counts, s.statuses) ?? 0; return <li key={s.key}><Link to={`${base(c.id)}/applicants?stage=${s.key}`}>{s.label}</Link>
           <span className="cw-bar" aria-hidden="true"><span style={{ width: `${Math.round((n / max) * 100)}%` }} /></span><b>{n}</b></li>; })}</ul>}
     </section>}
+    <SubmissionSettings c={c} received={counts?.total ?? null} />
   </div>;
+}
+
+type Rules = { maxApplications: number | null; onePerEmail: boolean; allowEdits: boolean };
+/** How this call takes applications. Applies at once (no new approval of the call), and is recorded in the audit log. */
+function SubmissionSettings({ c, received }: { c: Summary; received: number | null }) {
+  const can = useCan(); const toast = useToast();
+  const [saved, setSaved] = useState<Rules>({ maxApplications: c.maxApplications, onePerEmail: c.onePerEmail, allowEdits: c.allowEdits });
+  const [r, setR] = useState<Rules>(saved);
+  const [cap, setCap] = useState(saved.maxApplications ? String(saved.maxApplications) : '');
+  const [busy, setBusy] = useState(false);
+  const edit = can('apply.call.manage');
+  const capN = cap.trim() === '' ? null : Number(cap);
+  const capBad = capN !== null && (!Number.isInteger(capN) || capN < 1 || capN > 100000);
+  const changed = capN !== saved.maxApplications || r.onePerEmail !== saved.onePerEmail || r.allowEdits !== saved.allowEdits;
+  const full = capN !== null && received !== null && received >= capN;
+  async function save() {
+    setBusy(true);
+    try { const x = await put<Rules>(`/apply/calls/${c.id}/submission-settings`, { maxApplications: capN, onePerEmail: r.onePerEmail, allowEdits: r.allowEdits }); setSaved(x); setR(x); toast('Saved. Applicants see the change straight away.'); }
+    catch (e) { toast(e instanceof ApiError ? e.message : (e as Error).message, true); } finally { setBusy(false); }
+  }
+  return <section className="card cw-card cw-rules cw-span">
+    <header className="ap-h"><h2>How applications are taken</h2><span className="muted">Applies at once, no new approval needed</span></header>
+    <div className="cw-rule">
+      <label htmlFor="cw-cap"><b>Maximum number of applications</b><small>When it is reached, the form stops taking new applications. Leave empty for no maximum.{received !== null ? ` ${received} received so far.` : ''}</small></label>
+      <input id="cw-cap" className="input" inputMode="numeric" placeholder="No maximum" value={cap} disabled={!edit} aria-invalid={capBad} onChange={(e) => setCap(e.target.value.replace(/[^0-9]/g, ''))} />
+    </div>
+    {full && !capBad && <p className="cw-warn" role="status">This call already has {received} applications: with this maximum the form is closed to new applicants.</p>}
+    <div className="cw-rule cw-tog"><span><b id="cw-one">One application per email address</b><small>A second application with the same email is refused, in the applicant’s language. Withdrawn applications do not count.</small></span>
+      <button type="button" role="switch" aria-checked={r.onePerEmail} aria-labelledby="cw-one" className="cm-switch" disabled={!edit} onClick={() => setR((x) => ({ ...x, onePerEmail: !x.onePerEmail }))}><span /></button></div>
+    <div className="cw-rule cw-tog"><span><b id="cw-edit">Applicants can change their application until the deadline</b><small>They ask for a link with their email and reference; it goes only to the address they applied with. Each change is kept in the application’s activity. Not after review has moved past “In review”.</small></span>
+      <button type="button" role="switch" aria-checked={r.allowEdits} aria-labelledby="cw-edit" className="cm-switch" disabled={!edit} onClick={() => setR((x) => ({ ...x, allowEdits: !x.allowEdits }))}><span /></button></div>
+    {edit && <div className="cw-rules-f"><button type="button" className="btn btn-primary btn-sm" disabled={!changed || capBad || busy} onClick={save}>{busy ? 'Saving…' : 'Save'}</button>
+      {changed && <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => { setR(saved); setCap(saved.maxApplications ? String(saved.maxApplications) : ''); }}>Cancel</button>}</div>}
+  </section>;
 }
 

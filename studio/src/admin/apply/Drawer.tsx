@@ -15,6 +15,7 @@ import { MessagesTable } from './Communications.tsx';
 import { Composer } from './Composer.tsx';
 import './drawer.css';
 import { OUTCOMES } from '../../server/modules/apply/stages.ts';
+import { printApplication } from './printApplication.ts';
 
 type Decision = { id: string; outcome: string; status: string; reason: string; decisionNote: string; createdAt: string; decidedAt: string | null; notifiedAt: string | null; proposedBy: string | null; proposer: string | null; decider: string | null };
 export type Detail = { id: string; reference: string; applicantName: string; applicantEmail: string; status: string; eligibility: string; lang: string; submittedAt: string; answers: Answers;
@@ -72,6 +73,7 @@ export function ApplicationDrawer({ id, ids, onClose, onNav, onChanged }: { id: 
   const changed = async (msg: string) => { await load(); onChanged(); toast(msg); };
   const manage = can('apply.submission.manage');
   const decision = d ? decisionOf(d) : 'pending';
+  const [pdf, setPdf] = useState(false);
   const proposed = d?.decisions.find((x) => x.status === 'proposed');
   const approvedUnsent = d?.decisions.find((x) => x.status === 'approved' && !x.notifiedAt && !outbox.has(x.id));
 
@@ -103,6 +105,7 @@ export function ApplicationDrawer({ id, ids, onClose, onNav, onChanged }: { id: 
           <span className="adr-count">{at >= 0 ? `${at + 1} of ${ids.length}` : ''}</span>
           <button type="button" className="adr-icon" disabled={at <= 0} onClick={() => onNav(ids[at - 1])} aria-label="Previous application" title="Previous ( [ )"><Icon n="chev" style={{ transform: 'rotate(180deg)' }} /></button>
           <button type="button" className="adr-icon" disabled={at < 0 || at >= ids.length - 1} onClick={() => onNav(ids[at + 1])} aria-label="Next application" title="Next ( ] )"><Icon n="chev" /></button>
+          {d && can('apply.export') && <button type="button" className="adr-icon" onClick={() => setPdf(true)} aria-label="Save as PDF or print" title="Save as PDF or print"><Icon n="draft" /></button>}
           <button type="button" className="adr-icon adr-hide-sm" onClick={() => setFull((v) => !v)} aria-label={full ? 'Smaller' : 'Full screen'} aria-pressed={full} title={full ? 'Smaller' : 'Full screen'}><Icon n="monitor" /></button>
           <button type="button" className="adr-icon" onClick={onClose} aria-label="Close" title="Close (Esc)"><Icon n="x" /></button>
         </div>
@@ -129,6 +132,7 @@ export function ApplicationDrawer({ id, ids, onClose, onNav, onChanged }: { id: 
         </>}
       </div>
     </div>
+    {d && pdf && <PdfDialog d={d} decision={decision} onClose={() => setPdf(false)} />}
     {d && dlg?.kind === 'move' && <MoveDialog d={d} to={dlg.to} onClose={() => setDlg(null)} onDone={async (m) => { setDlg(null); await changed(m); }} />}
     {d && dlg?.kind === 'email' && <Composer ids={[d.id]} initialKey={dlg.decisionId ? TEMPLATE_OF[d.decisions.find((x) => x.id === dlg.decisionId)?.outcome ?? ''] : undefined}
       onClose={() => { setDlg(null); if (emailed.current) { emailed.current = false; setTab('Emails'); } }} onDone={(m) => { emailed.current = true; void changed(m); }} />}
@@ -409,5 +413,28 @@ function CorrectDialog({ d, phone, hasPhone, onClose, onDone }: { d: Detail; pho
       <label className="field"><span>Why (kept in the activity)</span><input className="input" value={f.reason} maxLength={1000} placeholder="For example: the applicant wrote to us with the right address" onChange={(e) => setF({ ...f, reason: e.target.value })} /></label>
       <small className="muted">The answer in the application changes too, and emails still waiting to be sent go to the corrected address. The applicant is not told.</small>
       {err && <div className="notice n-warn" role="alert"><div>{err}</div></div>}
+    </div></Modal>;
+}
+
+/** "Save as PDF or print": the browser's print dialog, where "Save as PDF" is one of the printers. Recorded in the audit
+ *  log first; sensitive answers only when asked for. */
+function PdfDialog({ d, decision, onClose }: { d: Detail; decision: string; onClose: () => void }) {
+  const toast = useToast();
+  const hasSensitive = d.version.definition.pages.some((p) => p.fields.some((f) => f.private));
+  const [sensitive, setSensitive] = useState(false); const [busy, setBusy] = useState(false);
+  async function go() {
+    setBusy(true);
+    try {
+      await post(`/apply/submissions/${d.id}/printed`, { sensitive });
+      printApplication({ ...d, decision, overridden: !!d.eligibilityOverride, consent: d.consent.map((c) => ({ label: c.label, at: c.at })) }, { sensitive });
+      onClose();
+    } catch (e) { toast(e instanceof ApiError ? e.message : (e as Error).message, true); } finally { setBusy(false); }
+  }
+  return <Modal size="sm" title="Save as PDF or print" onClose={() => !busy && onClose()} footer={<><button className="btn" onClick={onClose} disabled={busy}>Cancel</button>
+    <button className="btn btn-primary" disabled={busy} onClick={go}>{busy ? 'Opening…' : 'Open the print dialog'}</button></>}>
+    <div className="modal-b stack">
+      <p style={{ margin: 0 }}>The application as a clean A4 document: its stage, eligibility and decision, then every answer the applicant gave, in the form’s order. In the print dialog, choose <b>Save as PDF</b> to keep a file.</p>
+      {hasSensitive && <label className="ap-check"><input type="checkbox" checked={sensitive} onChange={(e) => setSensitive(e.target.checked)} />Include sensitive answers</label>}
+      <small className="muted">Recorded in the activity log, like an export. Uploaded documents are listed by name; open them in Studio.</small>
     </div></Modal>;
 }

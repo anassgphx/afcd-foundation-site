@@ -176,3 +176,55 @@ describe('responses table', () => {
     expect((await rev.get(`/apply/calls/${callId}/views`)).status).toBe(403);
   });
 });
+
+describe('analytics', () => {
+  type Q = { key: string; answered: number; missing: number; chart: string; multi?: boolean; buckets?: { value: string; n: number }[]; top?: { value: string; n: number }[]; min?: number; max?: number; mean?: number; median?: number; bins?: { from: number; n: number }[]; removed?: boolean };
+  const stats = (filter: unknown = { all: [] }, who = mgr) => who.post(`/apply/calls/${callId}/analytics`, { filter });
+  const median = (xs: number[]) => { const s = [...xs].sort((a, b) => a - b); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+
+  it('gives every question its statistics, matching the data, with old options and removed questions kept', async () => {
+    const r = await stats();
+    expect(r.status).toBe(200);
+    const d = r.body as { total: number; everyone: number; byStatus: Record<string, number>; perDay: { n: number }[]; acceptance: number | null; questions: Q[] };
+    expect(d.total).toBe(320); expect(d.everyone).toBe(320);
+    expect(d.perDay.reduce((s, x) => s + x.n, 0)).toBe(320);
+    const decided = apps.filter((a) => ['selected', 'waitlisted', 'not_selected'].includes(a.status));
+    expect(d.acceptance).toBeCloseTo(apps.filter((a) => a.status === 'selected').length / decided.length, 6);
+    const q = (k: string) => d.questions.find((x) => x.key === k)!;
+    // a short text answer: the most frequent values
+    expect(q('city').chart).toBe('top');
+    for (const c of CITIES) expect(q('city').top!.find((t) => t.value === c)?.n ?? 0).toBe(apps.filter((a) => a.city === c).length);
+    // multiple choice: each option counted, including Sunday (only version 1 had it); totals can pass the number of people
+    expect(q('availability')).toMatchObject({ chart: 'bars', multi: true });
+    for (const o of ['weekdays', 'saturday', 'evenings', 'sunday']) expect(q('availability').buckets!.find((b) => b.value === o)!.n).toBe(apps.filter((a) => a.availability.includes(o)).length);
+    expect(q('availability').answered).toBe(apps.filter((a) => a.availability.length).length);
+    expect(q('interests').buckets!.find((b) => b.value === 'climate')!.n).toBe(apps.filter((a) => a.interests?.includes('climate')).length);
+    expect(q('interests').missing).toBe(apps.filter((a) => !a.interests?.length).length);
+    // yes/no
+    expect(q('volunteered').buckets!.map((b) => [b.value, b.n])).toEqual([['true', apps.filter((a) => a.volunteered).length], ['false', apps.filter((a) => !a.volunteered).length]]);
+    // a number: min, max, mean, median and one bar per age
+    const ages = apps.map((a) => a.age).filter((x): x is number => x !== null);
+    expect(q('age')).toMatchObject({ chart: 'histogram', min: Math.min(...ages), max: Math.max(...ages), answered: ages.length, missing: 320 - ages.length });
+    expect(q('age').mean).toBeCloseTo(ages.reduce((s, x) => s + x, 0) / ages.length, 6);
+    expect(q('age').median).toBeCloseTo(median(ages), 6);
+    expect(q('age').bins!.find((b) => b.from === 20)!.n).toBe(ages.filter((x) => x === 20).length);
+    expect(q('age').bins!.reduce((s, b) => s + b.n, 0)).toBe(ages.length);
+    // a removed question still has its answers counted; long answers are counted, never sent
+    expect(q('motivation')).toMatchObject({ removed: true, chart: 'count', answered: apps.filter((a) => a.motivation).length });
+    expect(JSON.stringify(d)).not.toMatch(/Applicant \d|@example\.org|I want to help my community/);
+    expect(d.questions.map((x) => x.key).filter((k) => ['full_name', 'email', 'phone', 'consent_privacy', 'consent_truth'].includes(k))).toEqual([]);   // identity and consents left out
+  });
+
+  it('cross-filters: a condition from one chart changes every other chart', async () => {
+    const d = (await stats({ all: [{ key: 'city', op: 'is', value: 'Marrakech' }, { key: 'volunteered', op: 'is_true' }] })).body as { total: number; questions: Q[] };
+    const sub = apps.filter((a) => a.city === 'Marrakech' && a.volunteered);
+    expect(d.total).toBe(sub.length);
+    const q = (k: string) => d.questions.find((x) => x.key === k)!;
+    expect(q('availability').buckets!.find((b) => b.value === 'saturday')!.n).toBe(sub.filter((a) => a.availability.includes('saturday')).length);
+    expect(q('city').top).toEqual([{ value: 'Marrakech', n: sub.length }]);
+    const ages = sub.map((a) => a.age).filter((x): x is number => x !== null);
+    expect(q('age').median).toBeCloseTo(median(ages), 6);
+    expect((await stats({ all: [{ key: 'nope', op: 'is', value: 'x' }] })).status).toBe(422);
+    expect((await stats({}, rev)).status).toBe(403);
+  });
+});

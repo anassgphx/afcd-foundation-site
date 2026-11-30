@@ -19,7 +19,7 @@ import * as R from './responses.ts';
 import * as P from './participants.ts';
 import { applyGuard, scopeOf } from './access.ts';
 import * as A from './access.ts';
-import { callAnalytics, overviewTrends } from './analytics.ts';
+import { callAnalytics, overviewTrends, programAnalytics } from './analytics.ts';
 import { filePath } from './files.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { HTTPException } from 'hono/http-exception';
@@ -224,6 +224,7 @@ export function registerApplyMessageRoutes(api: Hono<Env>) {
     c.header('Content-Disposition', `attachment; filename="${x.filename}"`);
     return c.body(new Uint8Array(x.bytes));
   });
+  api.get('/apply/analytics', perm('apply.submission.read'), async (c) => c.json(await programAnalytics(c.var.db, c.req.query(), scopeOf(c))));
   api.post('/apply/calls/:id/analytics', perm('apply.submission.read'), async (c) => c.json(await callAnalytics(c.var.db, c.req.param('id'), await body(c))));
   // participants: the selected applicants (and the waiting list), to export or print; printing is recorded like an export
   api.get('/apply/calls/:id/participants', perm('apply.submission.read'), async (c) => c.json(await P.participants(c.var.db, c.req.param('id'))));

@@ -32,6 +32,7 @@ const I: Record<string, ReactNode> = {
   settings: <><path d="M20 7h-9M14 17H5" /><circle cx="17" cy="17" r="3" /><circle cx="7" cy="7" r="3" /></>,
   find: <><circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" /></>,
   // Applications: a gauge for its overview, a megaphone for calls, an ID card for applicants, a clipboard for reviews, a paper plane for messages
+  chart: <><path d="M4 20V10" /><path d="M10 20V4" /><path d="M16 20v-7" /><path d="M3 20h18" /></>,
   gauge: <><path d="m12 14 4-4" /><path d="M3.34 19a10 10 0 1 1 17.32 0" /></>,
   megaphone: <><path d="m3 11 18-5v12L3 14v-3z" /><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6" /></>,
   idcard: <><rect x="2" y="5" width="20" height="14" rx="2" /><circle cx="9" cy="11" r="2" /><path d="M6.17 15a3 3 0 0 1 5.66 0M15 10h3M15 14h3" /></>,

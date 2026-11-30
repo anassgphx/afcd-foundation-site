@@ -10,12 +10,12 @@ import { audit, type Actor } from '../../audit.ts';
 import { FIELD_TYPES, evaluate, t, type Field, type FileRef, type FormDef } from './engine.ts';
 import { S, workbook, type Cell, type Sheet, type Tone } from './xlsx.ts';
 import * as R from './responses.ts';
+import { DECISIONS, ELIGIBILITY_STATES, OUTCOMES, STAGES, type StageDef } from './stages.ts';
 
 type Me = NonNullable<Actor>;
-const STAGE: Record<string, [string, Tone]> = { submitted: ['New', 'grey'], eligibility_review: ['Eligibility screening', 'blue'], under_evaluation: ['In review', 'violet'], shortlisted: ['Shortlisted', 'amber'],
-  interview: ['Interview', 'amber'], selected: ['Selected', 'green'], waitlisted: ['Waitlisted', 'amber'], not_selected: ['Not selected', 'red'], withdrawn: ['Withdrawn', 'slate'] };
-const ELIG: Record<string, [string, Tone]> = { not_assessed: ['Not assessed', 'grey'], needs_review: ['Needs review', 'amber'], eligible: ['Eligible', 'green'], ineligible: ['Ineligible', 'red'] };
-const OUT: Record<string, [string, Tone]> = { selected: ['Selected', 'green'], waitlisted: ['Waitlisted', 'amber'], not_selected: ['Not selected', 'red'] };
+const tone = (d: StageDef): [string, Tone] => [d.label, d.tone === 'neutral' ? 'grey' : d.tone];
+const pairs = (set: Record<string, StageDef>) => Object.fromEntries(Object.entries(set).map(([k, d]) => [k, tone(d)])) as Record<string, [string, Tone]>;
+const STAGE = pairs(STAGES), ELIG = pairs(ELIGIBILITY_STATES), OUT = pairs(OUTCOMES);
 const LANG: Record<string, string> = { en: 'English', fr: 'French', ar: 'Arabic' };
 const badge = ([v, tn]: [string, Tone]): Cell => ({ v, s: S[tn] });
 
@@ -56,7 +56,7 @@ export async function exportApplicants(db: DB, me: Me, raw: unknown) {
       { header: 'Submitted', width: 20 }, { header: 'Language', width: 11 }, { header: 'Eligibility note', width: 40 }],
     rows: subs.map((s) => {
       const c = callOf.get(s.callId)!;
-      const decision: Cell = OUT[s.status] ? badge(OUT[s.status]) : proposed.has(s.id) ? badge(['Waiting for approval', 'amber']) : badge(['None yet', 'grey']);
+      const decision: Cell = OUT[s.status] ? badge(OUT[s.status]) : proposed.has(s.id) ? badge(tone(DECISIONS.proposed)) : badge(['None yet', 'grey']);
       return [{ v: s.reference, s: S.ref }, { v: s.applicantName, s: S.bold }, s.applicantEmail, ...(calls.length > 1 ? [c.title] : []),
         badge(STAGE[s.status] ?? [s.status, 'grey']), badge(ELIG[s.eligibility] ?? [s.eligibility, 'grey']), decision,
         s.scoreBp === null ? '' : { v: s.scoreBp / 100, s: S.num1 }, s.scoreReviews, local(s.submittedAt, c.timeZone), LANG[s.lang] ?? s.lang,

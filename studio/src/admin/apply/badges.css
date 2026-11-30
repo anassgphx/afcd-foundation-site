@@ -8,9 +8,11 @@
 .stb svg { width: 12px; height: 12px; flex: none; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
 .stb-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; }
 .stb-neutral { --bg: #F3F3F1; --fg: #3F3F46; --bd: #E2E2DE; }
+.stb-teal { --bg: #E6F6F4; --fg: #0F766E; --bd: #C3E9E4; }
 .stb-blue { --bg: #EAF2FF; --fg: #1D4ED8; --bd: #CFE0FD; }
 .stb-violet { --bg: #F1EDFF; --fg: #5B21B6; --bd: #DDD3FE; }
 .stb-amber { --bg: #FEF6E4; --fg: #92400E; --bd: #F8E2B4; }
 .stb-green { --bg: #EAF7EE; --fg: #166534; --bd: #C9EBD3; }
 .stb-red { --bg: #FDEEEE; --fg: #B42318; --bd: #F7D2CF; }
 .stb-slate { --bg: #F1F3F5; --fg: #475569; --bd: #DDE2E8; }
+.stb-dark { --bg: #E7E7E9; --fg: #27272A; --bd: #D4D4D8; }

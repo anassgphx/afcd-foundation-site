@@ -5,7 +5,8 @@ import { api } from '../api.ts';
 import { Icon, Link, ago, useCan } from '../ui.tsx';
 import { Loading } from '../pages/Dashboard.tsx';
 import { CallBadge, CALL_STATUS, inZone, relative } from './shared.tsx';
-const ELIG: Record<string, string> = { eligible: 'Eligible', needs_review: 'Needs review', ineligible: 'Ineligible', not_assessed: 'Not assessed' };
+import { ELIGIBILITY_STATES } from '../../server/modules/apply/stages.ts';
+const ELIG: Record<string, string> = Object.fromEntries(Object.entries(ELIGIBILITY_STATES).map(([k, d]) => [k, d.label]));
 
 type Mini = { id: string; reference: string; title: string; status: string; opensAt: string | null; closesAt: string | null; timeZone: string };
 type Data = {

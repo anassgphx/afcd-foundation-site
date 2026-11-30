@@ -14,6 +14,7 @@ import { StatusBadge, stageLabel } from './badges.tsx';
 import { MessagesTable } from './Communications.tsx';
 import { Composer } from './Composer.tsx';
 import './drawer.css';
+import { OUTCOMES } from '../../server/modules/apply/stages.ts';
 
 type Decision = { id: string; outcome: string; status: string; reason: string; decisionNote: string; createdAt: string; decidedAt: string | null; notifiedAt: string | null; proposedBy: string | null; proposer: string | null; decider: string | null };
 export type Detail = { id: string; reference: string; applicantName: string; applicantEmail: string; status: string; eligibility: string; lang: string; submittedAt: string; answers: Answers;
@@ -30,7 +31,7 @@ type Review = { assignmentId: string; reviewer: string; status: string; coi: nul
 
 const TABS = ['Overview', 'Answers', 'Documents', 'Eligibility', 'Evaluation', 'Decision', 'Emails', 'Activity'] as const;
 type Tab = (typeof TABS)[number];
-const OUTCOME: Record<string, string> = { selected: 'Selected', waitlisted: 'Waitlisted', not_selected: 'Not selected' };
+const OUTCOME: Record<string, string> = Object.fromEntries(Object.entries(OUTCOMES).map(([k, d]) => [k, d.label]));
 const TEMPLATE_OF: Record<string, string> = { selected: 'decision_selected', waitlisted: 'decision_waitlisted', not_selected: 'decision_not_selected' };
 const DECIDABLE = ['under_evaluation', 'shortlisted', 'interview'];
 const MOVE_LABEL: Record<string, string> = { eligibility_review: 'Send to eligibility screening', under_evaluation: 'Send to In review', shortlisted: 'Shortlist', interview: 'Invite to interview', submitted: 'Back to New', withdrawn: 'Withdraw' };

@@ -203,6 +203,12 @@ select.ap-input { cursor: pointer; }
 .ap-resume-f { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; margin-top: 10px; }
 .ap-resume-f .ap-label { flex-basis: 100%; }
 .ap-resume-f .ap-input { flex: 1 1 220px; width: auto; }
+.ap-change-f { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto; gap: 6px 10px; align-items: end; margin-top: 10px; }
+.ap-change-f .ap-label { grid-row: 1; }
+.ap-change-f .ap-input { grid-row: 2; width: 100%; }
+.ap-change-f .ap-btn { grid-row: 2; }
+.ap-hp { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }
+@media (max-width: 560px) { .ap-change-f { grid-template-columns: minmax(0, 1fr); } .ap-change-f .ap-label, .ap-change-f .ap-input, .ap-change-f .ap-btn { grid-row: auto; } }
 
 /* ---------------------------------------------------------------- application mode ("Apply now"): a slim bar and the form */
 .ap-banner { display: none; }

@@ -181,6 +181,18 @@ export async function setReceipt(db: DB, me: Me, callId: string, raw: unknown) {
   return { enabled: c.receiptEnabled };
 }
 
+/** How applications are taken: an optional cap, one per email address, and changes after submitting (until the deadline).
+ *  Operational settings, like the confirmation email: they apply at once, without a new approval of the call. */
+export async function setSubmissionSettings(db: DB, me: Me, callId: string, raw: unknown) {
+  const b = z.object({ maxApplications: z.number().int().min(1).max(100000).nullable(), onePerEmail: z.boolean(), allowEdits: z.boolean() }).strict().safeParse(raw);
+  if (!b.success || !uuid.safeParse(callId).success) throw new AppError(422, 'Use a whole number of at least 1 for the maximum, or leave it empty.');
+  const [c] = await db.update(applyCalls).set({ ...b.data, updatedAt: new Date() }).where(eq(applyCalls.id, callId)).returning();
+  if (!c) throw new AppError(404, 'Call not found.');
+  const parts = [c.maxApplications ? `at most ${c.maxApplications} applications` : 'no maximum', c.onePerEmail ? 'one per email address' : 'several per email allowed', c.allowEdits ? 'changes allowed until the deadline' : 'no changes after submitting'];
+  await audit(db, me, 'apply.submission_settings', { type: 'apply_call', id: callId }, `${c.reference}: ${parts.join(', ')}`);
+  return { maxApplications: c.maxApplications, onePerEmail: c.onePerEmail, allowEdits: c.allowEdits };
+}
+
 /** Decision emails for APPROVED decisions that were not sent yet, one per applicant, after a confirmed count. */
 export async function queueDecisionNotices(db: DB, me: Me, raw: unknown) {
   const b = z.object({ callId: z.string().uuid(), decisionIds: z.array(z.string().uuid()).min(1).max(1000), confirm: z.number().int() }).strict().safeParse(raw);

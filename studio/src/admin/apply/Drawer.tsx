@@ -375,11 +375,12 @@ function DecisionTab({ d, outbox, me, role, onDone, onEmail }: { d: Detail; outb
 
 function Activity({ d, manage, onDone }: { d: Detail; manage: boolean; onDone: (m: string) => void }) {
   const [note, setNote] = useState(''); const [busy, setBusy] = useState(false); const toast = useToast();
-  const EV: Record<string, string> = { email: 'Email', decision: 'Decision', submitted: 'Submitted by the applicant', status: 'Stage changed', eligibility: 'Eligibility', note: 'Note', download: 'Document opened' };
-  const what = (e: Detail['events'][number]) => e.kind === 'status' ? `${stageLabel(e.fromValue ?? '')} → ${stageLabel(e.toValue ?? '')}` : e.kind === 'decision' ? (e.toValue ?? '').replace(':', ' · ').replace('_', ' ') : e.kind === 'eligibility' ? `${e.fromValue ?? ''} → ${e.toValue ?? ''}`.replace(/_/g, ' ') : e.kind === 'download' ? String(e.meta?.name ?? '') : '';
+  const EV: Record<string, string> = { email: 'Email', decision: 'Decision', submitted: 'Submitted by the applicant', status: 'Stage changed', eligibility: 'Eligibility', note: 'Note', download: 'Document opened', edited: 'Changed by the applicant' };
+  const label = (fid: string) => t(d.version.definition.pages.flatMap((p) => p.fields).find((x) => x.id === fid)?.label) || fid;
+  const what = (e: Detail['events'][number]) => e.kind === 'edited' ? (((e.meta?.fields as string[] | undefined) ?? []).map(label).join(', ') || 'no answer changed') : e.kind === 'status' ? `${stageLabel(e.fromValue ?? '')} → ${stageLabel(e.toValue ?? '')}` : e.kind === 'decision' ? (e.toValue ?? '').replace(':', ' · ').replace('_', ' ') : e.kind === 'eligibility' ? `${e.fromValue ?? ''} → ${e.toValue ?? ''}`.replace(/_/g, ' ') : e.kind === 'download' ? String(e.meta?.name ?? '') : '';
   return <section className="adr-card">
     {manage && <div className="adr-note-f"><textarea className="textarea" rows={2} maxLength={5000} placeholder="Internal note (never shown to the applicant)" value={note} onChange={(e) => setNote(e.target.value)} />
       <button type="button" className="btn btn-sm" disabled={!note.trim() || busy} onClick={async () => { setBusy(true); try { await post(`/apply/submissions/${d.id}/notes`, { body: note.trim() }); setNote(''); onDone('Note added'); } catch (e) { toast(errText(e), true); } finally { setBusy(false); } }}>Add note</button></div>}
-    <ol className="timeline">{d.events.map((e) => <li key={e.id}><b>{EV[e.kind] ?? e.kind}{what(e) ? `: ${what(e)}` : ''}</b>{e.body && <q>{e.body}</q>}<small>{e.actorName ?? (e.kind === 'submitted' ? 'Applicant' : 'System')} · {fmtDate(e.createdAt)}</small></li>)}</ol>
+    <ol className="timeline">{d.events.map((e) => <li key={e.id}><b>{EV[e.kind] ?? e.kind}{what(e) ? `: ${what(e)}` : ''}</b>{e.body && <q>{e.body}</q>}<small>{e.actorName ?? (e.kind === 'submitted' || e.kind === 'edited' ? 'Applicant' : 'System')} · {fmtDate(e.createdAt)}</small></li>)}</ol>
   </section>;
 }

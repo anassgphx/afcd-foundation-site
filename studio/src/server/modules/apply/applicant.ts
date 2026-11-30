@@ -36,7 +36,21 @@ export function publicState(c: Call, now = new Date()): PublicState | null {
   if (['closed', 'under_evaluation', 'completed'].includes(c.status)) return 'closed';
   return null;
 }
-const callInfo = (c: Call, now: Date) => ({ slug: c.slug, reference: c.reference, title: c.title, state: publicState(c, now), opensAt: c.opensAt, closesAt: c.closesAt, timeZone: c.timeZone, contactEmail: c.contactEmail, serverTime: now.toISOString() });
+/** Applications counted against the call's cap: every application not in the bin. */
+async function received(db: DB, callId: string) {
+  const [{ n }] = await db.select({ n: count() }).from(applySubmissions).where(and(eq(applySubmissions.callId, callId), isNull(applySubmissions.deletedAt)));
+  return n;
+}
+/** "full" when the call has as many applications as its cap: the form takes no new ones (changes still work). */
+const isFull = async (db: DB, c: Call) => c.maxApplications !== null && (await received(db, c.id)) >= c.maxApplications;
+async function callInfo(db: DB, c: Call, now: Date) {
+  const st = publicState(c, now);
+  return { slug: c.slug, reference: c.reference, title: c.title, state: st === 'open' && (await isFull(db, c)) ? 'full' as const : st, allowEdits: c.allowEdits && st === 'open',
+    opensAt: c.opensAt, closesAt: c.closesAt, timeZone: c.timeZone, contactEmail: c.contactEmail, serverTime: now.toISOString() };
+}
+const FULL = 'This call has received as many applications as it can take. Applications are closed.';
+/** Stages in which an applicant may still change a submitted application (the call must allow it, until the deadline). */
+const EDITABLE = ['submitted', 'eligibility_review', 'under_evaluation'];
 
 async function callBySlug(db: DB, slug: string) {
   if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug) || slug.length > 80) throw new AppError(404, 'This call does not exist.');
@@ -52,7 +66,7 @@ async function liveVersion(db: DB, callId: string) {
 export async function publicCall(db: DB, slug: string, now = new Date()) {
   const c = await callBySlug(db, slug);
   const v = await liveVersion(db, c.id);
-  return { call: callInfo(c, now), version: v ? { id: v.id, number: v.number, definition: v.definition } : null };
+  return { call: await callInfo(db, c, now), version: v ? { id: v.id, number: v.number, definition: v.definition } : null };
 }
 
 // ---------------------------------------------------------------- Drafts
@@ -64,6 +78,7 @@ export async function createDraft(db: DB, cfg: Config, slug: string, raw: unknow
   const c = await callBySlug(db, slug);
   const st = publicState(c, now);
   if (st !== 'open') throw new AppError(409, st === 'upcoming' ? 'Applications are not open yet.' : st === 'paused' ? 'Applications are paused for a moment. Please try again later.' : 'Applications for this call are closed.');
+  if (await isFull(db, c)) throw new AppError(409, FULL, [{ path: 'state', message: 'full' }]);
   const v = await liveVersion(db, c.id);
   if (!v) throw new AppError(409, 'The application form is not available yet.');
   if (b.data.website) throw new AppError(422, 'Could not start the application.');             // honeypot
@@ -85,7 +100,7 @@ export async function draftFromToken(db: DB, header: string | undefined, now = n
   const [d] = await db.select().from(applyDrafts).where(eq(applyDrafts.id, m[1]));
   if (!d) throw fail();
   const a = Buffer.from(d.secretHash, 'hex'), b = Buffer.from(sha(m[2]), 'hex');
-  if (a.length !== b.length || !timingSafeEqual(a, b) || (d.status !== 'active' && !(opts.allowSubmitted && d.status === 'submitted')) || (d.status === 'active' && d.expiresAt <= now)) throw fail();
+  if (a.length !== b.length || !timingSafeEqual(a, b) || (d.status !== 'active' && d.status !== 'editing' && !(opts.allowSubmitted && d.status === 'submitted')) || (d.status !== 'submitted' && d.expiresAt <= now)) throw fail();
   return d;
 }
 
@@ -100,7 +115,8 @@ export async function draftView(db: DB, d: Draft, now = new Date()) {
   const v = await versionOf(db, d);
   const files = await db.select().from(applyFiles).where(eq(applyFiles.draftId, d.id));
   return { id: d.id, rev: d.rev, page: d.page, lang: d.lang, answers: d.answers, updatedAt: d.updatedAt, expiresAt: d.expiresAt,
-    call: callInfo(c, now), version: { id: v.id, number: v.number, definition: v.definition }, files: files.map(fileRef) };
+    call: await callInfo(db, c, now), version: { id: v.id, number: v.number, definition: v.definition }, files: files.map(fileRef),
+    editing: d.status === 'editing' ? { reference: (await db.select({ r: applySubmissions.reference }).from(applySubmissions).where(eq(applySubmissions.draftId, d.id)))[0]?.r ?? '' } : null };
 }
 
 const clean = (s: string) => s.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '');
@@ -136,6 +152,7 @@ async function assertOpen(db: DB, d: Draft, now: Date) {
   const [c] = await db.select().from(applyCalls).where(eq(applyCalls.id, d.callId));
   const st = publicState(c, now);
   if (st !== 'open') throw new AppError(409, st === 'paused' ? 'Applications are paused for a moment. Your answers are kept; try again later.' : 'Applications for this call are closed. Changes can no longer be saved.', [{ path: 'state', message: st ?? 'closed' }]);
+  if (d.status === 'editing' && !c.allowEdits) throw new AppError(409, 'This call no longer accepts changes to submitted applications.', [{ path: 'state', message: 'closed' }]);
   return c;
 }
 
@@ -148,8 +165,8 @@ export async function saveDraft(db: DB, d: Draft, raw: unknown, now = new Date()
   const files = new Map((await db.select().from(applyFiles).where(eq(applyFiles.draftId, d.id))).map((f) => [f.id, fileRef(f)]));
   const answers = sanitizeAnswers(def, b.data.answers, files);
   const page = b.data.page && (b.data.page === 'review' || def.pages.some((p) => p.id === b.data.page)) ? b.data.page : null;
-  const [u] = await db.update(applyDrafts).set({ answers: answers as Record<string, unknown>, page, lang: b.data.lang ?? d.lang, rev: sql`${applyDrafts.rev} + 1`, updatedAt: now, expiresAt: new Date(now.getTime() + DRAFT_DAYS * 864e5) })
-    .where(and(eq(applyDrafts.id, d.id), eq(applyDrafts.rev, b.data.rev), eq(applyDrafts.status, 'active'))).returning({ rev: applyDrafts.rev, updatedAt: applyDrafts.updatedAt });
+  const [u] = await db.update(applyDrafts).set({ answers: answers as Record<string, unknown>, page, lang: b.data.lang ?? d.lang, rev: sql`${applyDrafts.rev} + 1`, updatedAt: now, ...(d.status === 'active' ? { expiresAt: new Date(now.getTime() + DRAFT_DAYS * 864e5) } : {}) })
+    .where(and(eq(applyDrafts.id, d.id), eq(applyDrafts.rev, b.data.rev), inArray(applyDrafts.status, ['active', 'editing']))).returning({ rev: applyDrafts.rev, updatedAt: applyDrafts.updatedAt });
   if (!u) throw new AppError(409, 'This application was changed in another window or device. Reload to continue with the latest answers.', [{ path: 'rev', message: 'stale' }]);
   return { rev: u.rev, savedAt: u.updatedAt, answers };
 }
@@ -180,6 +197,8 @@ export async function uploadFile(db: DB, cfg: Config, d: Draft, fieldId: string,
 export async function deleteFile(db: DB, cfg: Config, d: Draft, fileId: string, now = new Date()) {
   await assertOpen(db, d, now);
   if (!z.string().uuid().safeParse(fileId).success) throw new AppError(404, 'File not found.');
+  const [kept] = await db.select({ s: applyFiles.submissionId }).from(applyFiles).where(and(eq(applyFiles.id, fileId), eq(applyFiles.draftId, d.id)));
+  if (kept?.s) return { ok: true };   // still in the submitted application until the changes are submitted
   const [f] = await db.delete(applyFiles).where(and(eq(applyFiles.id, fileId), eq(applyFiles.draftId, d.id))).returning();
   if (!f) throw new AppError(404, 'File not found.');
   removeStored(cfg, f.storageKey);
@@ -218,17 +237,70 @@ export async function resumeDraft(db: DB, raw: unknown, now = new Date()) {
   const [t] = await db.update(applyResumeTokens).set({ usedAt: now }).where(and(eq(applyResumeTokens.tokenHash, sha(b.data.token)), isNull(applyResumeTokens.usedAt), gte(applyResumeTokens.expiresAt, now))).returning();
   if (!t) throw fail;
   const secret = randomBytes(32).toString('base64url');
-  const [d] = await db.update(applyDrafts).set({ secretHash: sha(secret), updatedAt: now }).where(and(eq(applyDrafts.id, t.draftId), eq(applyDrafts.status, 'active'), gte(applyDrafts.expiresAt, now))).returning();
+  const [cur] = await db.select().from(applyDrafts).where(eq(applyDrafts.id, t.draftId));
+  let d: Draft | undefined;
+  if (cur && (cur.status === 'submitted' || cur.status === 'editing') && t.purpose === 'edit') {
+    // a change link: the submitted application's answers become the working copy, until the deadline
+    const [c] = await db.select().from(applyCalls).where(eq(applyCalls.id, cur.callId));
+    const [s] = await db.select().from(applySubmissions).where(and(eq(applySubmissions.draftId, cur.id), isNull(applySubmissions.deletedAt)));
+    if (!s || !c.allowEdits || publicState(c, now) !== 'open' || !EDITABLE.includes(s.status)) throw new AppError(409, 'This application can no longer be changed.');
+    const until = c.closesAt && c.closesAt.getTime() < now.getTime() + DRAFT_DAYS * 864e5 ? c.closesAt : new Date(now.getTime() + DRAFT_DAYS * 864e5);
+    [d] = await db.update(applyDrafts).set({ secretHash: sha(secret), status: 'editing', answers: cur.status === 'editing' ? cur.answers : s.answers, page: null, rev: sql`${applyDrafts.rev} + 1`, updatedAt: now, expiresAt: until })
+      .where(eq(applyDrafts.id, cur.id)).returning();
+  } else if (t.purpose !== 'edit') {
+    [d] = await db.update(applyDrafts).set({ secretHash: sha(secret), updatedAt: now }).where(and(eq(applyDrafts.id, t.draftId), eq(applyDrafts.status, 'active'), gte(applyDrafts.expiresAt, now))).returning();
+  }
   if (!d) throw fail;
   // every other link for this draft stops working too
   await db.update(applyResumeTokens).set({ usedAt: now }).where(and(eq(applyResumeTokens.draftId, d.id), isNull(applyResumeTokens.usedAt)));
   return { token: `${d.id}.${secret}`, draft: await draftView(db, d, now) };
 }
 
+/** "Change my application": the applicant gives the email address and reference of a submitted application. If they
+ *  match, the call allows changes and the deadline has not passed, a single-use link (72 h) goes to the address the
+ *  application was made with. The answer is the same either way, so nobody can test which addresses applied. */
+export async function sendEditLink(db: DB, cfg: Config, slug: string, raw: unknown, ip: string | null, now = new Date()) {
+  const b = z.object({ email: z.string().trim().max(160), reference: z.string().trim().max(40), website: z.string().max(200).optional().default('') }).strict().safeParse(raw);
+  if (!b.success || !EMAIL.test(b.data.email)) throw new AppError(422, 'Enter the email address and the reference of your application.');
+  const c = await callBySlug(db, slug);
+  if (!c.allowEdits || publicState(c, now) !== 'open') throw new AppError(409, 'Applications to this call can no longer be changed.');
+  const ok = { ok: true, expiresInHours: RESUME_HOURS };
+  if (b.data.website) return ok;   // honeypot
+  const ipHash = hashIp(cfg, ip);
+  if (ipHash) {
+    const [{ m }] = await db.select({ m: count() }).from(applyResumeTokens).where(and(eq(applyResumeTokens.ipHash, ipHash), gte(applyResumeTokens.createdAt, new Date(now.getTime() - 3600_000))));
+    if (m >= LIMIT.linksPerIpHour) throw new AppError(429, 'Too many links were requested. Please wait an hour.');
+  }
+  const [s] = await db.select().from(applySubmissions).where(and(eq(applySubmissions.callId, c.id), eq(applySubmissions.reference, b.data.reference.toUpperCase()), isNull(applySubmissions.deletedAt)));
+  // the link only ever goes to the address the application was made with, so a wrong guess learns nothing and changes nothing
+  if (!s || !s.draftId || s.applicantEmail !== b.data.email.toLowerCase() || !EDITABLE.includes(s.status)) return ok;
+  const [{ n }] = await db.select({ n: count() }).from(applyResumeTokens).where(and(eq(applyResumeTokens.draftId, s.draftId), gte(applyResumeTokens.createdAt, new Date(now.getTime() - 3600_000))));
+  if (n >= LIMIT.linksPerDraftHour) return ok;
+  const raw32 = randomBytes(32).toString('base64url');
+  const [tok] = await db.insert(applyResumeTokens).values({ draftId: s.draftId, tokenHash: sha(raw32), purpose: 'edit', ipHash, expiresAt: new Date(now.getTime() + RESUME_HOURS * 3600_000) }).returning();
+  const url = `${cfg.publicSiteUrl.replace(/\/?$/, '/')}apply-${c.slug}.html#resume=${raw32}`;
+  const subject = `Change your application: ${c.title}`.replace(/[\r\n]+/g, ' ').slice(0, 180);
+  const msg = await compose(db, { subject, heading: 'Change your application', preheader: `A link to change your application ${s.reference}`.slice(0, 140),
+    body: `You asked to change your application ${s.reference} for “${c.title}”.\n\nThe link works once, for ${RESUME_HOURS} hours, and only until the deadline. Your application stays as it is until you submit your changes.\n\nIf the button does not work, copy this address into your browser:\n${url}\n\nIf you did not ask for this, you can ignore this email: nothing changes.`,
+    button: { label: 'Change my application', url } });
+  try { await deliver(cfg, { to: s.applicantEmail, subject, ...msg }); }
+  catch (e) { await db.delete(applyResumeTokens).where(eq(applyResumeTokens.id, tok.id)); throw e; }
+  await audit(db, null, 'apply.edit_link', { type: 'apply_submission', id: s.id }, `Change link sent for ${s.reference}`);   // never the address
+  return ok;
+}
+
 /** Deletes expired drafts with their files (disk first, then rows). Called from the server's minute tick. */
 export async function purgeExpiredDrafts(db: DB, cfg: Config, now = new Date()) {
+  const stale = await db.select({ id: applyDrafts.id }).from(applyDrafts).where(and(eq(applyDrafts.status, 'editing'), lt(applyDrafts.expiresAt, now))).limit(500);
+  if (stale.length) {
+    const ids = stale.map((x) => x.id);
+    const extra = await db.select().from(applyFiles).where(and(inArray(applyFiles.draftId, ids), isNull(applyFiles.submissionId)));
+    for (const f of extra) removeStored(cfg, f.storageKey);
+    if (extra.length) await db.delete(applyFiles).where(inArray(applyFiles.id, extra.map((f) => f.id)));
+    await db.update(applyDrafts).set({ status: 'submitted', updatedAt: now }).where(inArray(applyDrafts.id, ids));
+  }
   const old = await db.select({ id: applyDrafts.id }).from(applyDrafts).where(and(eq(applyDrafts.status, 'active'), lt(applyDrafts.expiresAt, now))).limit(500);
-  if (!old.length) return 0;
+  if (!old.length) return stale.length;
   const ids = old.map((x) => x.id);
   const files = await db.select().from(applyFiles).where(inArray(applyFiles.draftId, ids));
   for (const f of files) removeStored(cfg, f.storageKey);
@@ -262,12 +334,14 @@ export async function submitDraft(db: DB, cfg: Config, d0: Draft, raw: unknown, 
   const result = await db.transaction(async (tx) => {
     const t2 = tx as unknown as DB;
     const [d] = await t2.select().from(applyDrafts).where(eq(applyDrafts.id, d0.id)).for('update');
+    if (d.status === 'editing') return resubmit(t2, d, now);
     const [done] = await t2.select().from(applySubmissions).where(sql`${applySubmissions.draftId} = ${d.id} or (${applySubmissions.callId} = ${d.callId} and ${applySubmissions.idempotencyKey} = ${key})`);
     if (done) return { reference: done.reference, submittedAt: done.submittedAt, already: true };
     if (d.status !== 'active') throw new AppError(409, 'This application was already submitted.');
     const [c] = await t2.select().from(applyCalls).where(eq(applyCalls.id, d.callId)).for('update');   // serializes references per call
     const st = publicState(c, now);
     if (st !== 'open') throw new AppError(409, st === 'paused' ? 'Applications are paused for a moment. Your answers are kept; please try again later.' : 'The deadline has passed: applications for this call are closed.');
+    if (await isFull(t2, c)) throw new AppError(409, FULL, [{ path: 'state', message: 'full' }]);
     const [v] = await t2.select().from(applyFormVersions).where(eq(applyFormVersions.id, d.versionId));
     const def = v.definition as unknown as FormDef;
     const files = await t2.select().from(applyFiles).where(eq(applyFiles.draftId, d.id));
@@ -280,6 +354,7 @@ export async function submitDraft(db: DB, cfg: Config, d0: Draft, raw: unknown, 
     const consent = allFields(def).filter((f) => f.type === 'consent' && kept[f.id] === true)
       .map((f) => ({ field: f.id, label: t(f.label), text: t(f.config?.text), at: now.toISOString() }));
     const who = applicantOf(def, kept);
+    await assertNewEmail(t2, c, who.email);
     const [{ n }] = await t2.select({ n: count() }).from(applySubmissions).where(eq(applySubmissions.callId, c.id));
     const reference = `${c.reference}-${String(n + 1).padStart(4, '0')}`;
     const [s] = await t2.insert(applySubmissions).values({
@@ -298,5 +373,55 @@ export async function submitDraft(db: DB, cfg: Config, d0: Draft, raw: unknown, 
     await audit(tx, null, 'apply.submission.received', { type: 'apply_submission', id: s.id }, `Application ${reference} received for ${c.reference}`);   // no personal data
     return { reference, submittedAt: s.submittedAt, already: false };
   });
+  // files the applicant replaced while changing the application: from disk only once the change has committed
+  if ('removedFiles' in result) { for (const k of result.removedFiles) removeStored(cfg, k); const { removedFiles: _r, ...out } = result; return out; }
   return result;
+}
+
+const DUPLICATE = { en: 'An application from this email address was already received for this call. Only one application per person is accepted.',
+  fr: 'Une candidature avec cette adresse e-mail a déjà été reçue pour cet appel. Une seule candidature par personne est acceptée.',
+  ar: 'تم استلام طلب بهذا البريد الإلكتروني لهذه الدعوة من قبل. يُقبل طلب واحد فقط لكل شخص.' };
+/** One application per email address, when the call asks for it (withdrawn applications and the bin do not count). */
+async function assertNewEmail(db: DB, c: Call, email: string, except?: string) {
+  if (!c.onePerEmail || !email) return;
+  const [x] = await db.select({ id: applySubmissions.id }).from(applySubmissions).where(and(eq(applySubmissions.callId, c.id), eq(applySubmissions.applicantEmail, email),
+    isNull(applySubmissions.deletedAt), sql`${applySubmissions.status} <> 'withdrawn'`, except ? sql`${applySubmissions.id} <> ${except}` : undefined)).limit(1);
+  if (x) throw new AppError(409, DUPLICATE.en, [{ path: 'duplicate', message: DUPLICATE.en, messages: DUPLICATE }]);
+}
+
+/** Submitting the changes to an application (a draft in "editing"): the same checks as a first submission, then the
+ *  application keeps its reference and stage and takes the new answers. Eligibility is worked out again unless staff
+ *  corrected it. The previous answers stay in the activity history for staff; files no longer used are deleted. */
+async function resubmit(db: DB, d: Draft, now: Date) {
+  const [s] = await db.select().from(applySubmissions).where(and(eq(applySubmissions.draftId, d.id), isNull(applySubmissions.deletedAt))).for('update');
+  const [c] = await db.select().from(applyCalls).where(eq(applyCalls.id, d.callId)).for('update');
+  if (!s) throw new AppError(409, 'This application can no longer be changed.');
+  if (publicState(c, now) !== 'open') throw new AppError(409, 'The deadline has passed: changes can no longer be submitted. Your application stays as it was.');
+  if (!c.allowEdits || !EDITABLE.includes(s.status)) throw new AppError(409, 'This application can no longer be changed. It stays as it was.');
+  const [v] = await db.select().from(applyFormVersions).where(eq(applyFormVersions.id, d.versionId));
+  const def = v.definition as unknown as FormDef;
+  const files = await db.select().from(applyFiles).where(eq(applyFiles.draftId, d.id));
+  const answers = sanitizeAnswers(def, d.answers, new Map(files.map((f) => [f.id, fileRef(f)])));
+  const checked = validate(def, answers);
+  if (!checked.ok) throw new AppError(422, 'Some answers need attention before you can submit.', checked.errors.map((e) => ({ path: `${e.page}.${e.field}`, message: e.message.en, messages: e.message })));
+  const kept = checked.answers, ev = checked.evaluation;
+  const who = applicantOf(def, kept);
+  await assertNewEmail(db, c, who.email, s.id);
+  const before = s.answers as Answers;
+  const changed = [...new Set([...Object.keys(before), ...Object.keys(kept)])].filter((k) => JSON.stringify(before[k] ?? null) !== JSON.stringify(kept[k] ?? null));
+  const consent = allFields(def).filter((f) => f.type === 'consent' && kept[f.id] === true)
+    .map((f) => ({ field: f.id, label: t(f.label), text: t(f.config?.text), at: now.toISOString() }));
+  const auto = { result: ev.eligibility.result, reasons: ev.eligibility.reasons, rules: ev.eligibility.rules, formVersion: v.number };
+  await db.update(applySubmissions).set({ answers: kept as Record<string, unknown>, applicantName: who.name, applicantEmail: who.email || s.applicantEmail, lang: d.lang, consent,
+    eligibilityAuto: auto, ...(s.eligibilityOverride ? {} : { eligibility: ev.eligibility.result }), updatedAt: now }).where(eq(applySubmissions.id, s.id));
+  const used = new Set(Object.values(kept).flatMap((x): unknown[] => (Array.isArray(x) ? x : [])).map((x) => (x && typeof x === 'object' ? (x as FileRef).id : '')));
+  const add = files.filter((f) => used.has(f.id) && f.submissionId !== s.id).map((f) => f.id);
+  if (add.length) await db.update(applyFiles).set({ submissionId: s.id }).where(inArray(applyFiles.id, add));
+  const drop = files.filter((f) => !used.has(f.id));
+  if (drop.length) await db.delete(applyFiles).where(inArray(applyFiles.id, drop.map((f) => f.id)));
+  await db.update(applyDrafts).set({ status: 'submitted', answers: kept as Record<string, unknown>, updatedAt: now }).where(eq(applyDrafts.id, d.id));
+  await db.insert(applySubmissionEvents).values({ submissionId: s.id, kind: 'edited', body: '', meta: { fields: changed, previous: Object.fromEntries(changed.map((k) => [k, before[k] ?? null])),
+    eligibility: s.eligibilityOverride ? undefined : (s.eligibility !== ev.eligibility.result ? { from: s.eligibility, to: ev.eligibility.result } : undefined) } });
+  await audit(db, null, 'apply.submission.edited', { type: 'apply_submission', id: s.id }, `Application ${s.reference} changed by the applicant (${changed.length} answer${changed.length === 1 ? '' : 's'})`);
+  return { reference: s.reference, submittedAt: s.submittedAt, already: false, edited: true, removedFiles: drop.map((f) => f.storageKey) };
 }

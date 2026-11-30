@@ -112,7 +112,7 @@ describe('Open calls page', () => {
     const [m] = await h!.db.insert(media).values({ originalName: 'logo.png', storageKey: 'abc123logo', mime: 'image/png', width: 400, height: 200, bytes: 1000, alt: 'Moonshot logo' }).returning();
     const withLogo = { ...p, logo: m.id };
     const html = await pageSource(h!.db, h!.cfg, withLogo, NOW);
-    expect(html).toMatch(/<span class="ap-banner-logo"><img src="assets\/media\/abc123logo-\d+\.webp" alt="Moonshot logo"/);
+    expect(html).toMatch(/<span class="ap-banner-logo"><img src="assets\/media\/abc123logo-\d+\.webp" srcset="assets\/media\/abc123logo-\d+\.webp \d+w[^"]*" sizes="240px" alt="Moonshot logo" width="\d+" height="\d+"/);
     expect(html.indexOf('ap-banner-logo')).toBeLessThan(html.indexOf('ap-banner-title'));          // logo, then the title and deadline
     expect(pageMarker(withLogo, NOW)).not.toBe(pageMarker(p, NOW));                                 // a new logo rebuilds the page
   });

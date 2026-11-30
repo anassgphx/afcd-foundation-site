@@ -89,7 +89,7 @@ export function CallParticipants({ callId }: { callId: string }) {
       : <section className="card pt-list"><div className="pt-scroll"><table className="pt-t">
         <thead><tr><th className="pt-n">#</th><th>Name</th><th>Reference</th><th>Email</th>{wait && <th>List</th>}{cols.map((c) => <th key={c.key}>{c.label}</th>)}</tr></thead>
         <tbody>{people.map((p, i) => <tr key={p.id}><td className="pt-n">{i + 1}</td>
-          <td><Link to={`/studio/apply/calls/${callId}/applicants?app=${p.id}`}><b>{p.name || '—'}</b></Link></td>
+          <td><Link to={`/studio/apply/calls/${callId}/applicants?view=pipeline&app=${p.id}`}><b>{p.name || '—'}</b></Link></td>
           <td className="mono">{p.reference}</td><td>{p.email}</td>
           {wait && <td><StatusBadge category="stage" status={p.status} size="sm" /></td>}
           {cols.map((c) => <td key={c.key}>{p.values[c.key] || <span className="muted">—</span>}</td>)}</tr>)}</tbody></table></div>

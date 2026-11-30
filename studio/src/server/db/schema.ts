@@ -997,6 +997,16 @@ export const applyCallRevisions = pgTable('apply_call_revisions', {
   createdAt: createdAt(),
 }, (t) => [uniqueIndex('apply_call_revisions_num_uq').on(t.callId, t.number)]);
 
+/** Program-level access (0043): an applications user with rows here sees only the calls of these projects; a user with
+ *  none sees every call. Super administrators and website administrators are never limited. */
+export const applyAccess = pgTable('apply_access', {
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  // restrict: deleting a project must never widen someone's access (projects/manage.ts says to remove it here first)
+  projectId: uuid('project_id').notNull().references(() => projects.id, { onDelete: 'restrict' }),
+  createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: createdAt(),
+}, (t) => [primaryKey({ columns: [t.userId, t.projectId] })]);
+
 /** Lifecycle history of a call: status changes, extensions, reopenings, live edits. Never updated or deleted by the app. */
 export const applyCallEvents = pgTable('apply_call_events', {
   id: id(),

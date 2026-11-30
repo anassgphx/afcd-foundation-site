@@ -11,6 +11,7 @@ import { AppError } from '../../http.ts';
 import { audit, type Actor } from '../../audit.ts';
 import type { Role } from '../../rbac.ts';
 import { OUTCOMES } from './stages.ts';
+import { within } from './access.ts';
 
 type Me = NonNullable<Actor>;
 const OUTCOME_LABEL = { selected: OUTCOMES.selected.label, waitlisted: OUTCOMES.waitlisted.label, not_selected: OUTCOMES.not_selected.label } as const;
@@ -84,9 +85,9 @@ export async function withdrawDecision(db: DB, me: Me, id: string) {
   return { ok: true };
 }
 
-export async function listDecisions(db: DB, q: { call?: string; status?: string }) {
+export async function listDecisions(db: DB, q: { call?: string; status?: string }, calls: string[] | null = null) {
   const proposer = alias(users, 'proposer'), decider = alias(users, 'decider');
-  const where = [q.call && z.string().uuid().safeParse(q.call).success ? eq(applyDecisions.callId, q.call) : undefined, q.status ? eq(applyDecisions.status, q.status) : undefined].filter(Boolean);
+  const where = [within(applyDecisions.callId, calls), q.call && z.string().uuid().safeParse(q.call).success ? eq(applyDecisions.callId, q.call) : undefined, q.status ? eq(applyDecisions.status, q.status) : undefined].filter(Boolean);
   return db.select({ id: applyDecisions.id, outcome: applyDecisions.outcome, reason: applyDecisions.reason, status: applyDecisions.status, decisionNote: applyDecisions.decisionNote, createdAt: applyDecisions.createdAt, decidedAt: applyDecisions.decidedAt,
     notifiedAt: applyDecisions.notifiedAt, proposedBy: applyDecisions.proposedBy, proposer: proposer.name, decider: decider.name, submissionId: applySubmissions.id, reference: applySubmissions.reference,
     applicantName: applySubmissions.applicantName, scoreBp: applySubmissions.scoreBp, callTitle: applyCalls.title })

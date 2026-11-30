@@ -8,6 +8,7 @@ import type { DB } from '../../db/client.ts';
 import { APPLICATION_STATUSES, applyCalls, applyDrafts, applySubmissions, projects } from '../../db/schema.ts';
 import { AppError } from '../../http.ts';
 import { checkFilter, columnsFor, filterSql, node, type Column, type Node as FNode } from './responses.ts';
+import { within } from './access.ts';
 
 const S = applySubmissions;
 const body = z.object({ filter: node.optional(), q: z.string().trim().max(200).default(''), statuses: z.array(z.enum(APPLICATION_STATUSES)).max(9).default([]) }).strict();
@@ -105,21 +106,21 @@ export async function callAnalytics(db: DB, callId: string, raw: unknown) {
 const ZONE = 'Africa/Casablanca';
 /** The Overview page's trends: applications per day over the last 30 days (Morocco time) against the 30 before, and
  *  applications per call with how many are selected and still to review. Counts only, no personal data. */
-export async function overviewTrends(db: DB, now = new Date()) {
+export async function overviewTrends(db: DB, now = new Date(), scope: string[] | null = null) {
   const day = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: ZONE, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
   const today = day(now);
   const back = (n: number) => { const t = new Date(`${today}T12:00:00Z`); t.setUTCDate(t.getUTCDate() - n); return t.toISOString().slice(0, 10); };
   const from = back(29), prevFrom = back(59);
   const dayExpr = sql<string>`to_char(${S.submittedAt} at time zone ${ZONE}, 'YYYY-MM-DD')`;
   const rows = await db.select({ day: dayExpr, n: count() }).from(S)
-    .where(and(isNull(S.deletedAt), sql`${S.submittedAt} >= (${prevFrom}::date)::timestamp at time zone ${ZONE}`)).groupBy(sql`1`).orderBy(sql`1`);
+    .where(and(isNull(S.deletedAt), within(S.callId, scope), sql`${S.submittedAt} >= (${prevFrom}::date)::timestamp at time zone ${ZONE}`)).groupBy(sql`1`).orderBy(sql`1`);
   const by = new Map(rows.map((r) => [r.day, r.n]));
   const days: { day: string; n: number }[] = [];
   for (let i = 29; i >= 0; i--) { const k = back(i); days.push({ day: k, n: by.get(k) ?? 0 }); }
   const last30 = days.reduce((s, d) => s + d.n, 0);
   const prev30 = rows.filter((r) => r.day >= prevFrom && r.day < from).reduce((s, r) => s + r.n, 0);
   const per = await db.select({ id: applyCalls.id, k: S.status, n: count() }).from(S).innerJoin(applyCalls, eq(applyCalls.id, S.callId))
-    .where(isNull(S.deletedAt)).groupBy(applyCalls.id, S.status);
+    .where(and(isNull(S.deletedAt), within(S.callId, scope))).groupBy(applyCalls.id, S.status);
   const tally = new Map<string, Record<string, number>>();
   for (const r of per) (tally.get(r.id) ?? tally.set(r.id, {}).get(r.id)!)[r.k] = r.n;
   const calls = tally.size ? await db.select({ id: applyCalls.id, reference: applyCalls.reference, title: applyCalls.title, status: applyCalls.status, project: projects.name })

@@ -11,6 +11,7 @@ import { audit, type Actor } from '../../audit.ts';
 import { allFields, analyze, breakingChanges, emptyForm, type FormDef } from './engine.ts';
 import { parseForm } from './definition.ts';
 import { BUILT_IN_TEMPLATES } from './templates.ts';
+import { within } from './access.ts';
 
 type Me = NonNullable<Actor>;
 const uuid = z.string().uuid();
@@ -177,10 +178,10 @@ export function unwrapImport(data: unknown): unknown {
   return data;
 }
 
-export async function listForms(db: DB) {
+export async function listForms(db: DB, calls: string[] | null = null) {
   const rows = await db.select({ callId: applyCalls.id, reference: applyCalls.reference, title: applyCalls.title, status: applyCalls.status, closesAt: applyCalls.closesAt,
     formId: applyForms.id, definition: applyForms.definition, updatedAt: applyForms.updatedAt, publishedVersionId: applyForms.publishedVersionId })
-    .from(applyCalls).leftJoin(applyForms, eq(applyForms.callId, applyCalls.id)).where(sql`${applyCalls.status} <> 'archived'`).orderBy(desc(applyCalls.updatedAt)).limit(500);
+    .from(applyCalls).leftJoin(applyForms, eq(applyForms.callId, applyCalls.id)).where(and(sql`${applyCalls.status} <> 'archived'`, within(applyCalls.id, calls))).orderBy(desc(applyCalls.updatedAt)).limit(500);
   const versions = await db.select({ formId: applyFormVersions.formId, number: applyFormVersions.number, sha256: applyFormVersions.sha256 }).from(applyFormVersions).orderBy(desc(applyFormVersions.number));
   const latest = new Map<string, { number: number; sha256: string }>();
   for (const v of versions) if (!latest.has(v.formId)) latest.set(v.formId, v);

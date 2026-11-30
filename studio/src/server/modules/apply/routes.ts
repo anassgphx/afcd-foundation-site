@@ -16,7 +16,7 @@ import * as E from './evaluation.ts';
 import * as D from './decisions.ts';
 import * as MSG from './messages.ts';
 import * as R from './responses.ts';
-import { callAnalytics } from './analytics.ts';
+import { callAnalytics, overviewTrends } from './analytics.ts';
 import { filePath } from './files.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { HTTPException } from 'hono/http-exception';
@@ -43,7 +43,8 @@ export function registerApplyRoutes(api: Hono<Env>) {
     const reviews = can(u.role, 'apply.evaluation.manage') ? await E.workloadSummary(db) : null;
     const mine = can(u.role, 'apply.review') ? (await E.myAssignments(db, actor(c))).filter((a) => a.status !== 'final' && a.status !== 'conflict').length : null;
     const outbox = can(u.role, 'apply.message') ? await MSG.outboxSummary(db, c.var.cfg) : null;
-    return c.json({ ...o, applications: counts, recent, reviews, myPending: mine, outbox });
+    const trends = await overviewTrends(db);
+    return c.json({ ...o, applications: counts, trends, recent, reviews, myPending: mine, outbox });
   });
 
   // ---------------------------------------------------------------- Applications (personal data)

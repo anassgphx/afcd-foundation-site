@@ -12,6 +12,7 @@ import { audit, type Actor } from '../../audit.ts';
 import { can, type Permission, type Role } from '../../rbac.ts';
 import { isTimeZone, utcToLocal, yearIn, zonedToUtc } from './time.ts';
 import { hasPublishedForm } from './forms.ts';
+import { within } from './access.ts';
 
 type Me = NonNullable<Actor>;
 export type Call = typeof applyCalls.$inferSelect;
@@ -354,13 +355,13 @@ export async function duplicateCall(db: DB, me: Me, id: string) {
 }
 
 // ---------------------------------------------------------------- Reading
-export async function listCalls(db: DB) {
+export async function listCalls(db: DB, calls: string[] | null = null) {
   return db.select({
     id: applyCalls.id, reference: applyCalls.reference, slug: applyCalls.slug, title: applyCalls.title, callType: applyCalls.callType, status: applyCalls.status,
     opensAt: applyCalls.opensAt, closesAt: applyCalls.closesAt, timeZone: applyCalls.timeZone, location: applyCalls.location, format: applyCalls.format,
     places: applyCalls.places, unlisted: applyCalls.unlisted, updatedAt: applyCalls.updatedAt, pillarName: pillars.name, projectName: projects.name,
   }).from(applyCalls).leftJoin(pillars, eq(pillars.id, applyCalls.pillarId)).leftJoin(projects, eq(projects.id, applyCalls.projectId))
-    .orderBy(desc(applyCalls.updatedAt)).limit(1000);
+    .where(within(applyCalls.id, calls)).orderBy(desc(applyCalls.updatedAt)).limit(1000);
 }
 
 export async function callHistory(db: DB, id: string) {
@@ -373,17 +374,18 @@ export async function callHistory(db: DB, id: string) {
 }
 
 /** Applications overview: only numbers that exist. Application counts arrive with submissions (phase 4). */
-export async function overview(db: DB, now = new Date()) {
-  const byStatus = Object.fromEntries((await db.select({ s: applyCalls.status, n: sql<number>`count(*)::int` }).from(applyCalls).groupBy(applyCalls.status)).map((r) => [r.s, r.n])) as Partial<Record<CallStatus, number>>;
+export async function overview(db: DB, now = new Date(), calls: string[] | null = null) {
+  const sc = within(applyCalls.id, calls);
+  const byStatus = Object.fromEntries((await db.select({ s: applyCalls.status, n: sql<number>`count(*)::int` }).from(applyCalls).where(sc).groupBy(applyCalls.status)).map((r) => [r.s, r.n])) as Partial<Record<CallStatus, number>>;
   const week = new Date(now.getTime() + 7 * 86400_000);
   const pick = { id: applyCalls.id, reference: applyCalls.reference, title: applyCalls.title, status: applyCalls.status, opensAt: applyCalls.opensAt, closesAt: applyCalls.closesAt, timeZone: applyCalls.timeZone };
-  const deadlines = await db.select(pick).from(applyCalls).where(and(inArray(applyCalls.status, ['open', 'paused']), isNotNull(applyCalls.closesAt))).orderBy(asc(applyCalls.closesAt)).limit(8);
-  const openings = await db.select(pick).from(applyCalls).where(eq(applyCalls.status, 'scheduled')).orderBy(asc(applyCalls.opensAt)).limit(8);
-  const waiting = await db.select(pick).from(applyCalls).where(eq(applyCalls.status, 'in_review')).orderBy(asc(applyCalls.updatedAt)).limit(8);
+  const deadlines = await db.select(pick).from(applyCalls).where(and(inArray(applyCalls.status, ['open', 'paused']), isNotNull(applyCalls.closesAt), sc)).orderBy(asc(applyCalls.closesAt)).limit(8);
+  const openings = await db.select(pick).from(applyCalls).where(and(eq(applyCalls.status, 'scheduled'), sc)).orderBy(asc(applyCalls.opensAt)).limit(8);
+  const waiting = await db.select(pick).from(applyCalls).where(and(eq(applyCalls.status, 'in_review'), sc)).orderBy(asc(applyCalls.updatedAt)).limit(8);
   const activity = await db.select({ id: applyCallEvents.id, callId: applyCallEvents.callId, reference: applyCalls.reference, title: applyCalls.title, kind: applyCallEvents.kind,
     toStatus: applyCallEvents.toStatus, fromStatus: applyCallEvents.fromStatus, createdAt: applyCallEvents.createdAt, actorName: users.name })
     .from(applyCallEvents).innerJoin(applyCalls, eq(applyCalls.id, applyCallEvents.callId)).leftJoin(users, eq(users.id, applyCallEvents.actorId))
-    .orderBy(desc(applyCallEvents.createdAt), desc(applyCallEvents.id)).limit(10);
+    .where(sc).orderBy(desc(applyCallEvents.createdAt), desc(applyCallEvents.id)).limit(10);
   return {
     kpis: {
       open: byStatus.open ?? 0, paused: byStatus.paused ?? 0, scheduled: byStatus.scheduled ?? 0, inReview: byStatus.in_review ?? 0,
@@ -402,8 +404,8 @@ const cell = (v: unknown) => {
   if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
-export async function exportCallsCsv(db: DB, me: Me) {
-  const rows = await listCalls(db);
+export async function exportCallsCsv(db: DB, me: Me, calls: string[] | null = null) {
+  const rows = await listCalls(db, calls);
   const head = ['Reference', 'Title', 'Type', 'Status', 'Opens (local)', 'Deadline (local)', 'Time zone', 'Location', 'Format', 'Places', 'Pillar', 'Project', 'Unlisted', 'Updated (UTC)'];
   const lines = rows.map((r) => [r.reference, r.title, CALL_TYPE_LABEL[r.callType as keyof typeof CALL_TYPE_LABEL] ?? r.callType, STATUS_LABEL[r.status],
     r.opensAt ? utcToLocal(r.opensAt, r.timeZone).replace('T', ' ') : '', r.closesAt ? utcToLocal(r.closesAt, r.timeZone).replace('T', ' ') : '', r.timeZone,

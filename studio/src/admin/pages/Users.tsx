@@ -1,7 +1,7 @@
 // Users & roles: who can use Studio and what each role may do. Administrators (users.manage) add people, edit their
 // details and role, set a password or email them a link to choose one, and deactivate accounts. The server enforces it all.
 import { Fragment, useEffect, useState, type FormEvent } from 'react';
-import { api, patch, post, ApiError } from '../api.ts';
+import { api, patch, post, put, ApiError } from '../api.ts';
 import { Avatar, Icon, Modal, ago, useCan, useMe, useToast } from '../ui.tsx';
 import { DataTable, EmptyState, ListToolbar, useUrlState, type Column } from '../DataTable.tsx';
 import { Loading } from './Dashboard.tsx';
@@ -10,6 +10,7 @@ import '../account.css';
 type Role = { id: string; label: string; description: string; permissions: string[] };
 type UserRow = { id: string; email: string; name: string; role: string; active: boolean; lastLoginAt: string | null; avatarUrl?: string | null };
 type Data = { users: UserRow[]; roles: Role[]; mailReady: boolean };
+type Access = { byUser: Record<string, { id: string; name: string }[]>; projects: { id: string; name: string; status: string }[]; limitable: string[] };
 
 const errText = (e: unknown) => (e instanceof ApiError && e.details?.length ? e.details.map((d) => d.message).join(' ') : (e as Error).message);
 
@@ -31,7 +32,8 @@ export function Users() {
   const [d, setD] = useState<Data | null>(null);
   const [dlg, setDlg] = useState<null | { kind: 'add' } | { kind: 'edit' | 'password'; u: UserRow }>(null);
   const [st, set] = useUrlState({ status: 'active', role: 'all', q: '' });
-  const load = () => api<Data>('/users').then(setD);
+  const [acc, setAcc] = useState<Access | null>(null);
+  const load = () => { api<Data>('/users').then(setD); api<Access>('/apply/access').then(setAcc).catch(() => setAcc(null)); };
   useEffect(() => { load(); }, []);
   async function change(id: string, body: Record<string, unknown>, done = 'User updated') { try { await patch(`/users/${id}`, body); toast(done); load(); } catch (e) { toast(errText(e), true); } }
   async function sendLink(u: UserRow) { try { await post(`/users/${u.id}/password-link`); toast(`Link sent to ${u.email}. It works once, for 3 days.`); } catch (e) { toast(errText(e), true); } }
@@ -43,7 +45,8 @@ export function Users() {
   const manage = (u: UserRow) => can('users.manage') && u.id !== me.user.id;
   const columns: Column<UserRow>[] = [
     { key: 'name', header: 'Name', sort: (u) => u.name, csv: (u) => u.name, render: (u) => <div className="dt-main"><Avatar name={u.name} src={u.avatarUrl} /><span className="min-w-0"><b>{u.name}{u.id === me.user.id ? ' (you)' : ''}</b><span className="sub">{u.email}</span></span></div> },
-    { key: 'role', header: 'Role', sort: (u) => roleLabel(u.role), csv: (u) => roleLabel(u.role), render: (u) => <span className="pill" title={d?.roles.find((r) => r.id === u.role)?.description}>{roleLabel(u.role)}</span> },
+    { key: 'role', header: 'Role', sort: (u) => roleLabel(u.role), csv: (u) => roleLabel(u.role), render: (u) => { const progs = acc?.limitable.includes(u.role) ? acc.byUser[u.id] : undefined; return <span className="min-w-0"><span className="pill" title={d?.roles.find((r) => r.id === u.role)?.description}>{roleLabel(u.role)}</span>
+      {progs?.length ? <span className="sub" title={progs.map((p) => p.name).join(', ')}>{progs.length === 1 ? progs[0].name : `${progs.length} programs`} only</span> : null}</span>; } },
     { key: 'last', header: 'Last sign-in', sort: (u) => (u.lastLoginAt ? -new Date(u.lastLoginAt).getTime() : 0), csv: (u) => u.lastLoginAt ?? 'never', hideBelow: 800, render: (u) => <span className="sub">{u.lastLoginAt ? ago(u.lastLoginAt) : 'Never'}</span> },
     { key: 'access', header: 'Access', sort: (u) => (u.active ? 0 : 1), csv: (u) => (u.active ? 'active' : 'inactive'), align: 'right',
       render: (u) => <span className="dt-state"><span className="dot" style={{ ['--c' as string]: u.active ? '#16a34a' : '#a8a29e' }} />{u.active ? 'Active' : 'Inactive'}</span> },
@@ -74,7 +77,7 @@ export function Users() {
         </details>; })}</div></section>}
     </div>
     {dlg?.kind === 'add' && d && <AddUser roles={d.roles} mailReady={d.mailReady} onClose={() => setDlg(null)} onDone={() => { setDlg(null); load(); }} />}
-    {dlg?.kind === 'edit' && d && <EditUser u={dlg.u} roles={d.roles} onClose={() => setDlg(null)} onPassword={() => setDlg({ kind: 'password', u: dlg.u })} onDone={() => { setDlg(null); load(); }} />}
+    {dlg?.kind === 'edit' && d && <EditUser u={dlg.u} roles={d.roles} access={acc} onClose={() => setDlg(null)} onPassword={() => setDlg({ kind: 'password', u: dlg.u })} onDone={() => { setDlg(null); load(); }} />}
     {dlg?.kind === 'password' && d && <SetPassword u={dlg.u} mailReady={d.mailReady} onClose={() => setDlg(null)} onSendLink={() => { void sendLink(dlg.u); setDlg(null); }} />}
   </>;
 }
@@ -123,15 +126,26 @@ function AddUser({ roles, mailReady, onClose, onDone }: { roles: Role[]; mailRea
   </div><div className="modal-f"><button type="button" className="btn" onClick={onClose}>Cancel</button><button className="btn btn-primary" disabled={busy}>{busy ? 'Adding…' : 'Add user'}</button></div></form></Modal>;
 }
 
-function EditUser({ u, roles, onClose, onDone, onPassword }: { u: UserRow; roles: Role[]; onClose: () => void; onDone: () => void; onPassword: () => void }) {
+function EditUser({ u, roles, access, onClose, onDone, onPassword }: { u: UserRow; roles: Role[]; access: Access | null; onClose: () => void; onDone: () => void; onPassword: () => void }) {
   const toast = useToast();
   const [f, setF] = useState({ name: u.name, email: u.email, role: u.role });
+  const had = (access?.byUser[u.id] ?? []).map((p) => p.id);
+  const [progs, setProgs] = useState<string[]>(had);
+  const [limit, setLimit] = useState(had.length > 0);
+  const limitable = !!access?.limitable.includes(f.role);
   const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
   async function submit(e: FormEvent) {
     e.preventDefault(); setErr(''); setBusy(true);
     const body = Object.fromEntries(Object.entries(f).filter(([k, v]) => v !== (u as Record<string, unknown>)[k]));
-    if (!Object.keys(body).length) { onClose(); return; }
-    try { await patch(`/users/${u.id}`, body); toast('User updated'); onDone(); } catch (x) { setErr(errText(x)); } finally { setBusy(false); }
+    const want = limitable && limit ? progs : [];
+    const accessChanged = !!access && (want.length !== had.length || want.some((x) => !had.includes(x)));
+    if (limitable && limit && !progs.length) { setErr('Choose at least one program, or let them see every program.'); setBusy(false); return; }
+    if (!Object.keys(body).length && !accessChanged) { onClose(); return; }
+    try {
+      if (Object.keys(body).length) await patch(`/users/${u.id}`, body);
+      if (accessChanged) await put(`/apply/access/${u.id}`, { projectIds: want });
+      toast('User updated'); onDone();
+    } catch (x) { setErr(errText(x)); } finally { setBusy(false); }
   }
   return <Modal title="Edit user" onClose={onClose}><form onSubmit={submit}><div className="modal-b stack">
     <div className="um-head"><Avatar name={u.name} src={u.avatarUrl} /><span><b>{u.name}</b><small>{u.lastLoginAt ? `Last signed in ${ago(u.lastLoginAt)}` : 'Has never signed in'}</small></span></div>
@@ -140,6 +154,14 @@ function EditUser({ u, roles, onClose, onDone, onPassword }: { u: UserRow; roles
       <label className="field"><span>Email</span><input className="input" type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} required /></label>
     </div>
     <div className="field"><span>Role</span><RolePicker roles={roles} value={f.role} onChange={(role) => setF({ ...f, role })} /></div>
+    {access && limitable && <div className="field um-progs"><span>Programs</span>
+      <div className="role-pick" role="radiogroup" aria-label="Programs">
+        <label className="role-opt"><input type="radio" name="progs" checked={!limit} onChange={() => setLimit(false)} /><span><b>Every program</b><span className="role-desc">They see every call for applications.</span></span></label>
+        <label className="role-opt"><input type="radio" name="progs" checked={limit} onChange={() => setLimit(true)} /><span><b>Only some programs</b><span className="role-desc">They see only the calls linked to these projects, and their applications, reviews and emails. Calls without a project stay out of reach.</span></span></label>
+      </div>
+      {limit && <div className="um-prog-list">{access.projects.map((p) => <label key={p.id} className="ap-check"><input type="checkbox" checked={progs.includes(p.id)} onChange={(e) => setProgs(e.target.checked ? [...progs, p.id] : progs.filter((x) => x !== p.id))} />
+        <span>{p.name}{p.status === 'archived' ? ' (archived)' : ''}</span></label>)}</div>}
+    </div>}
     <button type="button" className="btn" style={{ justifySelf: 'start' }} onClick={onPassword}><Icon n="lock" />Password…</button>
     {err && <div className="notice n-warn" role="alert"><div>{err}</div></div>}
   </div><div className="modal-f"><button type="button" className="btn" onClick={onClose}>Cancel</button><button className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button></div></form></Modal>;

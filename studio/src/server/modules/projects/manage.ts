@@ -4,7 +4,7 @@
 import type { Hono } from 'hono';
 import { count, eq, like } from 'drizzle-orm';
 import type { DB } from '../../db/client.ts';
-import { articleProjects, partnerProjects, projects } from '../../db/schema.ts';
+import { applyAccess, articleProjects, partnerProjects, projects } from '../../db/schema.ts';
 import { AppError, perm, type Env } from '../../http.ts';
 import { audit, type Actor } from '../../audit.ts';
 import { createProject, loadProject, projectInputSchema } from './service.ts';
@@ -36,7 +36,8 @@ export async function duplicateProject(db: DB, actor: NonNullable<Actor>, id: st
 async function links(db: DB, id: string) {
   const [{ n: stories }] = await db.select({ n: count() }).from(articleProjects).where(eq(articleProjects.projectId, id));
   const [{ n: partners }] = await db.select({ n: count() }).from(partnerProjects).where(eq(partnerProjects.projectId, id));
-  return { stories, partners };
+  const [{ n: access }] = await db.select({ n: count() }).from(applyAccess).where(eq(applyAccess.projectId, id));
+  return { stories, partners, access };
 }
 
 /** Permanently delete a project that is not on the website (a draft, or archived). Its revisions, pillar links and
@@ -47,6 +48,7 @@ export async function deleteProject(db: DB, actor: NonNullable<Actor>, id: strin
   if (p.publishedRevisionId) throw new AppError(409, 'This project is on the website. Remove it from the website first, then delete it.');
   if (!['draft', 'changes_requested', 'archived'].includes(p.status)) throw new AppError(409, 'Only drafts and archived projects can be deleted. Withdraw it from review first.');
   const l = await links(db, id);
+  if (l.access) throw new AppError(409, `${l.access} applications user${l.access === 1 ? ' is' : 's are'} limited to this program. Change their access in Users & roles first, or archive the project instead.`);
   if (l.stories || l.partners) {
     const what = [l.stories && `${l.stories} stor${l.stories === 1 ? 'y' : 'ies'}`, l.partners && `${l.partners} partner${l.partners === 1 ? '' : 's'}`].filter(Boolean).join(' and ');
     throw new AppError(409, `This project is linked from ${what}. Remove those links first, or archive the project instead.`);

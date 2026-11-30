@@ -17,6 +17,8 @@ import * as D from './decisions.ts';
 import * as MSG from './messages.ts';
 import * as R from './responses.ts';
 import * as P from './participants.ts';
+import { applyGuard, scopeOf } from './access.ts';
+import * as A from './access.ts';
 import { callAnalytics, overviewTrends } from './analytics.ts';
 import { filePath } from './files.ts';
 import { existsSync, readFileSync } from 'node:fs';
@@ -34,24 +36,30 @@ const mediaOut = (m: MediaRow) => ({ ...m, url: `/studio/media-file/${m.storageK
 
 export function registerApplyRoutes(api: Hono<Env>) {
   const actor = (c: { var: Env['Variables'] }) => ({ id: c.var.user!.id, email: c.var.user!.email });
+  // program-level access: every /apply route below is checked against the user's programs first (access.ts)
+  api.use('/apply/*', applyGuard());
+  // who is limited to which programs (Users & roles)
+  api.get('/apply/access', perm('users.read'), async (c) => c.json(await A.accessOverview(c.var.db)));
+  api.put('/apply/access/:userId', perm('users.manage'), async (c) => c.json(await A.setAccess(c.var.db, actor(c), c.req.param('userId'), await c.req.json().catch(() => ({})))));
 
   api.get('/apply/overview', perm('apply.read'), async (c) => {
     const { db } = c.var; const u = requireUser(c);
-    const o = await C.overview(db);
+    const sc = scopeOf(c);
+    const o = await C.overview(db, new Date(), sc);
     // application counts are not personal data; the list of recent applications is, so only for those who may read them
-    const counts = await S.submissionCounts(db);
-    const recent = can(u.role, 'apply.submission.read') ? (await S.listSubmissions(db, { limit: '10' })).items : null;
-    const reviews = can(u.role, 'apply.evaluation.manage') ? await E.workloadSummary(db) : null;
-    const mine = can(u.role, 'apply.review') ? (await E.myAssignments(db, actor(c))).filter((a) => a.status !== 'final' && a.status !== 'conflict').length : null;
-    const outbox = can(u.role, 'apply.message') ? await MSG.outboxSummary(db, c.var.cfg) : null;
-    const trends = await overviewTrends(db);
+    const counts = await S.submissionCounts(db, undefined, sc);
+    const recent = can(u.role, 'apply.submission.read') ? (await S.listSubmissions(db, { limit: '10' }, sc)).items : null;
+    const reviews = can(u.role, 'apply.evaluation.manage') ? await E.workloadSummary(db, sc) : null;
+    const mine = can(u.role, 'apply.review') ? (await E.myAssignments(db, actor(c), sc)).filter((a) => a.status !== 'final' && a.status !== 'conflict').length : null;
+    const outbox = can(u.role, 'apply.message') ? await MSG.outboxSummary(db, c.var.cfg, sc) : null;
+    const trends = await overviewTrends(db, new Date(), sc);
     return c.json({ ...o, applications: counts, trends, recent, reviews, myPending: mine, outbox });
   });
 
   // ---------------------------------------------------------------- Applications (personal data)
-  api.get('/apply/submissions', perm('apply.submission.read'), async (c) => c.json(await S.listSubmissions(c.var.db, c.req.query())));
-  api.get('/apply/submissions/by-call', perm('apply.submission.read'), async (c) => c.json(await S.countsByCall(c.var.db)));
-  api.get('/apply/submissions/counts', perm('apply.read'), async (c) => c.json(await S.submissionCounts(c.var.db, c.req.query('call') || undefined)));
+  api.get('/apply/submissions', perm('apply.submission.read'), async (c) => c.json(await S.listSubmissions(c.var.db, c.req.query(), scopeOf(c))));
+  api.get('/apply/submissions/by-call', perm('apply.submission.read'), async (c) => c.json(await S.countsByCall(c.var.db, scopeOf(c))));
+  api.get('/apply/submissions/counts', perm('apply.read'), async (c) => c.json(await S.submissionCounts(c.var.db, c.req.query('call') || undefined, scopeOf(c))));
   api.get('/apply/submissions/:id', perm('apply.submission.read'), async (c) => c.json(await S.getSubmission(c.var.db, c.req.param('id'))));
   api.get('/apply/submissions/:id/files/:file', perm('apply.submission.read'), async (c) => {
     const f = await S.fileForDownload(c.var.db, c.var.cfg, actor(c), c.req.param('id'), c.req.param('file'));
@@ -77,9 +85,9 @@ export function registerApplyRoutes(api: Hono<Env>) {
   api.delete('/apply/submissions/:id', perm('apply.submission.manage'), async (c) => c.json(await S.deleteSubmission(c.var.db, actor(c), c.req.param('id'), await c.req.json().catch(() => ({})))));
   api.post('/apply/submissions/:id/restore', perm('apply.submission.manage'), async (c) => c.json(await S.restoreSubmission(c.var.db, actor(c), c.req.param('id'))));
   api.post('/apply/submissions/:id/notes', perm('apply.submission.manage'), async (c) => c.json(await S.addNote(c.var.db, actor(c), c.req.param('id'), await c.req.json().catch(() => ({})))));
-  api.get('/apply/calls', perm('apply.read'), async (c) => c.json(await C.listCalls(c.var.db)));
+  api.get('/apply/calls', perm('apply.read'), async (c) => c.json(await C.listCalls(c.var.db, scopeOf(c))));
   api.get('/apply/calls/export.csv', perm('apply.export'), async (c) => {
-    const csv = await C.exportCallsCsv(c.var.db, actor(c));
+    const csv = await C.exportCallsCsv(c.var.db, actor(c), scopeOf(c));
     c.header('Content-Type', 'text/csv; charset=utf-8'); c.header('Cache-Control', 'private, no-store');
     c.header('Content-Disposition', `attachment; filename="afcd-calls-${new Date().toISOString().slice(0, 10)}.csv"`);
     return c.body(csv);
@@ -114,7 +122,7 @@ export function registerApplyFormRoutes(api: Hono<Env>) {
     return c.body(JSON.stringify(data, null, 2));
   };
 
-  api.get('/apply/forms', perm('apply.read'), async (c) => c.json(await F.listForms(c.var.db)));
+  api.get('/apply/forms', perm('apply.read'), async (c) => c.json(await F.listForms(c.var.db, scopeOf(c))));
   api.get('/apply/calls/:id/form', perm('apply.read'), async (c) => c.json(await F.loadForm(c.var.db, c.req.param('id'))));
   api.post('/apply/calls/:id/form', perm('apply.form.edit'), async (c) => c.json(await F.createForm(c.var.db, actor(c), c.req.param('id'), await body(c)), 201));
   api.put('/apply/calls/:id/form', perm('apply.form.edit'), bodyLimit({ maxSize: 1_100_000, onError: () => { throw new AppError(422, 'The form is too large.'); } }),
@@ -170,7 +178,7 @@ export function registerApplyEvaluationRoutes(api: Hono<Env>) {
   api.get('/apply/reviewers', perm('apply.evaluation.manage'), async (c) => c.json(await E.reviewerPool(c.var.db)));
   api.get('/apply/submissions/:id/reviews', perm('apply.evaluation.manage'), async (c) => c.json(await E.reviewsOf(c.var.db, c.req.param('id'))));
 
-  api.get('/apply/my-reviews', reviewer, async (c) => c.json(await E.myAssignments(c.var.db, actor(c))));
+  api.get('/apply/my-reviews', reviewer, async (c) => c.json(await E.myAssignments(c.var.db, actor(c), scopeOf(c))));
   api.get('/apply/reviews/:id', reviewer, async (c) => c.json(await E.reviewView(c.var.db, actor(c), c.req.param('id'))));
   api.post('/apply/reviews/:id/coi', reviewer, async (c) => c.json(await E.declare(c.var.db, actor(c), c.req.param('id'), await body(c))));
   api.put('/apply/reviews/:id', reviewer, async (c) => c.json(await E.saveReview(c.var.db, actor(c), c.req.param('id'), await body(c))));
@@ -184,7 +192,7 @@ export function registerApplyEvaluationRoutes(api: Hono<Env>) {
     return c.body(new Uint8Array(readFileSync(p)));
   });
 
-  api.get('/apply/decisions', perm('apply.submission.read'), async (c) => c.json(await D.listDecisions(c.var.db, { call: c.req.query('call'), status: c.req.query('status') })));
+  api.get('/apply/decisions', perm('apply.submission.read'), async (c) => c.json(await D.listDecisions(c.var.db, { call: c.req.query('call'), status: c.req.query('status') }, scopeOf(c))));
   api.post('/apply/decisions', perm('apply.submission.manage'), async (c) => c.json(await D.propose(c.var.db, actor(c), await body(c)), 201));
   api.post('/apply/decisions/decide', perm('apply.decide'), async (c) => c.json(await D.decide(c.var.db, actor(c), requireUser(c).role, await body(c))));
   api.post('/apply/decisions/:id/withdraw', perm('apply.submission.manage'), async (c) => c.json(await D.withdrawDecision(c.var.db, actor(c), c.req.param('id'))));
@@ -226,7 +234,7 @@ export function registerApplyMessageRoutes(api: Hono<Env>) {
   api.post('/apply/messages/compose/preview', perm('apply.message'), async (c) => c.json(await MSG.composePreview(c.var.db, await body(c))));
   api.post('/apply/messages/compose/send', perm('apply.message'), async (c) => c.json(await MSG.composeSend(c.var.db, actor(c), await body(c))));
   api.post('/apply/messages/custom', perm('apply.message'), async (c) => c.json(await MSG.queueCustom(c.var.db, actor(c), await body(c))));
-  api.get('/apply/messages', perm('apply.message'), async (c) => c.json(await MSG.listMessages(c.var.db, { call: c.req.query('call'), status: c.req.query('status'), submission: c.req.query('submission') })));
+  api.get('/apply/messages', perm('apply.message'), async (c) => c.json(await MSG.listMessages(c.var.db, { call: c.req.query('call'), status: c.req.query('status'), submission: c.req.query('submission') }, scopeOf(c))));
   api.get('/apply/messages/:id', perm('apply.message'), async (c) => c.json(await MSG.messageBody(c.var.db, c.req.param('id'))));
   api.post('/apply/messages/:id/retry', perm('apply.message'), async (c) => c.json(await MSG.retry(c.var.db, actor(c), c.req.param('id'))));
   api.post('/apply/messages/:id/cancel', perm('apply.message'), async (c) => c.json(await MSG.cancel(c.var.db, actor(c), c.req.param('id'))));

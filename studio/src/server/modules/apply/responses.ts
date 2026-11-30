@@ -75,7 +75,8 @@ export type Node = Leaf | Group;
 const LIMIT = { depth: 4, leaves: 40, values: 100 };
 const scalar = z.union([z.string().max(200), z.number().finite()]);
 const leaf = z.object({ key: z.string().max(60), op: z.string().max(20), value: z.union([scalar, z.array(z.string().max(200)).max(LIMIT.values)]).optional(), value2: scalar.optional() }).strict();
-const node: z.ZodType<Node> = z.lazy(() => z.union([leaf, z.object({ all: z.array(node).max(LIMIT.leaves) }).strict(), z.object({ any: z.array(node).max(LIMIT.leaves) }).strict()]));
+/** A filter: nested AND/OR groups of conditions (also used by the Analytics tab). */
+export const node: z.ZodType<Node> = z.lazy(() => z.union([leaf, z.object({ all: z.array(node).max(LIMIT.leaves) }).strict(), z.object({ any: z.array(node).max(LIMIT.leaves) }).strict()]));
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Checks a filter against the call's columns; returns problems as plain sentences (empty when it can run). */

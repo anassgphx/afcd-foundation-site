@@ -16,6 +16,7 @@ import * as E from './evaluation.ts';
 import * as D from './decisions.ts';
 import * as MSG from './messages.ts';
 import * as R from './responses.ts';
+import { callAnalytics } from './analytics.ts';
 import { filePath } from './files.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { HTTPException } from 'hono/http-exception';
@@ -204,6 +205,7 @@ export function registerApplyMessageRoutes(api: Hono<Env>) {
   api.post('/apply/calls/:id/responses', perm('apply.submission.read'), async (c) => c.json(await R.queryResponses(c.var.db, c.req.param('id'), await body(c))));
   api.post('/apply/calls/:id/responses/count', perm('apply.submission.read'), async (c) => c.json(await R.countResponses(c.var.db, c.req.param('id'), await body(c))));
   api.post('/apply/calls/:id/responses/ids', perm('apply.submission.read'), async (c) => c.json(await R.matchingIds(c.var.db, c.req.param('id'), await body(c))));
+  api.post('/apply/calls/:id/analytics', perm('apply.submission.read'), async (c) => c.json(await callAnalytics(c.var.db, c.req.param('id'), await body(c))));
   api.get('/apply/calls/:id/views', perm('apply.submission.read'), async (c) => c.json(await R.listViews(c.var.db, actor(c), c.req.param('id'))));
   api.post('/apply/calls/:id/views', perm('apply.submission.read'), async (c) => c.json(await R.saveView(c.var.db, actor(c), c.req.param('id'), await body(c), can(c.var.user!.role, 'apply.submission.manage')), 201));
   api.put('/apply/calls/:id/views/:view', perm('apply.submission.read'), async (c) => c.json(await R.saveView(c.var.db, actor(c), c.req.param('id'), await body(c), can(c.var.user!.role, 'apply.submission.manage'), c.req.param('view'))));

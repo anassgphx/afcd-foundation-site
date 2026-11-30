@@ -8,11 +8,12 @@ import { CallBadge, inZone, relative } from './shared.tsx';
 import { CallEditor } from './Calls.tsx';
 import { CallFormBuilder } from './Forms.tsx';
 import { CallApplicants, STAGES, stageCount } from './Applicants.tsx';
+import { CallAnalytics } from './Analytics.tsx';
 import { CallReviews } from './Evaluation.tsx';
 import { CallEmails } from './Communications.tsx';
 import './workspace.css';
 
-export type CallTab = 'overview' | 'details' | 'form' | 'applicants' | 'reviews' | 'emails';
+export type CallTab = 'overview' | 'details' | 'form' | 'applicants' | 'analytics' | 'reviews' | 'emails';
 type Summary = { id: string; reference: string; title: string; status: string; timeZone: string; opensAt: string | null; closesAt: string | null; serverTime: string; problems: string[]; receiptEnabled?: boolean;
   page: null | { file: string; expected: boolean; onSite: boolean; current: boolean; hasForm?: boolean } };
 type Counts = { status: Record<string, number>; total: number; drafts: number };
@@ -26,7 +27,7 @@ export function CallTabs({ id, tab }: { id: string; tab: CallTab }) {
   useEffect(() => { if (can('apply.submission.read')) api<Counts>(`/apply/submissions/counts?call=${id}`).then((c) => setN(c.total)).catch(() => {}); }, [id]);
   const tabs: [CallTab, string, string, boolean][] = [
     ['overview', 'Overview', '', true], ['details', 'Details', '/details', true], ['form', 'Form', '/form', true],
-    ['applicants', 'Applicants', '/applicants', can('apply.submission.read')], ['reviews', 'Reviews', '/reviews', can('apply.evaluation.manage')], ['emails', 'Emails', '/emails', can('apply.message')],
+    ['applicants', 'Applicants', '/applicants', can('apply.submission.read')], ['analytics', 'Analytics', '/analytics', can('apply.submission.read')], ['reviews', 'Reviews', '/reviews', can('apply.evaluation.manage')], ['emails', 'Emails', '/emails', can('apply.message')],
   ];
   return <nav className="cw-tabs" aria-label="Call sections">{tabs.filter((t) => t[3]).map(([k, l, p]) =>
     <Link key={k} to={`${base(id)}${p}`} className={k === tab ? 'on' : ''} aria-current={k === tab ? 'page' : undefined}>{l}{k === 'applicants' && n !== null && n > 0 && <em>{n}</em>}</Link>)}</nav>;
@@ -59,7 +60,7 @@ function Framed({ id, tab }: { id: string; tab: Exclude<CallTab, 'details' | 'fo
         <Link className="btn" to={`${base(id)}/details`}>Edit details</Link></div>
     </div>
     <CallTabs id={id} tab={tab} />
-    {tab === 'overview' ? <CallOverview c={c} /> : tab === 'applicants' ? <CallApplicants callId={id} /> : tab === 'reviews' ? <CallReviews callId={id} /> : <CallEmails callId={id} />}
+    {tab === 'overview' ? <CallOverview c={c} /> : tab === 'applicants' ? <CallApplicants callId={id} /> : tab === 'analytics' ? <CallAnalytics callId={id} /> : tab === 'reviews' ? <CallReviews callId={id} /> : <CallEmails callId={id} />}
   </>;
 }
 

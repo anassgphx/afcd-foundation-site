@@ -235,6 +235,15 @@ export async function addNote(db: DB, me: Me, id: string, raw: unknown) {
   return { ok: true };
 }
 
+/** Saving or printing one application as a document is recorded like an export (who, when, with sensitive answers or not). */
+export async function recordPrint(db: DB, me: Me, id: string, raw: unknown) {
+  const b = z.object({ sensitive: z.boolean() }).strict().safeParse(raw);
+  if (!b.success) throw new AppError(422, 'Say whether sensitive answers are included.');
+  const s = await load(db, id);
+  await audit(db, me, 'apply.submission.print', { type: 'apply_submission', id: s.id }, `Printed ${s.reference} as a document${b.data.sensitive ? ', with sensitive answers' : ''}`, b.data);
+  return { ok: true };
+}
+
 // ---------------------------------------------------------------- Correcting the applicant's details
 const EMAIL_RE = /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[a-z]{2,}$/i;
 const PHONE_RE = /^\+?[0-9][0-9 ().-]{5,24}$/;

@@ -86,3 +86,23 @@ describe('correcting an applicant’s details', () => {
     expect((await mgr.post(`/apply/submissions/${s.id}/applicant`, { name: 'X Y', reason: 'In the bin' })).status).toBe(409);
   });
 });
+
+describe('one application as a document', () => {
+  beforeEach(async () => { h = await makeApp(); await addUser(h.db, 'mgr@afcd.test', 'application_manager'); await addUser(h.db, 'rev@afcd.test', 'content_reviewer'); await addUser(h.db, 'viewer@afcd.test', 'application_viewer'); });
+
+  it('writes answers as words, and records each print like an export', async () => {
+    const { answerText } = await import('../src/admin/apply/printApplication.ts');
+    const grid: Field = { id: 'g', type: 'grid', label: { en: 'Skills' }, config: { rows: [{ value: 'w', label: { en: 'Writing' } }, { value: 's', label: { en: 'Speaking' } }], options: [{ value: 'hi', label: { en: 'Advanced' } }] } };
+    expect(answerText(grid, ['w:hi', 's:hi'])).toBe('Writing: Advanced\nSpeaking: Advanced');
+    expect(answerText({ id: 'r', type: 'rating', label: { en: 'R' }, config: { max: 5 } }, 4)).toBe('4 / 5');
+    expect(answerText({ id: 'c', type: 'consent', label: { en: 'C' } }, true)).toBe('Agreed');
+    expect(answerText({ id: 'x', type: 'short_text', label: { en: 'X' } }, '')).toBe('—');
+    await openCall(); await apply('doc@example.org');
+    const [s] = await h!.db.select().from(applySubmissions);
+    const mgr = await client(h!.app, 'mgr@afcd.test'), viewer = await client(h!.app, 'viewer@afcd.test');
+    expect((await viewer.post(`/apply/submissions/${s.id}/printed`, { sensitive: false })).status).toBe(403);   // viewers cannot export
+    expect((await mgr.post(`/apply/submissions/${s.id}/printed`, { sensitive: true })).status).toBe(200);
+    const a = (await h!.db.select().from(auditLog).where(eq(auditLog.action, 'apply.submission.print')))[0];
+    expect(a.summary).toBe(`Printed ${s.reference} as a document, with sensitive answers`);
+  });
+});

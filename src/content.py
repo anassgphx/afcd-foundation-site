@@ -1281,7 +1281,7 @@ def project_card(p, featured=False):
     partners = project_partners(name)
     tone = PILLAR_TONE.get(slug, '#D6D3D1')
     meta = f'<div class="pjc-meta"><span class="pjc-pillar" title="{pname}"><i style="--c:{tone}" aria-hidden="true"></i><span>{pname}</span></span></div>'
-    desc = f'<p class="pjc-desc">{summary}</p>' if summary else ''
+    desc = ''   # cards stay simple: pillar, name, partner and the button; the summary is on the project page
     partner = (f'<p class="pjc-partner"><span class="pjc-k">{"Partner" if len(partners) == 1 else "Partners"}</span>'
                f'<span class="pjc-v">{", ".join(partners)}</span></p>') if partners else ''
     btn = (f'<span class="pjc-btn">Explore project <span class="pjc-arr" aria-hidden="true">↗</span></span>' if href

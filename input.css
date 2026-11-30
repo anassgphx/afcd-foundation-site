@@ -3403,3 +3403,24 @@ html[lang="en"] .nav-lang-cur::before { content: "EN"; } html[lang="fr"] .nav-la
   .hxb-ch { padding: 10px; }
   .hxb-ch small { gap: 7px; font-size: 12.5px; }
 }
+
+/* Homepage pillars, calmer: each pillar keeps its colour as a soft tint (not the full pastel), with a fine border in the
+   same hue, black text, white icon chips in the pillar's deeper shade, and a black "Explore" button on the open card */
+.pl-tone-1 { --pl-bg: #FFF1F2; --pl-line: #FFD7DC; --pl-ink: #BE123C; }
+.pl-tone-2 { --pl-bg: #EEF7FD; --pl-line: #CFE6F7; --pl-ink: #1D6FA5; }
+.pl-tone-3 { --pl-bg: #EEFBF0; --pl-line: #CDEFD3; --pl-ink: #15803D; }
+.pl-tone-4 { --pl-bg: #FFFAE6; --pl-line: #F2E3A0; --pl-ink: #A16207; }
+.pl-panel { background: var(--pl-bg); border: 1px solid var(--pl-line); color: #0B0B0B; }
+.pl-panel .pl-inner { background: transparent; }
+.pl-panel .pl-photo { --ph: var(--pl-line); }
+.pl-panel.is-open { box-shadow: 0 28px 56px -40px rgba(0,0,0,.35); }
+.pl-panel:not(.is-open):hover { filter: none; background: color-mix(in srgb, var(--pl-bg) 70%, var(--pl-line)); }
+.pl-ico { background: #fff; color: var(--pl-ink); border: 1px solid var(--pl-line); }
+.pl-num { color: #78716C; }
+.pl-panel.is-open .pl-content .tabular-nums { color: var(--pl-ink); }
+.pl-plus { color: #57534E; opacity: .7; }
+.pl-panel.is-open .pl-plus { background: #fff; border-color: var(--pl-line); }
+.pl-one { color: #44403C; }
+.pl-panel .pc-btn { background: #0B0B0B; color: #fff; box-shadow: none; }
+.pl-panel .pc-btn:hover { background: #262626; box-shadow: 0 12px 24px -16px rgba(0,0,0,.5); }
+.pl-panel .pl-photo { box-shadow: 0 0 0 1px var(--pl-line); }

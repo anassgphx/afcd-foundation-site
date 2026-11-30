@@ -37,7 +37,7 @@ const MediaLibrary = screen('media', 'MediaLibrary'), Publishing = screen('admin
 const ApprovalsPage = screen('approvals', 'ApprovalsPage');
 const MailingPage = screen('mailing', 'MailingPage');
 const ApplyOverview = screen('applyOverview', 'ApplyOverview'), CallsList = screen('applyCalls', 'CallsList'), CallWorkspace = screen('applyWorkspace', 'CallWorkspace');
-const TemplatesPage = screen('applyForms', 'TemplatesPage'), TemplateBuilder = screen('applyForms', 'TemplateBuilder'), SubmissionDetail = screen('applySubmissions', 'SubmissionDetail');
+const TemplatesPage = screen('applyForms', 'TemplatesPage'), TemplateBuilder = screen('applyForms', 'TemplateBuilder');
 const ApplicantsPage = screen('applyApplicants', 'ApplicantsPage'), MyReviewsPage = screen('applyEvaluation', 'MyReviewsPage'), ReviewScreen = screen('applyEvaluation', 'ReviewScreen');
 const MessagesPage = screen('applyComms', 'MessagesPage');
 const PublicationsList = screen('publications', 'PublicationsList'), PublicationEditor = screen('publications', 'PublicationEditor');
@@ -187,7 +187,8 @@ function applyRoute(path: string): { title: string; el: React.ReactElement; full
   if ((x = m(`calls/${UUID}/(details|applicants|analytics|participants|reviews|emails)`))) return { title: 'Call', el: <CallWorkspace key={`${x[1]}:${x[2]}`} id={x[1]} tab={x[2] as 'details'} /> };
   if ((x = m(`calls/${UUID}`))) return { title: 'Call', el: <CallWorkspace key={`${x[1]}:overview`} id={x[1]} tab="overview" /> };
   if (m('calls')) return { title: 'Calls', el: <CallsList /> };
-  if ((x = m(`applicants/${UUID}`))) return { title: 'Application', el: <SubmissionDetail key={x[1]} id={x[1]} /> };
+  // one application opens in the drawer over its call's applicants (the separate application page was retired)
+  if ((x = m(`applicants/${UUID}`))) return { title: 'Application', el: <OpenApplication key={x[1]} id={x[1]} /> };
   if (m('applicants')) return { title: 'Applicants', el: <ApplicantsPage /> };
   if ((x = m(`reviews/${UUID}`))) return { title: 'Review', el: <ReviewScreen key={x[1]} id={x[1]} /> };
   if (m('reviews')) return { title: 'My reviews', el: <MyReviewsPage /> };
@@ -207,6 +208,16 @@ function applyRoute(path: string): { title: string; el: React.ReactElement; full
   ];
   for (const [re, to] of old) { const r = path.match(re); if (r) return { title: 'Applications', el: <Moved to={to(r)} /> }; }
   return null;
+}
+/** An application's address: finds its call, then shows it in the drawer over that call's applicants. */
+function OpenApplication({ id }: { id: string }) {
+  const [err, setErr] = useState('');
+  useEffect(() => {
+    api<{ call: { id: string } }>(`/apply/submissions/${id}`)
+      .then((d) => { history.replaceState(null, '', `/studio/apply/calls/${d.call.id}/applicants?view=pipeline&app=${id}`); window.dispatchEvent(new Event('studio:nav')); })
+      .catch((e) => setErr((e as Error).message));
+  }, [id]);
+  return err ? <div className="notice n-warn"><div>{err}</div></div> : <Loading />;
 }
 function Moved({ to }: { to: string }) {
   useEffect(() => { history.replaceState(null, '', to); window.dispatchEvent(new Event('studio:nav')); }, [to]);

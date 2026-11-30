@@ -334,7 +334,7 @@ describe('pillar pages through the real generator', () => {
     const tt = readFileSync(join(realBuild(join(root, 'titled'), await write(join(root, 'titled.json'), titled)), 'environment-climate.html'), 'utf8');
     const how2 = tt.slice(tt.indexOf('id="how-we-work"'), tt.indexOf('id="projects"'));
     expect(how2).toMatch(/sh-title[^>]*>Action &amp; care <span class="sh-soft">in every village\.<\/span>/);
-    expect(how2).toContain('What we do, with whom.'); expect(how2).toContain('>On the ground</p>'); expect(how2).toContain('>Alongside</p>');
+    expect(how2).not.toContain('What we do, with whom.');   /* a section description: not shown (lib/section-heads.mjs) */ expect(how2).toContain('>On the ground</p>'); expect(how2).toContain('>Alongside</p>');
     expect(how2).toContain('M4 16c0-7 4-11.5 12-12');                                          // icon 14 (Leaf)
 
     // a fifth pillar added in Studio gets its own page, and the count follows everywhere

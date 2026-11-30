@@ -25,6 +25,7 @@ const PICKER: [string, string, string[]][] = [
   ['eligibility', 'Eligibility check', ['stage_eligibility_review', 'missing_documents']],
   ['review', 'In review', ['stage_under_evaluation']],
   ['shortlist', 'Shortlist and interview', ['stage_shortlisted', 'stage_interview']],
+  ['reminder', 'Reminder', ['reminder']],
   ['decision', 'Decision', ['decision_selected', 'decision_waitlisted', 'decision_not_selected']],
   ['withdrawn', 'Withdrawn', ['stage_withdrawn']],
 ];

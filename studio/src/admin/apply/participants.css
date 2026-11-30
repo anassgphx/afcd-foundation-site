@@ -1,0 +1,30 @@
+/* AFCD Apply → a call's Participants tab (Participants.tsx). */
+.pt { display: grid; gap: 14px; min-width: 0; }
+.pt-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; padding: 14px 16px; }
+.pt-count { display: grid; gap: 4px; min-width: 200px; }
+.pt-count span { font-size: var(--fs-md); color: var(--muted); }
+.pt-count span b { font-size: 22px; font-weight: 650; color: var(--ink); margin-right: 4px; font-variant-numeric: tabular-nums; }
+.pt-count small { font-size: var(--fs-xs); color: var(--muted); }
+.pt-meter { display: block; width: 220px; max-width: 100%; height: 6px; border-radius: 999px; background: var(--sunken); overflow: hidden; }
+.pt-meter i { display: block; height: 100%; background: #16A34A; border-radius: 999px; }
+.pt-sp { flex: 1; }
+.pt-wait { font-size: var(--fs-sm); }
+.pt-pick { padding: 14px 16px; display: grid; gap: 10px; }
+.pt-pick p { margin: 0; font-size: var(--fs-sm); }
+.pt-pick ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 4px 16px; }
+.pt-pick li { font-size: var(--fs-sm); }
+.pt-tag { margin-left: 6px; font-size: 10px; text-transform: uppercase; color: var(--muted); }
+.pt-sheet { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; padding-top: 10px; border-top: 1px solid var(--line); font-size: var(--fs-sm); }
+.pt-list { padding: 0; overflow: hidden; }
+.pt-scroll { overflow-x: auto; }
+.pt-t { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
+.pt-t th { text-align: left; font-size: 11.5px; font-weight: 600; color: var(--muted); padding: 10px 12px; border-bottom: 1px solid var(--line); background: var(--sunken); white-space: nowrap; }
+.pt-t td { padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.pt-t tr:last-child td { border-bottom: 0; }
+.pt-t a { color: inherit; text-decoration: none; } .pt-t a:hover b { text-decoration: underline; }
+.pt-n { width: 32px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+.pt-foot { margin: 0; padding: 10px 14px; border-top: 1px solid var(--line); font-size: var(--fs-xs); }
+.pt-empty { display: flex; align-items: center; gap: 14px; padding: 18px; }
+.pt-empty svg { width: 26px; height: 26px; color: var(--muted); flex: none; }
+.pt-empty div { flex: 1; } .pt-empty p { margin: 2px 0 0; font-size: var(--fs-sm); color: var(--muted); }
+@media (max-width: 640px) { .pt-head .btn { flex: 1 1 auto; } .pt-empty { flex-wrap: wrap; } }

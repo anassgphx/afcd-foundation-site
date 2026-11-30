@@ -184,7 +184,7 @@ function applyRoute(path: string): { title: string; el: React.ReactElement; full
   if ((x = m(`calls/templates/${UUID}`))) return { title: 'Template', el: <TemplateBuilder key={x[1]} id={x[1]} />, full: true };
   if (m('calls/templates')) return { title: 'Form templates', el: <TemplatesPage /> };
   if ((x = m(`calls/${UUID}/form`))) return { title: 'Application form', el: <CallWorkspace key={`${x[1]}:form`} id={x[1]} tab="form" />, full: true };
-  if ((x = m(`calls/${UUID}/(details|applicants|analytics|reviews|emails)`))) return { title: 'Call', el: <CallWorkspace key={`${x[1]}:${x[2]}`} id={x[1]} tab={x[2] as 'details'} /> };
+  if ((x = m(`calls/${UUID}/(details|applicants|analytics|participants|reviews|emails)`))) return { title: 'Call', el: <CallWorkspace key={`${x[1]}:${x[2]}`} id={x[1]} tab={x[2] as 'details'} /> };
   if ((x = m(`calls/${UUID}`))) return { title: 'Call', el: <CallWorkspace key={`${x[1]}:overview`} id={x[1]} tab="overview" /> };
   if (m('calls')) return { title: 'Calls', el: <CallsList /> };
   if ((x = m(`applicants/${UUID}`))) return { title: 'Application', el: <SubmissionDetail key={x[1]} id={x[1]} /> };

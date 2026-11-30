@@ -205,6 +205,12 @@ export function registerApplyMessageRoutes(api: Hono<Env>) {
   api.post('/apply/calls/:id/responses', perm('apply.submission.read'), async (c) => c.json(await R.queryResponses(c.var.db, c.req.param('id'), await body(c))));
   api.post('/apply/calls/:id/responses/count', perm('apply.submission.read'), async (c) => c.json(await R.countResponses(c.var.db, c.req.param('id'), await body(c))));
   api.post('/apply/calls/:id/responses/ids', perm('apply.submission.read'), async (c) => c.json(await R.matchingIds(c.var.db, c.req.param('id'), await body(c))));
+  api.post('/apply/calls/:id/responses/export', perm('apply.submission.read'), perm('apply.export'), async (c) => {
+    const x = await EX.exportResponses(c.var.db, actor(c), c.req.param('id'), await body(c));
+    c.header('Content-Type', x.type); c.header('Cache-Control', 'private, no-store'); c.header('X-Content-Type-Options', 'nosniff');
+    c.header('Content-Disposition', `attachment; filename="${x.filename}"`);
+    return c.body(new Uint8Array(x.bytes));
+  });
   api.post('/apply/calls/:id/analytics', perm('apply.submission.read'), async (c) => c.json(await callAnalytics(c.var.db, c.req.param('id'), await body(c))));
   api.get('/apply/calls/:id/views', perm('apply.submission.read'), async (c) => c.json(await R.listViews(c.var.db, actor(c), c.req.param('id'))));
   api.post('/apply/calls/:id/views', perm('apply.submission.read'), async (c) => c.json(await R.saveView(c.var.db, actor(c), c.req.param('id'), await body(c), can(c.var.user!.role, 'apply.submission.manage')), 201));

@@ -5,7 +5,7 @@
 // only the visible ones are drawn, so a call with thousands of applications stays fast. Bulk actions, the composer and
 // the application drawer work on what is shown here; nothing in this file changes an application by itself.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { api, del, post, put, ApiError } from '../api.ts';
+import { api, del, post, postDownload, put, ApiError } from '../api.ts';
 import { Icon, useCan, useToast } from '../ui.tsx';
 import { StatusBadge } from './badges.tsx';
 import { BulkBar, type BulkRow } from './Bulk.tsx';
@@ -68,7 +68,7 @@ export function ResponsesTable({ callId, callTitle }: { callId: string; callTitl
   const [q, setQ] = useState(''); const [qLive, setQLive] = useState('');
   const [rows, setRows] = useState<Row[]>([]); const [total, setTotal] = useState<number | null>(null); const [byStatus, setByStatus] = useState<Record<string, number>>({});
   const [tz, setTz] = useState('Africa/Casablanca'); const [loading, setLoading] = useState(false); const [err, setErr] = useState('');
-  const [panel, setPanel] = useState<'' | 'filter' | 'columns' | 'views'>('');
+  const [panel, setPanel] = useState<'' | 'filter' | 'columns' | 'views' | 'export'>('');
   const [sel, setSel] = useState<Map<string, BulkRow>>(new Map()); const [allMatching, setAllMatching] = useState(false);
   const [app, setApp] = useState(''); const [gen, setGen] = useState(0);
   const seq = useRef(0); const scroller = useRef<HTMLDivElement>(null); const [scroll, setScroll] = useState({ top: 0, h: 600 });
@@ -212,6 +212,17 @@ export function ResponsesTable({ callId, callTitle }: { callId: string; callTitl
         {panel === 'columns' && <ColumnsMenu cols={cols} view={view} onColumns={setColumns} onDensity={(d) => set({ density: d })} onReset={() => { setColumns(defaultView(cols).columns); }} onClose={() => setPanel('')} />}
       </div>
       <span className="rs-sp" />
+      {can('apply.export') && <div className="rs-menu">
+        <button type="button" className={`btn btn-sm${panel === 'export' ? ' on' : ''}`} aria-expanded={panel === 'export'} disabled={!total} onClick={() => setPanel(panel === 'export' ? '' : 'export')}><Icon n="upload" style={{ transform: 'rotate(180deg)' }} />Export</button>
+        {panel === 'export' && <ExportMenu count={sel.size || total || 0} chosen={sel.size > 0} columns={shown.filter((c) => !c.sensitive).length} sensitive={shown.some((c) => c.sensitive)}
+          onExport={async (format) => {
+            try {
+              const name = await postDownload(`/apply/calls/${callId}/responses/export`, { format, keys: shown.map((c) => c.key), sort: view.sort,
+                ...(sel.size ? { ids: [...sel.keys()] } : { filter: sent, q: qLive, statuses: stage.statuses }) });
+              toast(`${name} downloaded. It holds personal data: keep it private.`); setPanel('');
+            } catch (e) { toast(errText(e), true); }
+          }} onClose={() => setPanel('')} />}
+      </div>}
       <span className="rs-total" aria-live="polite">{total === null ? '…' : <><b>{total.toLocaleString('en-GB')}</b> {total === 1 ? 'application' : 'applications'}{loading && <i className="rs-spin" aria-hidden="true" />}</>}</span>
     </div>
     {panel === 'filter' && <FilterPanel cols={cols} ops={ops} filter={view.filter} total={total} onChange={(f) => set({ filter: f })} onClose={() => setPanel('')} />}
@@ -319,6 +330,19 @@ function FilterSummary({ filter, cols, onEdit, onClear }: { filter: FNode; cols:
   };
   const text = say(filter).replace(/^\((.*)\)$/, '$1');
   return <div className="rs-summary"><span className="rs-fico">{ICO.filter}</span><button type="button" className="rs-sumtext" onClick={onEdit} title="Edit the filter">{text}</button><button type="button" className="rs-link" onClick={onClear}>Clear</button></div>;
+}
+
+// ---------------------------------------------------------------- export
+function ExportMenu({ count, chosen, columns, sensitive, onExport, onClose }: { count: number; chosen: boolean; columns: number; sensitive: boolean; onExport: (f: 'csv' | 'xlsx') => Promise<void>; onClose: () => void }) {
+  const [busy, setBusy] = useState<'' | 'csv' | 'xlsx'>(''); const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => { const m = (e: MouseEvent) => { if (!ref.current?.contains(e.target as globalThis.Node) && !(e.target as HTMLElement).closest('.rs-menu')) onClose(); }; document.addEventListener('mousedown', m); return () => document.removeEventListener('mousedown', m); }, []);
+  const go = async (f: 'csv' | 'xlsx') => { setBusy(f); await onExport(f); setBusy(''); };
+  return <div className="rs-pop rs-export" ref={ref} role="dialog" aria-label="Export">
+    <p className="rs-exp-what"><b>{count.toLocaleString('en-GB')} {chosen ? 'chosen' : 'matching'} application{count === 1 ? '' : 's'}</b> · {columns} column{columns === 1 ? '' : 's'}, in the table’s order{count > 5000 ? '. Narrow the filter: at most 5,000 at a time.' : ''}</p>
+    <button type="button" className="rs-exp-btn" disabled={!!busy || count > 5000} onClick={() => go('xlsx')}><b>Excel (.xlsx)</b><small>Formatted, coloured stages, ready to print</small>{busy === 'xlsx' && <i className="rs-spin" />}</button>
+    <button type="button" className="rs-exp-btn" disabled={!!busy || count > 5000} onClick={() => go('csv')}><b>CSV (.csv)</b><small>Plain values for any spreadsheet or tool</small>{busy === 'csv' && <i className="rs-spin" />}</button>
+    <p className="rs-hint">{sensitive ? 'Sensitive answers are left out. ' : ''}The export is recorded in the activity log. Keep the file private and delete it when you no longer need it.</p>
+  </div>;
 }
 
 // ---------------------------------------------------------------- columns and views

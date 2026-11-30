@@ -9,6 +9,7 @@ import { AppError } from '../../http.ts';
 import { audit, type Actor } from '../../audit.ts';
 import { FIELD_TYPES, evaluate, t, type Field, type FileRef, type FormDef } from './engine.ts';
 import { S, workbook, type Cell, type Sheet, type Tone } from './xlsx.ts';
+import * as R from './responses.ts';
 
 type Me = NonNullable<Actor>;
 const STAGE: Record<string, [string, Tone]> = { submitted: ['New', 'grey'], eligibility_review: ['Eligibility screening', 'blue'], under_evaluation: ['In review', 'violet'], shortlisted: ['Shortlisted', 'amber'],
@@ -92,4 +93,71 @@ export async function exportApplicants(db: DB, me: Me, raw: unknown) {
   const stamp = new Date().toISOString().slice(0, 10);
   const base = calls.length === 1 ? calls[0].reference : 'applicants';
   return { bytes, filename: `${base}-applicants-${stamp}.xlsx` };
+}
+
+// ---------------------------------------------------------------- the responses table's export (CSV or Excel)
+/** A text cell that a spreadsheet could read as a formula is written with a leading apostrophe. */
+const SAFE = /^[=+\-@\t\r]/;
+const csvCell = (v: unknown) => {
+  if (v === null || v === undefined) return '';
+  if (typeof v === 'number') return String(v);
+  let s = v instanceof Date ? v.toISOString().replace('T', ' ').slice(0, 16) : String(v);
+  if (SAFE.test(s)) s = `'${s}`;
+  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+};
+
+/** Exactly what the responses table shows: the filtered applications (or the chosen ones), its visible columns in its
+ *  order, as CSV (UTF-8, for any spreadsheet) or Excel. Sensitive questions are never exported; each export is audited. */
+export async function exportResponses(db: DB, me: Me, callId: string, raw: unknown) {
+  const b = z.object({ format: z.enum(['csv', 'xlsx']), keys: z.array(z.string().max(60)).min(1).max(250) }).passthrough().safeParse(raw ?? {});
+  if (!b.success) throw new AppError(422, 'Choose the format and the columns to export.');
+  const { format, ...rest } = b.data as { format: 'csv' | 'xlsx' } & Record<string, unknown>;
+  const { call: c0, cols, rows, filter, q } = await R.selectForExport(db, callId, rest);
+  const [call] = await db.select().from(applyCalls).where(eq(applyCalls.id, c0.id));
+  const by = new Map(cols.map((c) => [c.key, c]));
+  const keys = b.data.keys.filter((k) => by.has(k));
+  const leftOut = keys.filter((k) => by.get(k)!.sensitive);
+  const take = keys.filter((k) => !by.get(k)!.sensitive);
+  if (!take.length) throw new AppError(422, 'Choose at least one column that can be exported.');
+  if (!rows.length) throw new AppError(422, 'No application matches: nothing to export.');
+  // questions by version, so each answer is written with the labels of the form it was given in
+  const versions = await db.select({ id: applyFormVersions.id, definition: applyFormVersions.definition }).from(applyFormVersions).where(inArray(applyFormVersions.id, [...new Set(rows.map((r) => r.versionId))]));
+  const fieldOf = new Map(versions.map((v) => [v.id, new Map((v.definition as FormDef).pages.flatMap((p) => p.fields).map((f) => [f.id, f]))]));
+  const STAGE_NAME: Record<string, string> = Object.fromEntries(Object.entries(STAGE).map(([k, [l]]) => [k, l]));
+  const ELIG_NAME: Record<string, string> = Object.fromEntries(Object.entries(ELIG).map(([k, [l]]) => [k, l]));
+  const value = (k: string, s: (typeof rows)[number]): Cell => {
+    switch (k) {
+      case '$reference': return s.reference;
+      case '$name': return s.applicantName;
+      case '$email': return s.applicantEmail;
+      case '$status': return format === 'xlsx' ? badge(STAGE[s.status] ?? [s.status, 'grey']) : STAGE_NAME[s.status] ?? s.status;
+      case '$eligibility': return format === 'xlsx' ? badge(ELIG[s.eligibility] ?? [s.eligibility, 'grey']) : ELIG_NAME[s.eligibility] ?? s.eligibility;
+      case '$score': return s.scoreBp === null ? '' : s.scoreBp / 100;
+      case '$submitted': return local(s.submittedAt, call.timeZone);
+      case '$lang': return LANG[s.lang] ?? s.lang;
+    }
+    const f = fieldOf.get(s.versionId)?.get(k) ?? { id: k, type: by.get(k)!.type ?? 'short_text', label: { en: k } } as Field;
+    return answer(f, (s.answers as Record<string, unknown>)[k]);
+  };
+  const [who] = await db.select({ name: users.name }).from(users).where(eq(users.id, me.id));
+  const said = filter ? R.describeFilter(filter, cols) : '';
+  const scope = !filter ? `${rows.length} chosen application${rows.length === 1 ? '' : 's'}` : `${rows.length} application${rows.length === 1 ? '' : 's'}${said ? ` where ${said}` : ''}${q ? ` matching “${q}”` : ''}`;
+  const stamp = new Date().toISOString().slice(0, 10);
+  let bytes: Uint8Array, filename: string, type: string;
+  if (format === 'csv') {
+    const lines = [take.map((k) => csvCell(by.get(k)!.label)).join(','), ...rows.map((s) => take.map((k) => { const v = value(k, s); return csvCell(v && typeof v === 'object' && !(v instanceof Date) ? v.v : v); }).join(','))];
+    bytes = new TextEncoder().encode(`﻿${lines.join('\r\n')}\r\n`);
+    filename = `${call.reference}-applications-${stamp}.csv`; type = 'text/csv; charset=utf-8';
+  } else {
+    const when = new Intl.DateTimeFormat('en-GB', { timeZone: call.timeZone, day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date());
+    bytes = workbook([{ name: 'Applications', title: `Applications · ${call.title}`,
+      note: `${scope} · exported ${when} by ${who?.name ?? me.email} · personal data: keep it private and delete it when no longer needed. Times in ${call.timeZone}.${leftOut.length ? ' Sensitive answers left out.' : ''}`,
+      columns: take.map((k) => { const c = by.get(k)!; return { header: c.label, width: c.key === '$email' ? 30 : c.key === '$name' ? 26 : c.type === 'long_text' ? 48 : c.kind === 'multi' ? 32 : c.kind === 'number' || c.key === '$score' ? 12 : 22 }; }),
+      rows: rows.map((s) => take.map((k) => { const v = value(k, s); return typeof v === 'string' && v.length > 40 ? { v, s: S.wrap } : k === '$reference' ? { v: v as string, s: S.ref } : k === '$name' ? { v: v as string, s: S.bold } : v; })),
+    }], { title: `Applications · ${call.title}`, author: who?.name ?? me.email });
+    filename = `${call.reference}-applications-${stamp}.xlsx`; type = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  }
+  await audit(db, me, 'apply.submission.export', { type: 'apply_call', id: call.id }, `Exported ${scope} to ${format === 'csv' ? 'CSV' : 'Excel'}`,
+    { format, count: rows.length, columns: take, filter: said || null, search: q || null, chosen: !filter, sensitiveLeftOut: leftOut });
+  return { bytes, filename, type };
 }

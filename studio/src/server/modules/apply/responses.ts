@@ -222,10 +222,9 @@ async function context(db: DB, callId: string, raw: unknown) {
   return { call, cols, opts: b.data, base };
 }
 
-/** One page of the table: rows with the requested answer columns, the total and the count per stage (for the quick views). */
-export async function queryResponses(db: DB, callId: string, raw: unknown) {
-  const { call, cols, opts, base } = await context(db, callId, raw);
-  const where = and(...base, opts.statuses.length ? inArray(S.status, opts.statuses) : undefined);
+/** The table's sort as SQL: by the chosen column (missing answers last), then newest first. */
+function orderOf(cols: Column[], sort: { key: string; dir: 'asc' | 'desc' } | null): SQL[] {
+  const opts = { sort };
   const col = opts.sort ? cols.find((c) => c.key === opts.sort!.key) : undefined;
   const dir = opts.sort?.dir === 'asc' ? asc : desc;
   const order: SQL[] = [];
@@ -239,6 +238,14 @@ export async function queryResponses(db: DB, callId: string, raw: unknown) {
     order.push(sql`${expr} ${nulls}`);
   }
   order.push(dir === asc && !col ? asc(S.submittedAt) : desc(S.submittedAt), desc(S.id));
+  return order;
+}
+
+/** One page of the table: rows with the requested answer columns, the total and the count per stage (for the quick views). */
+export async function queryResponses(db: DB, callId: string, raw: unknown) {
+  const { call, cols, opts, base } = await context(db, callId, raw);
+  const where = and(...base, opts.statuses.length ? inArray(S.status, opts.statuses) : undefined);
+  const order = orderOf(cols, opts.sort);
   const want = new Set(opts.keys ?? cols.filter((c) => !c.system && !c.sensitive).map((c) => c.key));
   const rows = await db.select({ id: S.id, reference: S.reference, name: S.applicantName, email: S.applicantEmail, status: S.status, eligibility: S.eligibility,
     scoreBp: S.scoreBp, submittedAt: S.submittedAt, lang: S.lang, answers: S.answers }).from(S).where(where).orderBy(...order).limit(opts.limit).offset(opts.offset);
@@ -267,6 +274,32 @@ export async function matchingIds(db: DB, callId: string, raw: unknown) {
   if (rows.length > 5000) throw new AppError(422, 'More than 5,000 applications match. Narrow the filter first.');
   // what the bulk actions need to say which ones they can change
   return { ids: rows.map((r) => r.id), rows };
+}
+
+const exportSchema = z.object({ ids: z.array(z.string().uuid()).min(1).max(5000).optional() }).passthrough();
+/** The applications an export takes, in the table's order: the chosen ones, or every one the filter selects (at most 5,000). */
+export async function selectForExport(db: DB, callId: string, raw: unknown) {
+  const sel = exportSchema.safeParse(raw ?? {});
+  if (!sel.success) throw new AppError(422, 'Choose the applications to export.');
+  const { ids, ...rest } = sel.data as { ids?: string[] } & Record<string, unknown>;
+  const { call, cols, opts, base } = await context(db, callId, { ...(rest as object), offset: 0, limit: 1 });
+  const where = ids ? and(eq(S.callId, callId), isNull(S.deletedAt), inArray(S.id, [...new Set(ids)])) : and(...base, opts.statuses.length ? inArray(S.status, opts.statuses) : undefined);
+  const rows = await db.select().from(S).where(where).orderBy(...orderOf(cols, opts.sort)).limit(5001);
+  if (rows.length > 5000) throw new AppError(422, 'More than 5,000 applications match. Narrow the filter first.');
+  if (ids && rows.length !== new Set(ids).size) throw new AppError(404, 'Some applications are not in this call any more. Reload and try again.');
+  return { call, cols, rows, filter: ids ? null : opts.filter, q: opts.q, statuses: opts.statuses };
+}
+
+/** A filter in words, for the note at the top of an export ("Town or city is Marrakech and Age between 18 and 30"). */
+export function describeFilter(f: Node, cols: Column[]): string {
+  const by = new Map(cols.map((c) => [c.key, c]));
+  const say = (n: Node): string => {
+    if ('all' in n || 'any' in n) { const parts = ('all' in n ? n.all : n.any).map(say).filter(Boolean); return parts.length > 1 ? `(${parts.join('all' in n ? ' and ' : ' or ')})` : parts[0] ?? ''; }
+    const c = by.get(n.key); const lab = (v: string) => c?.options?.find((o) => o.value === v)?.label.replace(/ \(old option\)$/, '') ?? v;
+    const v = Array.isArray(n.value) ? n.value.map(lab).join(', ') : n.value === undefined ? '' : String(n.value);
+    return `${c?.label ?? n.key} ${n.op.replace(/_/g, ' ')}${v ? ` ${v}` : ''}${n.op === 'between' ? ` and ${n.value2}` : ''}`;
+  };
+  return say(f).replace(/^\((.*)\)$/, '$1');
 }
 
 export async function listColumns(db: DB, callId: string) {

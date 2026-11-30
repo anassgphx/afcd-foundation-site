@@ -4,8 +4,8 @@
 // so the tests also prove that editing a live form never loses or mislabels earlier answers. No real data, no email.
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { makeApp, addUser, client } from './helpers.ts';
-import { applyFormVersions, applySubmissions } from '../src/server/db/schema.ts';
+import { makeApp, addUser, client, ORIGIN } from './helpers.ts';
+import { applyFormVersions, applySubmissions, auditLog } from '../src/server/db/schema.ts';
 
 let h: Awaited<ReturnType<typeof makeApp>>;
 let mgr: Awaited<ReturnType<typeof client>>, mgr2: Awaited<ReturnType<typeof client>>, rev: Awaited<ReturnType<typeof client>>;
@@ -24,7 +24,7 @@ const STATUSES = ['submitted', 'eligibility_review', 'under_evaluation', 'shortl
 
 beforeAll(async () => {
   h = await makeApp();
-  for (const [e, r] of [['mgr@afcd.test', 'application_manager'], ['mgr2@afcd.test', 'application_manager'], ['rev@afcd.test', 'content_reviewer'], ['ar@afcd.test', 'application_reviewer']] as const) await addUser(h.db, e, r);
+  for (const [e, r] of [['mgr@afcd.test', 'application_manager'], ['mgr2@afcd.test', 'application_manager'], ['rev@afcd.test', 'content_reviewer'], ['ar@afcd.test', 'application_reviewer'], ['view@afcd.test', 'application_viewer']] as const) await addUser(h.db, e, r);
   mgr = await client(h.app, 'mgr@afcd.test'); mgr2 = await client(h.app, 'mgr2@afcd.test'); rev = await client(h.app, 'ar@afcd.test');
   callId = (await mgr.post('/apply/calls', { title: 'Youth 2099', slug: 'youth-2099', summary: 'A programme.', description: DESC, eligibility: ['Aged 18 to 30'], opensLocal: '2026-01-01T09:00',
     closesLocal: '2099-02-15T23:59', contactEmail: 'apply@afcd.test', privacyNotice: 'We collect your name, contact details and answers to assess your application, then delete them after a year.' })).body.id;
@@ -226,5 +226,67 @@ describe('analytics', () => {
     expect(q('age').median).toBeCloseTo(median(ages), 6);
     expect((await stats({ all: [{ key: 'nope', op: 'is', value: 'x' }] })).status).toBe(422);
     expect((await stats({}, rev)).status).toBe(403);
+  });
+});
+
+describe('exports and the Applications Viewer role', () => {
+  /** A download through the real route, as the admin does it (the body is a file, not JSON). */
+  const download = async (who: Awaited<ReturnType<typeof client>>, body: unknown) => {
+    const res = await h.app.request(`/studio/api/apply/calls/${callId}/responses/export`, { method: 'POST', headers: { Cookie: who.cookie, Origin: ORIGIN, 'X-CSRF-Token': who.csrf, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    return { status: res.status, type: res.headers.get('Content-Type') ?? '', name: /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '')?.[1] ?? '', bytes: new Uint8Array(await res.arrayBuffer()) };
+  };
+  const filter = { all: [{ key: 'city', op: 'is', value: 'Marrakech' }] };
+  const keys = ['$reference', '$name', '$status', 'city', 'age', 'availability', 'volunteered'];
+  const parse = (bytes: Uint8Array) => new TextDecoder().decode(bytes).replace(/^\uFEFF/, '').trim().split('\r\n');
+
+  it('exports exactly the filtered set as CSV, with the visible columns in their order, readable labels and no formulas', async () => {
+    const odd = await h.db.insert(applySubmissions).values({ callId, versionId: (await h.db.select().from(applyFormVersions).where(eq(applyFormVersions.callId, callId)))[0].id, reference: 'AFCD-2099-001-9999',
+      idempotencyKey: 'synthetic-formula-0123456789', answers: { full_name: '=HYPERLINK("http://evil.example","click")', city: 'Marrakech', availability: ['saturday'] }, applicantName: '=HYPERLINK("http://evil.example","click")',
+      applicantEmail: 'odd@example.org', eligibilityAuto: { result: 'not_assessed', reasons: [], rules: [], formVersion: 1 } }).returning();
+    try {
+      const r = await download(mgr, { format: 'csv', filter, keys, sort: { key: '$reference', dir: 'asc' } });
+      expect(r.status).toBe(200);
+      expect(r.type).toMatch(/text\/csv/);
+      expect(r.name).toMatch(/^AFCD-\d{4}-\d{3}-applications-\d{4}-\d{2}-\d{2}\.csv$/);
+      expect(r.bytes.slice(0, 3)).toEqual(new Uint8Array([0xef, 0xbb, 0xbf]));            // BOM: Excel reads Arabic and French correctly
+      const lines = parse(r.bytes);
+      expect(lines[0]).toBe('Reference,Applicant,Stage,Town or city,Age,When are you available?,Have you volunteered or taken part in a community project before?');
+      expect(lines).toHaveLength(1 + apps.filter((a) => a.city === 'Marrakech').length + 1);
+      expect(lines.join('\n')).toContain('Marrakech');
+      expect(lines.some((l) => /,(Weekdays|Saturday|Sunday|Evenings)/.test(l))).toBe(true);         // option labels, not stored values
+      expect(lines.some((l) => /,(Yes|No)$/.test(l))).toBe(true);
+      const bad = lines.find((l) => l.startsWith('AFCD-2099-001-9999'))!;
+      expect(bad).toContain(`"'=HYPERLINK(""http://evil.example"",""click"")"`);           // neutralised, never a live formula
+      const [log] = await h.db.select().from(auditLog).where(eq(auditLog.action, 'apply.submission.export'));
+      expect(log.meta).toMatchObject({ format: 'csv', count: lines.length - 1, filter: 'Town or city is Marrakech', chosen: false });
+    } finally { await h.db.delete(applySubmissions).where(eq(applySubmissions.id, odd[0].id)); }
+  });
+
+  it('exports Excel, and only the chosen applications when some are chosen', async () => {
+    const r = await download(mgr, { format: 'xlsx', filter, keys });
+    expect(r.status).toBe(200);
+    expect(r.type).toMatch(/spreadsheetml/);
+    expect(String.fromCharCode(r.bytes[0], r.bytes[1])).toBe('PK');
+    const chosen = apps.slice(0, 3).map((a) => a.id!);
+    const c = await download(mgr, { format: 'csv', ids: chosen, keys: ['$reference'] });
+    expect(parse(c.bytes).slice(1).sort()).toEqual(['AFCD-2099-001-0001', 'AFCD-2099-001-0002', 'AFCD-2099-001-0003']);
+    expect((await download(mgr, { format: 'csv', ids: ['00000000-0000-4000-8000-000000000000'], keys })).status).toBe(404);
+    expect((await download(mgr, { format: 'pdf', filter, keys })).status).toBe(422);
+    expect((await download(mgr, { format: 'csv', filter: { all: [{ key: 'city', op: 'is', value: 'Nowhere' }] }, keys })).status).toBe(422);
+  });
+
+  it('lets an Applications Viewer read the table and analytics, but not export, share views or change anything', async () => {
+    const viewer = await client(h.app, 'view@afcd.test');
+    expect((await viewer.post(`/apply/calls/${callId}/responses`, { filter, limit: 5 })).status).toBe(200);
+    expect((await viewer.post(`/apply/calls/${callId}/analytics`, { filter })).status).toBe(200);
+    expect((await viewer.get(`/apply/submissions/${apps[0].id}`)).status).toBe(200);
+    expect((await download(viewer, { format: 'csv', filter, keys })).status).toBe(403);
+    expect((await viewer.post('/apply/submissions/export.xlsx', { ids: [apps[0].id] })).status).toBe(403);
+    const config = { filter, stage: 'all', density: 'compact', columns: { order: keys, hidden: [], widths: {}, frozen: 1 }, sort: null };
+    expect((await viewer.post(`/apply/calls/${callId}/views`, { name: 'Mine', config })).status).toBe(201);          // a personal view is fine
+    expect((await viewer.post(`/apply/calls/${callId}/views`, { name: 'Team', shared: true, config })).status).toBe(403);
+    expect((await viewer.post(`/apply/submissions/${apps[0].id}/status`, { to: 'withdrawn', reason: 'Trying' })).status).toBe(403);
+    expect((await viewer.post('/apply/messages/compose/context', { submissionIds: [apps[0].id] })).status).toBe(403);
+    expect((await (await client(h.app, 'ar@afcd.test')).post(`/apply/calls/${callId}/responses`, {})).status).toBe(403);
   });
 });

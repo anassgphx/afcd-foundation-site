@@ -4,7 +4,7 @@
 import { useState, type ReactNode } from 'react';
 import { Icon } from '../ui.tsx';
 import type { Action, ApplicantRole, Cond, Expr, Field, FormDef, Lang, Op, Page, Rule } from '../../server/modules/apply/engine.ts';
-import { APPLICANT_ROLES, FIELD_TYPES, FILE_TYPES, ID, OP_LABEL, OPS_FOR, allFields, choiceList, kindOf, t } from '../../server/modules/apply/engine.ts';
+import { APPLICANT_ROLES, estimateMinutes, FIELD_TYPES, FILE_TYPES, ID, OP_LABEL, OPS_FOR, allFields, choiceList, kindOf, t } from '../../server/modules/apply/engine.ts';
 
 export type Sel = { kind: 'field' | 'page' | 'rule'; id: string } | { kind: 'settings' } | null;
 type Change = (fn: (d: FormDef) => void, key?: string) => void;
@@ -309,6 +309,10 @@ export function SettingsInspector({ d, change }: { d: FormDef; change: Change })
       <span className="in-lang-h">Languages applicants can choose</span>
       {LANGS.map(([k, l]) => <Check key={k} label={l} checked={s.languages.includes(k)} disabled={k === 'en'} onChange={(v) => change((dd) => { const set = new Set(dd.settings.languages); if (v) set.add(k); else set.delete(k); dd.settings.languages = (['en', 'fr', 'ar'] as const).filter((x) => set.has(x)); })} />)}
       <small className="muted">Texts left empty in French or Arabic show the English text.</small>
+      <div className="field in-f"><span>Time to complete</span>
+        <div className="in-row"><input className="input" type="number" min={1} max={240} step={1} placeholder={String(estimateMinutes(d))} aria-label="Minutes" value={s.minutes ?? ''}
+          onChange={(e) => change((dd) => { const n = Math.round(Number(e.target.value)); if (e.target.value === '' || !n) delete dd.settings.minutes; else dd.settings.minutes = Math.min(240, Math.max(1, n)); }, 'minutes')} /><span className="muted" style={{ alignSelf: 'center' }}>minutes</span></div>
+        <small className="muted">{s.minutes ? `Applicants are told “about ${s.minutes} minutes”. Our estimate from the questions: ${estimateMinutes(d)}.` : `Estimated from the questions: about ${estimateMinutes(d)} minutes. Type a number to use your own.`}</small></div>
       <Check label="Review step before submitting" checked={s.reviewStep} onChange={(v) => change((dd) => { dd.settings.reviewStep = v; })} hint="Applicants see all their answers and can go back to change them." />
       <LangText label="Submit button" langs={s.languages} value={s.submitLabel} max={60} onChange={(v) => change((dd) => { if (v) dd.settings.submitLabel = v; else delete dd.settings.submitLabel; }, 'submitLabel')} />
       <LangText label="Confirmation message" area langs={s.languages} value={s.confirmation} max={2000} onChange={(v) => change((dd) => { dd.settings.confirmation = v ?? { en: '' }; }, 'confirmation')} />

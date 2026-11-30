@@ -50,3 +50,18 @@ describe('compare versions', () => {
     expect(compareForms(a, a)).toEqual([]);
   });
 });
+
+describe('time to complete', () => {
+  it('estimates from the questions, rounds up, and lets the team set its own figure', async () => {
+    const { estimateMinutes, formMinutes } = await import('../src/server/modules/apply/engine.ts');
+    const short = form([{ id: 'name', type: 'short_text', label: { en: 'Name' } }, { id: 'mail', type: 'email', label: { en: 'Email' } }]);
+    expect(estimateMinutes(short)).toBe(2);                     // 20 + 12 s + review step 30 s → 62 s → 2 min
+    const essay = form([{ id: 'why', type: 'long_text', label: { en: 'Why?' }, config: { minWords: 150, maxWords: 200 } }, { id: 'cv', type: 'file', label: { en: 'CV' } }]);
+    expect(estimateMinutes(essay)).toBe(8);                     // 150 words × 2.4 s + an upload + the review step = 450 s
+    const big = form(Array.from({ length: 12 }, (_, i) => ({ id: `w${i}`, type: 'long_text' as const, label: { en: `Q${i}` }, config: { minWords: 100 } })));
+    expect(estimateMinutes(big) % 5).toBe(0);                   // above 10 minutes, rounded to 5
+    expect(formMinutes({ ...short, settings: { ...short.settings, minutes: 15 } })).toBe(15);
+    expect(parseForm({ ...short, settings: { ...short.settings, minutes: 15 } }).ok).toBe(true);
+    expect(parseForm({ ...short, settings: { ...short.settings, minutes: 0 } }).ok).toBe(false);
+  });
+});

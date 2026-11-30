@@ -1,7 +1,7 @@
 // AFCD Apply public form (built to ../assets/apply.js by `npm run build:apply`). Renders the call's published form with
 // the same engine the server runs, saves a draft as the applicant types, and never says "submitted" unless the server
 // answered with a reference. Plain DOM, text nodes only: nothing from the form or the server is inserted as HTML.
-import { evaluate, FIELD_TYPES, FILE_TYPES, gridPair, optionLabel, scaleRange, t, validate, wordCount, type Answers, type Field, type FileRef, type FormDef, type Lang } from '../server/modules/apply/engine.ts';
+import { evaluate, FIELD_TYPES, FILE_TYPES, formMinutes, gridPair, optionLabel, scaleRange, t, validate, wordCount, type Answers, type Field, type FileRef, type FormDef, type Lang } from '../server/modules/apply/engine.ts';
 
 import { daysLeftText } from './days-left.ts';
 type Lng = 'en' | 'fr' | 'ar';
@@ -43,6 +43,7 @@ const UI: Record<string, Record<Lng, string>> = {
   tl3: { en: 'Decision', fr: 'Décision', ar: 'القرار' }, tl3s: { en: 'We’ll email you the result', fr: 'Nous vous enverrons le résultat par e-mail', ar: 'سنرسل إليك النتيجة عبر البريد الإلكتروني' },
   backCall: { en: 'Back to the call', fr: 'Retour à l’appel', ar: 'العودة إلى الدعوة' }, more: { en: 'Other opportunities', fr: 'Autres opportunités', ar: 'فرص أخرى' },
   reviewStep: { en: 'Review', fr: 'Vérification', ar: 'المراجعة' },
+  minutes: { en: 'Takes about {n} minutes', fr: 'Environ {n} minutes', ar: 'حوالي {n} دقيقة' }, minute: { en: 'Takes about 1 minute', fr: 'Environ 1 minute', ar: 'حوالي دقيقة واحدة' },
   words: { en: '{n} words · {r} asked', fr: '{n} mots · {r} demandés', ar: '{n} كلمة · المطلوب {r}' },
   full: { en: 'This call has received as many applications as it can take. Applications are closed.', fr: 'Cet appel a reçu autant de candidatures qu’il peut en accepter. Les candidatures sont closes.', ar: 'تلقّت هذه الدعوة العدد الأقصى من الطلبات. باب الترشح مغلق.' },
   changeTitle: { en: 'Already applied? Change your application', fr: 'Déjà candidat ? Modifier votre candidature', ar: 'هل قدّمت طلبك؟ عدّل طلبك' },
@@ -170,7 +171,9 @@ function boot() {
       try { const r = await call<{ token: string; draft: DraftView }>('POST', `/calls/${slug}/drafts`, { lang, t: Date.now() - started }); token = r.token; store.set(token); open(r.draft); }
       catch (e) { err.replaceChildren(banner((e as Error).message, 'bad')); (begin as HTMLButtonElement).disabled = false; }
     });
-    put(h('div', { className: 'ap-intro' }, live?.call.closesAt || embedded.closesAt ? h('p', { className: 'ap-deadline' }, u('deadline', { d: fmtDate(live?.call.closesAt ?? embedded.closesAt) })) : null, h('p', {}, u('intro')), begin, err), allowEdits ? changeBox() : null);
+    const mins = formMinutes(def);
+    put(h('div', { className: 'ap-intro' }, live?.call.closesAt || embedded.closesAt ? h('p', { className: 'ap-deadline' }, u('deadline', { d: fmtDate(live?.call.closesAt ?? embedded.closesAt) })) : null,
+      h('p', { className: 'ap-time' }, mins === 1 ? u('minute') : u('minutes', { n: mins })), h('p', {}, u('intro')), begin, err), allowEdits ? changeBox() : null);
   }
 
   /** "Already applied?": asks for a link to change a submitted application. The answer is the same whether or not it matched. */

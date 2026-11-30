@@ -61,6 +61,8 @@
 .ap-intro { display: grid; gap: 16px; justify-items: start; padding: 28px; }
 .ap-intro p { margin: 0; color: var(--ac-ink-2); font-size: 16px; line-height: 1.6; }
 .ap-deadline { font-weight: 600; color: var(--ac-ink) !important; }
+.ap-time { display: inline-flex; align-items: center; gap: 6px; margin-top: -4px; font-size: 14px; color: #57534e; }
+.ap-time::before { content: ''; width: 14px; height: 14px; border: 1.6px solid currentColor; border-radius: 50%; background: linear-gradient(currentColor, currentColor) 50% 25% / 1.6px 35% no-repeat; }
 
 .ap-pagehead { padding: 22px 28px 24px; }
 .ap-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }

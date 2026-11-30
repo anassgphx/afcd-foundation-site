@@ -1,7 +1,7 @@
 // One question as applicants will see it. Used by the builder canvas (edit and test modes); the public form (phase 3)
 // renders the same structure in plain HTML. Texts are React text nodes, so nothing an editor types is ever run as HTML.
 import type { Answer, Field, FileRef, Lang } from '../../server/modules/apply/engine.ts';
-import { FILE_TYPES, scaleRange, t } from '../../server/modules/apply/engine.ts';
+import { FILE_TYPES, gridPair, scaleRange, t } from '../../server/modules/apply/engine.ts';
 
 export type Lng = 'en' | 'fr' | 'ar';
 const YES: Record<Lng, [string, string]> = { en: ['Yes', 'No'], fr: ['Oui', 'Non'], ar: ['نعم', 'لا'] };
@@ -37,6 +37,14 @@ export function FieldView({ f, value, set, lang, error, required, value2, onLabe
         value={typeof value === 'number' || typeof value === 'string' ? value : ''} onChange={(e) => set?.(e.target.value === '' ? null : Number(e.target.value))} />; break;
     case 'time':
       control = <input className="input fv-date" {...common} type="time" value={typeof value === 'string' ? value : ''} onChange={(e) => set?.(e.target.value || null)} />; break;
+    case 'grid': {
+      const cur = Array.isArray(value) ? (value as string[]) : [];
+      const pick = (row: string, col: string) => set?.([...cur.filter((x) => !x.startsWith(`${row}:`)), gridPair(row, col)]);
+      control = <div className="fv-gridwrap"><table className="fv-grid" aria-describedby={desc}><thead><tr><td />{(c.options ?? []).map((o) => <th key={o.value} scope="col">{t(o.label, lang)}</th>)}</tr></thead>
+        <tbody>{(c.rows ?? []).map((r) => <tr key={r.value} role="radiogroup" aria-label={t(r.label, lang)}><th scope="row">{t(r.label, lang)}</th>
+          {(c.options ?? []).map((o) => <td key={o.value}><input type="radio" name={`${id}-${r.value}`} disabled={ro} checked={cur.includes(gridPair(r.value, o.value))} onChange={() => pick(r.value, o.value)} aria-label={`${t(r.label, lang)}: ${t(o.label, lang)}`} /></td>)}</tr>)}</tbody></table></div>;
+      break;
+    }
     case 'linear_scale': case 'rating': {
       const [lo, hi] = scaleRange(f), n = typeof value === 'number' ? value : null;
       const nums = Array.from({ length: hi - lo + 1 }, (_, i) => lo + i);

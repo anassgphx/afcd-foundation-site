@@ -10,7 +10,7 @@ import { APPLICATION_STATUSES, ELIGIBILITY, applyCalls, applyFormVersions, apply
 import { HTTPException } from 'hono/http-exception';
 import { AppError } from '../../http.ts';
 import { audit, type Actor } from '../../audit.ts';
-import { FIELD_TYPES, kindOf, t, type FieldType, type FormDef } from './engine.ts';
+import { choiceList, FIELD_TYPES, kindOf, t, type FieldType, type FormDef } from './engine.ts';
 import { eligibilityLabel, stageLabel } from './stages.ts';
 
 type Me = NonNullable<Actor>;
@@ -43,7 +43,7 @@ export async function columnsFor(db: DB, callId: string): Promise<Column[]> {
     for (const p of def.pages ?? []) for (const f of p.fields ?? []) {
       const kind = KIND[kindOf(f.type)];
       if (!kind || !FIELD_TYPES[f.type]?.input) continue;               // layout blocks have no answers
-      const opts = (f.config?.options ?? []).map((o) => ({ value: o.value, label: t(o.label) || o.value }));
+      const opts = choiceList(f).map((o) => ({ value: o.value, label: o.label || o.value }));
       const had = seen.get(f.id);
       if (had) {                                                          // an older version: keep its old options filterable
         if (had.options) for (const o of opts) if (!had.options.some((x) => x.value === o.value)) had.options.push({ ...o, label: `${o.label} (old option)` });

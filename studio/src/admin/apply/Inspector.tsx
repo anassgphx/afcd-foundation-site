@@ -4,7 +4,7 @@
 import { useState, type ReactNode } from 'react';
 import { Icon } from '../ui.tsx';
 import type { Action, Cond, Expr, Field, FormDef, Lang, Op, Page, Rule } from '../../server/modules/apply/engine.ts';
-import { FIELD_TYPES, FILE_TYPES, ID, OP_LABEL, OPS_FOR, allFields, kindOf, t } from '../../server/modules/apply/engine.ts';
+import { FIELD_TYPES, FILE_TYPES, ID, OP_LABEL, OPS_FOR, allFields, choiceList, kindOf, t } from '../../server/modules/apply/engine.ts';
 
 export type Sel = { kind: 'field' | 'page' | 'rule'; id: string } | { kind: 'settings' } | null;
 type Change = (fn: (d: FormDef) => void, key?: string) => void;
@@ -72,6 +72,7 @@ export function FieldInspector({ d, f, change, locked, onSelect, onDelete }: { d
       <LangText label={f.type === 'statement' ? 'Heading (optional)' : 'Question'} langs={langs} value={f.label} max={500} onChange={(v) => up((x) => { x.label = v ?? { en: '' }; }, 'label')} />
       {f.type !== 'statement' && <LangText label="Help text" area langs={langs} value={f.help} max={2000} onChange={(v) => up((x) => { if (v) x.help = v; else delete x.help; }, 'help')} />}
       {(f.type === 'statement' || f.type === 'consent') && <LangText label={f.type === 'consent' ? 'Text under the checkbox' : 'Text'} area langs={langs} value={c.text} max={20000} onChange={(v) => cfg((cc) => { cc.text = v; }, 'text')} />}
+      {f.type === 'grid' && <OptionsEditor which="rows" f={f} langs={langs} locked={locked.has(f.id)} cfg={cfg} />}
       {(k === 'choice' || k === 'multi') && <OptionsEditor f={f} langs={langs} locked={locked.has(f.id)} cfg={cfg} />}
       {f.type === 'linear_scale' && <><div className="in-row">
         <label className="field in-f"><span>From</span><select className="select" value={c.min === 0 ? 0 : 1} onChange={(e) => cfg((cc) => { cc.min = Number(e.target.value); }, 'min')}>{[0, 1].map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
@@ -88,7 +89,7 @@ export function FieldInspector({ d, f, change, locked, onSelect, onDelete }: { d
         <Check label="Whole numbers only" checked={c.step === 1} onChange={(v) => cfg((cc) => { cc.step = v ? 1 : undefined; }, 'step')} /></>}
       {f.type === 'date' && <div className="in-row"><label className="field in-f"><span>Earliest</span><input className="input" type="date" value={c.minDate ?? ''} onChange={(e) => cfg((cc) => { cc.minDate = e.target.value || undefined; }, 'minDate')} /></label>
         <label className="field in-f"><span>Latest</span><input className="input" type="date" value={c.maxDate ?? ''} onChange={(e) => cfg((cc) => { cc.maxDate = e.target.value || undefined; }, 'maxDate')} /></label></div>}
-      {k === 'multi' && <div className="in-row"><Num label="Choose at least" min={0} step={1} value={c.minSelected} onChange={(v) => cfg((cc) => { cc.minSelected = v; }, 'minSel')} /><Num label="Choose at most" min={1} step={1} value={c.maxSelected} onChange={(v) => cfg((cc) => { cc.maxSelected = v; }, 'maxSel')} /></div>}
+      {k === 'multi' && f.type !== 'grid' && <div className="in-row"><Num label="Choose at least" min={0} step={1} value={c.minSelected} onChange={(v) => cfg((cc) => { cc.minSelected = v; }, 'minSel')} /><Num label="Choose at most" min={1} step={1} value={c.maxSelected} onChange={(v) => cfg((cc) => { cc.maxSelected = v; }, 'maxSel')} /></div>}
       {f.type === 'file' && <><span className="in-lang-h">Accepted files</span>
         {Object.entries(FILE_TYPES).map(([key, ft]) => <Check key={key} label={ft.label} checked={(c.accept ?? ['pdf']).includes(key as 'pdf')} onChange={(v) => cfg((cc) => { const cur = new Set(cc.accept ?? ['pdf']); if (v) cur.add(key as 'pdf'); else cur.delete(key as 'pdf'); cc.accept = cur.size ? [...cur] as ('pdf')[] : ['pdf']; }, 'accept')} />)}
         <div className="in-row"><Num label="Max. size (MB)" min={0.1} max={25} value={c.maxMb ?? 10} onChange={(v) => cfg((cc) => { cc.maxMb = v; }, 'maxMb')} /><Num label="Max. files" min={1} max={10} step={1} value={c.maxFiles ?? 1} onChange={(v) => cfg((cc) => { cc.maxFiles = v; }, 'maxFiles')} /></div>
@@ -122,20 +123,21 @@ export function FieldInspector({ d, f, change, locked, onSelect, onDelete }: { d
   </div>;
 }
 
-function OptionsEditor({ f, langs, locked, cfg }: { f: Field; langs: (keyof Lang)[]; locked: boolean; cfg: (fn: (c: NonNullable<Field['config']>) => void, key: string) => void }) {
-  const opts = f.config?.options ?? [];
+function OptionsEditor({ f, langs, locked, cfg, which = 'options' }: { f: Field; langs: (keyof Lang)[]; locked: boolean; cfg: (fn: (c: NonNullable<Field['config']>) => void, key: string) => void; which?: 'options' | 'rows' }) {
+  const opts = f.config?.[which] ?? [];
+  const word = which === 'rows' ? 'Row' : f.type === 'grid' ? 'Column' : 'Option';
   const taken = new Set(opts.map((o) => o.value));
-  return <div className="in-lang"><span className="in-lang-h">Options</span>
+  return <div className="in-lang"><span className="in-lang-h">{word}s</span>
     {opts.map((o, i) => <div key={o.value} className="in-opt">
-      <div className="in-opt-texts">{LANGS.filter(([k]) => k === 'en' || langs.includes(k)).map(([k, l]) => <input key={k} className="input" dir={k === 'ar' ? 'rtl' : undefined} aria-label={`Option ${i + 1} (${l})`} placeholder={k === 'en' ? 'Option' : o.label.en}
-        value={o.label[k] ?? ''} onChange={(e) => cfg((c) => { const x = c.options![i]; x.label = { ...x.label, [k]: e.target.value }; if (!x.label.fr) delete x.label.fr; if (!x.label.ar) delete x.label.ar; }, `opt:${o.value}:${k}`)} />)}
+      <div className="in-opt-texts">{LANGS.filter(([k]) => k === 'en' || langs.includes(k)).map(([k, l]) => <input key={k} className="input" dir={k === 'ar' ? 'rtl' : undefined} aria-label={`${word} ${i + 1} (${l})`} placeholder={k === 'en' ? word : o.label.en}
+        value={o.label[k] ?? ''} onChange={(e) => cfg((c) => { const x = c[which]![i]; x.label = { ...x.label, [k]: e.target.value }; if (!x.label.fr) delete x.label.fr; if (!x.label.ar) delete x.label.ar; }, `${which}:${o.value}:${k}`)} />)}
         <small className="mono muted">value: {o.value}</small></div>
       <div className="in-opt-btns">
-        <button type="button" className="btn btn-ghost icon-btn btn-sm" aria-label="Move up" disabled={i === 0} onClick={() => cfg((c) => { const a = c.options!; [a[i - 1], a[i]] = [a[i], a[i - 1]]; }, 'order')}>↑</button>
-        <button type="button" className="btn btn-ghost icon-btn btn-sm" aria-label="Move down" disabled={i === opts.length - 1} onClick={() => cfg((c) => { const a = c.options!; [a[i + 1], a[i]] = [a[i], a[i + 1]]; }, 'order')}>↓</button>
-        <button type="button" className="btn btn-ghost icon-btn btn-sm" aria-label="Remove option" disabled={locked} title={locked ? 'In a published version: options cannot be removed' : undefined} onClick={() => cfg((c) => { c.options!.splice(i, 1); }, 'remove')}><Icon n="x" /></button>
+        <button type="button" className="btn btn-ghost icon-btn btn-sm" aria-label="Move up" disabled={i === 0} onClick={() => cfg((c) => { const a = c[which]!; [a[i - 1], a[i]] = [a[i], a[i - 1]]; }, 'order')}>↑</button>
+        <button type="button" className="btn btn-ghost icon-btn btn-sm" aria-label="Move down" disabled={i === opts.length - 1} onClick={() => cfg((c) => { const a = c[which]!; [a[i + 1], a[i]] = [a[i], a[i + 1]]; }, 'order')}>↓</button>
+        <button type="button" className="btn btn-ghost icon-btn btn-sm" aria-label={`Remove ${word.toLowerCase()}`} disabled={locked} title={locked ? 'In a published version: options cannot be removed' : undefined} onClick={() => cfg((c) => { c[which]!.splice(i, 1); }, 'remove')}><Icon n="x" /></button>
       </div></div>)}
-    <button type="button" className="btn btn-sm" onClick={() => cfg((c) => { const v = slugId(`option_${opts.length + 1}`, taken, 'option'); c.options = [...(c.options ?? []), { value: v, label: { en: `Option ${opts.length + 1}` } }]; }, 'add')}><Icon n="plus" />Add option</button>
+    <button type="button" className="btn btn-sm" onClick={() => cfg((c) => { const v = slugId(`${word.toLowerCase()}_${opts.length + 1}`, taken, word.toLowerCase()); c[which] = [...(c[which] ?? []), { value: v, label: { en: `${word} ${opts.length + 1}` } }]; }, 'add')}><Icon n="plus" />Add {word.toLowerCase()}</button>
     {locked && <small className="muted">Options already published stay, so earlier answers keep their meaning. You can rename their labels.</small>}
   </div>;
 }
@@ -251,7 +253,7 @@ function CondRow({ d, c, fields, onChange, onRemove }: { d: FormDef; c: Extract<
   const needs = !['empty', 'not_empty'].includes(c.op);
   let value: ReactNode = null;
   if (needs) {
-    if ((k === 'choice' || k === 'multi') && f) value = <select className="select" value={String(c.value ?? '')} onChange={(e) => onChange({ ...c, value: e.target.value })} aria-label="Value"><option value="">Choose…</option>{(f.config?.options ?? []).map((o) => <option key={o.value} value={o.value}>{t(o.label)}</option>)}</select>;
+    if ((k === 'choice' || k === 'multi') && f) value = <select className="select" value={String(c.value ?? '')} onChange={(e) => onChange({ ...c, value: e.target.value })} aria-label="Value"><option value="">Choose…</option>{choiceList(f).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>;
     else if (k === 'bool') value = <select className="select" value={c.value === undefined ? '' : String(c.value)} onChange={(e) => onChange({ ...c, value: e.target.value === 'true' })} aria-label="Value"><option value="">Choose…</option><option value="true">{f?.type === 'consent' ? 'Ticked' : 'Yes'}</option><option value="false">{f?.type === 'consent' ? 'Not ticked' : 'No'}</option></select>;
     else if (k === 'number') value = <input className="input" type="number" value={typeof c.value === 'number' ? c.value : ''} onChange={(e) => onChange({ ...c, value: e.target.value === '' ? undefined : Number(e.target.value) })} aria-label="Value" />;
     else if (k === 'date') value = <input className="input" type="date" value={String(c.value ?? '')} onChange={(e) => onChange({ ...c, value: e.target.value || undefined })} aria-label="Value" />;

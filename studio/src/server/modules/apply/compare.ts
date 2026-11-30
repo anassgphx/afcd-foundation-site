@@ -24,8 +24,11 @@ function fieldDetails(a: Field, b: Field, pageA: string, pageB: string): string[
   const oa = a.config?.options ?? [], ob = b.config?.options ?? [];
   for (const o of ob) { const was = oa.find((x) => x.value === o.value); if (!was) d.push(`Option added: ${q(t(o.label))}`); else if (!same(was.label, o.label)) d.push(`Option renamed: ${q(t(was.label))} → ${q(t(o.label))}`); }
   for (const o of oa) if (!ob.some((x) => x.value === o.value)) d.push(`Option removed: ${q(t(o.label))}`);
+  const ra = a.config?.rows ?? [], rb = b.config?.rows ?? [];
+  for (const o of rb) { const was = ra.find((x) => x.value === o.value); if (!was) d.push(`Row added: ${q(t(o.label))}`); else if (!same(was.label, o.label)) d.push(`Row renamed: ${q(t(was.label))} → ${q(t(o.label))}`); }
+  for (const o of ra) if (!rb.some((x) => x.value === o.value)) d.push(`Row removed: ${q(t(o.label))}`);
   if (oa.length && ob.length && oa.every((o) => ob.some((x) => x.value === o.value)) && !same(oa.map((o) => o.value).filter((v) => ob.some((x) => x.value === v)), ob.map((o) => o.value).filter((v) => oa.some((x) => x.value === v)))) d.push('Options reordered');
-  const { options: _a, ...ca } = a.config ?? {}, { options: _b, ...cb } = b.config ?? {};
+  const { options: _a, rows: _ra, ...ca } = a.config ?? {}, { options: _b, rows: _rb, ...cb } = b.config ?? {};
   const keys = new Set([...Object.keys(ca), ...Object.keys(cb)]);
   const NAMES: Record<string, string> = { minLength: 'Min. characters', maxLength: 'Max. characters', minWords: 'Min. words', maxWords: 'Max. words', min: 'Minimum', max: 'Maximum', step: 'Step',
     minDate: 'Earliest date', maxDate: 'Latest date', minSelected: 'Choose at least', maxSelected: 'Choose at most', allowOther: '“Other” option', accept: 'Accepted files', maxMb: 'Max. size (MB)',

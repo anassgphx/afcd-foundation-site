@@ -8,7 +8,7 @@
 
 // ---------------------------------------------------------------- Types
 export type Lang = { en: string; fr?: string; ar?: string };
-export type FieldType = 'short_text' | 'long_text' | 'email' | 'phone' | 'url' | 'number' | 'date' | 'single_choice' | 'multi_choice' | 'yes_no' | 'consent' | 'file' | 'statement' | 'calculated' | 'linear_scale' | 'rating' | 'time';
+export type FieldType = 'short_text' | 'long_text' | 'email' | 'phone' | 'url' | 'number' | 'date' | 'single_choice' | 'multi_choice' | 'yes_no' | 'consent' | 'file' | 'statement' | 'calculated' | 'linear_scale' | 'rating' | 'time' | 'grid';
 export type Option = { value: string; label: Lang };
 export type Expr = number | { field: string } | { op: 'sum' | 'sub' | 'mul' | 'div' | 'min' | 'max'; args: Expr[] } | { op: 'round'; arg: Expr; decimals?: number }
   | { op: 'count'; field: string } | { op: 'if'; cond: Cond; then: Expr; else: Expr };
@@ -22,6 +22,7 @@ export type FieldConfig = {
   expr?: Expr; decimals?: number; unit?: string;     // calculated
   text?: Lang;                                       // statement body, consent text
   minLabel?: Lang; maxLabel?: Lang;                  // linear scale: what the two ends mean ("Not at all" … "Very much")
+  rows?: Option[];                                   // choice grid: one line per row; `options` are the columns
 };
 export type Appearance = { width?: 'full' | 'half'; placeholder?: Lang; display?: 'radio' | 'dropdown' | 'buttons' | 'checkbox'; rows?: number };
 export type Field = { id: string; type: FieldType; label: Lang; help?: Lang; required?: boolean; config?: FieldConfig; appearance?: Appearance; private?: boolean };
@@ -62,7 +63,19 @@ export const FIELD_TYPES: Record<FieldType, { label: string; kind: Kind; input: 
   linear_scale: { label: 'Linear scale', kind: 'number', input: true, group: 'Choice' },
   rating: { label: 'Rating', kind: 'number', input: true, group: 'Choice' },
   time: { label: 'Time', kind: 'text', input: true, group: 'Number & date' },
+  grid: { label: 'Choice grid', kind: 'multi', input: true, group: 'Choice' },
 };
+/** A choice grid's answer is a list of "row:column" pairs, one per answered row (a multiple choice of pairs), so filters,
+ *  analytics, exports and rules treat it like checkboxes whose options are every row × column. */
+export const gridPair = (row: string, col: string) => `${row}:${col}`;
+/** What can be chosen: a choice question's options, or a grid's row × column pairs ("Row: Column"). */
+export function choiceList(f: Field, lang: 'en' | 'fr' | 'ar' = 'en'): { value: string; label: string }[] {
+  const tt = (l: Lang | undefined) => (l ? (l[lang] || l.en || '') : '');
+  if (f.type === 'grid') return (f.config?.rows ?? []).flatMap((r) => (f.config?.options ?? []).map((o) => ({ value: gridPair(r.value, o.value), label: `${tt(r.label)}: ${tt(o.label)}` })));
+  return (f.config?.options ?? []).map((o) => ({ value: o.value, label: tt(o.label) }));
+}
+/** The words for one chosen value (an option, or a grid's "Row: Column"); the value itself when unknown. */
+export const optionLabel = (f: Field, v: string, lang: 'en' | 'fr' | 'ar' = 'en') => choiceList(f, lang).find((o) => o.value === v)?.label || v;
 /** The whole numbers a linear scale or a rating offers (a scale runs from 0 or 1 to 2–10; a rating from 1 to 3–10). */
 export const scaleRange = (f: Field): [number, number] => f.type === 'rating' ? [1, Math.min(10, Math.max(3, f.config?.max ?? 5))]
   : [f.config?.min === 0 ? 0 : 1, Math.min(10, Math.max(2, f.config?.max ?? 5))];
@@ -319,6 +332,13 @@ export function checkAnswer(f: Field, v: Answer | undefined, required: boolean):
       return n !== null && Number.isInteger(n) && n >= lo && n <= hi ? null : L(`Choose a value from ${lo} to ${hi}.`, `Choisissez une valeur de ${lo} à ${hi}.`, `اختر قيمة من ${lo} إلى ${hi}.`);
     }
     case 'time': return typeof v === 'string' && TIME.test(v) ? null : L('Enter a time like 14:30.', 'Saisissez une heure comme 14:30.', 'أدخل وقتًا مثل 14:30.');
+    case 'grid': {
+      // at most one column per row; when required, every row answered
+      const ok = new Set(choiceList(f).map((o) => o.value)), rowsOf = (x: string) => x.slice(0, x.indexOf(':'));
+      if (!Array.isArray(v) || v.some((x) => typeof x !== 'string' || !ok.has(x)) || new Set((v as string[]).map(rowsOf)).size !== v.length) return L('Choose one answer per row.', 'Choisissez une réponse par ligne.', 'اختر إجابة واحدة لكل سطر.');
+      if (required && v.length < (c.rows ?? []).length) return L('Answer every row.', 'Répondez à chaque ligne.', 'أجب عن كل سطر.');
+      return null;
+    }
     case 'consent': return v === true ? null : required ? L('Please give your consent to continue.', 'Veuillez donner votre accord pour continuer.', 'يرجى إعطاء موافقتك للمتابعة.') : null;
     case 'file': {
       if (!Array.isArray(v) || v.some((x) => !x || typeof x !== 'object' || typeof (x as FileRef).id !== 'string')) return L('Upload the file again.', 'Téléversez le fichier à nouveau.', 'ارفع الملف مرة أخرى.');
@@ -425,7 +445,14 @@ export function analyze(def: FormDef): Issue[] {
     if (!ID.test(f.id)) err('bad_id', `Question ID “${f.id}” must start with a letter and use a–z, 0–9 and _.`, ref);
     if (f.type !== 'statement' && !t(f.label).trim()) err('no_label', 'Every question needs a label.', ref);
     const c = f.config ?? {};
-    if (f.type === 'single_choice' || f.type === 'multi_choice') {
+    if (f.type === 'grid') {
+      const rows = c.rows ?? [];
+      if (!rows.length) err('no_rows', `${name(f.id)} has no rows.`, ref);
+      if (new Set(rows.map((o) => o.value)).size !== rows.length) err('dup_option', `${name(f.id)} has two rows with the same value.`, ref);
+      if (rows.some((o) => !t(o.label).trim())) err('option_label', `A row of ${name(f.id)} has no label.`, ref);
+      if ([...rows, ...(c.options ?? [])].some((o) => o.value.includes(':'))) err('bad_id', `${name(f.id)}: row and column values cannot contain “:”.`, ref);
+    }
+    if (f.type === 'single_choice' || f.type === 'multi_choice' || f.type === 'grid') {
       const opts = c.options ?? [];
       if (!opts.length) err('no_options', `${name(f.id)} has no options.`, ref);
       if (new Set(opts.map((o) => o.value)).size !== opts.length) err('dup_option', `${name(f.id)} has two options with the same value.`, ref);
@@ -477,7 +504,7 @@ export function analyze(def: FormDef): Issue[] {
       if (k === 'none') return err('bad_ref', `Rule “${r.name || r.id}” checks ${name(c.field)}, which has no answer.`, ref);
       if (!OPS_FOR[k].includes(c.op)) return err('bad_op', `Rule “${r.name || r.id}”: “${OP_LABEL[c.op] ?? c.op}” does not apply to ${name(c.field)}.`, ref);
       if (!['empty', 'not_empty'].includes(c.op) && (c.value === undefined || c.value === '')) return err('no_value', `Rule “${r.name || r.id}”: choose the value to compare ${name(c.field)} with.`, ref);
-      if ((k === 'choice' || k === 'multi') && c.value !== undefined && !['empty', 'not_empty'].includes(c.op) && !(g.config?.options ?? []).some((o) => o.value === String(c.value)))
+      if ((k === 'choice' || k === 'multi') && c.value !== undefined && !['empty', 'not_empty'].includes(c.op) && !choiceList(g).some((o) => o.value === String(c.value)))
         err('bad_value', `Rule “${r.name || r.id}”: ${name(c.field)} has no option “${c.value}”.`, ref);
       if (k === 'number' && ['gt', 'gte', 'lt', 'lte', 'equals', 'not_equals'].includes(c.op) && num(c.value as Answer) === null) err('bad_value', `Rule “${r.name || r.id}”: compare ${name(c.field)} with a number.`, ref);
       if (k === 'date' && ['date_before', 'date_after', 'equals', 'not_equals'].includes(c.op) && !DATE.test(String(c.value))) err('bad_value', `Rule “${r.name || r.id}”: compare ${name(c.field)} with a date (YYYY-MM-DD).`, ref);
@@ -546,6 +573,7 @@ export function breakingChanges(prev: FormDef, next: FormDef): string[] {
     if (!g) { out.push(`“${t(f.label) || f.id}” was removed.`); continue; }
     if (g.type !== f.type) out.push(`“${t(f.label) || f.id}” changed from ${FIELD_TYPES[f.type].label} to ${FIELD_TYPES[g.type]?.label ?? g.type}.`);
     if (f.config?.options && g.config?.options) for (const o of f.config.options) if (!g.config.options.some((x) => x.value === o.value)) out.push(`Option “${t(o.label) || o.value}” of “${t(f.label) || f.id}” was removed.`);
+    if (f.config?.rows) for (const o of f.config.rows) if (!(g.config?.rows ?? []).some((x) => x.value === o.value)) out.push(`Row “${t(o.label) || o.value}” of “${t(f.label) || f.id}” was removed.`);
   }
   return out;
 }

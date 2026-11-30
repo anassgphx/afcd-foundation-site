@@ -133,3 +133,7 @@
   .sf-type-pop { left: 0; right: auto; width: 100%; }
   .sf-sep { margin: 0 4px; }
 }
+
+.sf-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px 24px; }
+.sf-grid-list { display: grid; gap: 2px; align-content: start; }
+.sf-grid-list > b { font-size: var(--fs-sm); color: var(--muted); font-weight: 600; margin-bottom: 4px; }

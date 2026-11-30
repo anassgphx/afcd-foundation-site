@@ -208,6 +208,7 @@ export function registerApplyMessageRoutes(api: Hono<Env>) {
   api.get('/apply/email-templates', perm('apply.message'), async (c) => c.json(await MSG.listTemplates(c.var.db, callOrNull(c.req.query('call')))));
   api.put('/apply/email-templates/:key', perm('apply.message'), async (c) => c.json(await MSG.saveTemplate(c.var.db, actor(c), callOrNull(c.req.query('call')), c.req.param('key'), await body(c))));
   api.delete('/apply/email-templates/:key', perm('apply.message'), async (c) => c.json(await MSG.resetTemplate(c.var.db, actor(c), c.req.query('call') ?? '', c.req.param('key'))));
+  api.put('/apply/calls/:id/auto-emails', perm('apply.message'), async (c) => c.json(await MSG.setAutoStageEmails(c.var.db, actor(c), c.req.param('id'), await body(c))));
   api.put('/apply/calls/:id/receipts', perm('apply.message'), async (c) => c.json(await MSG.setReceipt(c.var.db, actor(c), c.req.param('id'), await body(c))));
   api.put('/apply/calls/:id/submission-settings', perm('apply.call.manage'), async (c) => c.json(await MSG.setSubmissionSettings(c.var.db, actor(c), c.req.param('id'), await body(c))));
   api.post('/apply/messages/preview', perm('apply.message'), async (c) => c.json(await MSG.preview(c.var.db, await body(c))));

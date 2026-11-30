@@ -233,6 +233,33 @@ export async function queueDecisionNotices(db: DB, me: Me, raw: unknown) {
   });
 }
 
+// ---------------------------------------------------------------- automatic stage emails (a call setting)
+/** When an application moves to a stage whose email the call sends automatically, that email is queued in the same
+ *  transaction, in the applicant's language. It uses the same once-per-stage key as sending it by hand, and is skipped
+ *  if the composer already sent it, so nobody gets it twice. The sent email appears in the application's activity. */
+export async function autoStageEmail(db: DB, me: Me, s: Sub, to: string) {
+  const key = (Object.entries(STAGE_KEYS) as [StageKey, string][]).find(([, st]) => st === to)?.[0];
+  if (!key) return null;
+  const [call] = await db.select().from(applyCalls).where(eq(applyCalls.id, s.callId));
+  if (!call?.autoStageEmails.includes(key)) return null;
+  const [via] = await db.select({ id: applyMessages.id }).from(applyMessages).where(and(eq(applyMessages.submissionId, s.id),
+    sql`${applyMessages.dedupeKey} like ${`tpl:${key}:%`}`, sql`${applyMessages.status} <> 'cancelled'`)).limit(1);
+  if (via) return null;
+  const t = await effective(db, call.id, key);
+  const v = pickLang(t.variants, s.lang);
+  return enqueue(db, { call, sub: s, kind: 'stage', dedupeKey: `stage:${key}:${s.id}`, subject: v.subject, body: v.body, queuedBy: me.id });
+}
+
+export async function setAutoStageEmails(db: DB, me: Me, callId: string, raw: unknown) {
+  const b = z.object({ stages: z.array(z.enum(Object.keys(STAGE_KEYS) as [StageKey, ...StageKey[]])).max(10) }).strict().safeParse(raw);
+  if (!b.success || !uuid.safeParse(callId).success) throw new AppError(422, 'Choose the stage emails to send automatically.');
+  const stages = (Object.keys(STAGE_KEYS) as StageKey[]).filter((k) => b.data.stages.includes(k));
+  const [c] = await db.update(applyCalls).set({ autoStageEmails: stages }).where(eq(applyCalls.id, callId)).returning();
+  if (!c) throw new AppError(404, 'Call not found.');
+  await audit(db, me, 'apply.auto_stage_emails', { type: 'apply_call', id: callId }, `${c.reference}: ${stages.length ? `stage emails sent automatically: ${stages.map((k) => KEY_LABEL[k]).join(', ')}` : 'no automatic stage email'}`);
+  return { stages };
+}
+
 /** A stage email (in review, shortlisted, interview…) to chosen applications that are at that stage now, in each
  *  applicant's language, after a confirmed count. Each applicant gets each stage email at most once. */
 export async function queueStage(db: DB, me: Me, raw: unknown) {

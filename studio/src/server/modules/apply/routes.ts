@@ -16,6 +16,7 @@ import * as E from './evaluation.ts';
 import * as D from './decisions.ts';
 import * as MSG from './messages.ts';
 import * as R from './responses.ts';
+import * as P from './participants.ts';
 import { callAnalytics, overviewTrends } from './analytics.ts';
 import { filePath } from './files.ts';
 import { existsSync, readFileSync } from 'node:fs';
@@ -214,6 +215,9 @@ export function registerApplyMessageRoutes(api: Hono<Env>) {
     return c.body(new Uint8Array(x.bytes));
   });
   api.post('/apply/calls/:id/analytics', perm('apply.submission.read'), async (c) => c.json(await callAnalytics(c.var.db, c.req.param('id'), await body(c))));
+  // participants: the selected applicants (and the waiting list), to export or print; printing is recorded like an export
+  api.get('/apply/calls/:id/participants', perm('apply.submission.read'), async (c) => c.json(await P.participants(c.var.db, c.req.param('id'))));
+  api.post('/apply/calls/:id/participants/printed', perm('apply.submission.read'), perm('apply.export'), async (c) => c.json(await P.recordPrint(c.var.db, actor(c), c.req.param('id'), await body(c))));
   api.get('/apply/calls/:id/views', perm('apply.submission.read'), async (c) => c.json(await R.listViews(c.var.db, actor(c), c.req.param('id'))));
   api.post('/apply/calls/:id/views', perm('apply.submission.read'), async (c) => c.json(await R.saveView(c.var.db, actor(c), c.req.param('id'), await body(c), can(c.var.user!.role, 'apply.submission.manage')), 201));
   api.put('/apply/calls/:id/views/:view', perm('apply.submission.read'), async (c) => c.json(await R.saveView(c.var.db, actor(c), c.req.param('id'), await body(c), can(c.var.user!.role, 'apply.submission.manage'), c.req.param('view'))));

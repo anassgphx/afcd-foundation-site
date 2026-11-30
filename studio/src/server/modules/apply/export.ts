@@ -24,7 +24,7 @@ function local(d: Date, tz: string) {
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).formatToParts(d).map((x) => [x.type, x.value]));
   return new Date(Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second));
 }
-function answer(f: Field, v: unknown): Cell {
+export function answer(f: Field, v: unknown): Cell {
   if (v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length)) return '';
   if (typeof v === 'boolean') return f.type === 'consent' ? (v ? 'Agreed' : 'Not agreed') : v ? 'Yes' : 'No';
   const opt = (x: string) => t(f.config?.options?.find((o) => o.value === x)?.label) || x;
@@ -109,9 +109,10 @@ const csvCell = (v: unknown) => {
 /** Exactly what the responses table shows: the filtered applications (or the chosen ones), its visible columns in its
  *  order, as CSV (UTF-8, for any spreadsheet) or Excel. Sensitive questions are never exported; each export is audited. */
 export async function exportResponses(db: DB, me: Me, callId: string, raw: unknown) {
-  const b = z.object({ format: z.enum(['csv', 'xlsx']), keys: z.array(z.string().max(60)).min(1).max(250) }).passthrough().safeParse(raw ?? {});
+  const b = z.object({ format: z.enum(['csv', 'xlsx']), keys: z.array(z.string().max(60)).min(1).max(250), kind: z.enum(['applications', 'participants']).default('applications') }).passthrough().safeParse(raw ?? {});
   if (!b.success) throw new AppError(422, 'Choose the format and the columns to export.');
-  const { format, ...rest } = b.data as { format: 'csv' | 'xlsx' } & Record<string, unknown>;
+  const { format, kind, ...rest } = b.data as { format: 'csv' | 'xlsx'; kind: 'applications' | 'participants' } & Record<string, unknown>;
+  const what = kind === 'participants' ? 'Participants' : 'Applications';
   const { call: c0, cols, rows, filter, q } = await R.selectForExport(db, callId, rest);
   const [call] = await db.select().from(applyCalls).where(eq(applyCalls.id, c0.id));
   const by = new Map(cols.map((c) => [c.key, c]));
@@ -147,17 +148,17 @@ export async function exportResponses(db: DB, me: Me, callId: string, raw: unkno
   if (format === 'csv') {
     const lines = [take.map((k) => csvCell(by.get(k)!.label)).join(','), ...rows.map((s) => take.map((k) => { const v = value(k, s); return csvCell(v && typeof v === 'object' && !(v instanceof Date) ? v.v : v); }).join(','))];
     bytes = new TextEncoder().encode(`﻿${lines.join('\r\n')}\r\n`);
-    filename = `${call.reference}-applications-${stamp}.csv`; type = 'text/csv; charset=utf-8';
+    filename = `${call.reference}-${what.toLowerCase()}-${stamp}.csv`; type = 'text/csv; charset=utf-8';
   } else {
     const when = new Intl.DateTimeFormat('en-GB', { timeZone: call.timeZone, day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date());
-    bytes = workbook([{ name: 'Applications', title: `Applications · ${call.title}`,
+    bytes = workbook([{ name: what, title: `${what} · ${call.title}`,
       note: `${scope} · exported ${when} by ${who?.name ?? me.email} · personal data: keep it private and delete it when no longer needed. Times in ${call.timeZone}.${leftOut.length ? ' Sensitive answers left out.' : ''}`,
       columns: take.map((k) => { const c = by.get(k)!; return { header: c.label, width: c.key === '$email' ? 30 : c.key === '$name' ? 26 : c.type === 'long_text' ? 48 : c.kind === 'multi' ? 32 : c.kind === 'number' || c.key === '$score' ? 12 : 22 }; }),
       rows: rows.map((s) => take.map((k) => { const v = value(k, s); return typeof v === 'string' && v.length > 40 ? { v, s: S.wrap } : k === '$reference' ? { v: v as string, s: S.ref } : k === '$name' ? { v: v as string, s: S.bold } : v; })),
-    }], { title: `Applications · ${call.title}`, author: who?.name ?? me.email });
-    filename = `${call.reference}-applications-${stamp}.xlsx`; type = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    }], { title: `${what} · ${call.title}`, author: who?.name ?? me.email });
+    filename = `${call.reference}-${what.toLowerCase()}-${stamp}.xlsx`; type = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
   }
-  await audit(db, me, 'apply.submission.export', { type: 'apply_call', id: call.id }, `Exported ${scope} to ${format === 'csv' ? 'CSV' : 'Excel'}`,
+  await audit(db, me, 'apply.submission.export', { type: 'apply_call', id: call.id }, `Exported ${kind === 'participants' ? `the participant list (${scope})` : scope} to ${format === 'csv' ? 'CSV' : 'Excel'}`,
     { format, count: rows.length, columns: take, filter: said || null, search: q || null, chosen: !filter, sensitiveLeftOut: leftOut });
   return { bytes, filename, type };
 }

@@ -107,7 +107,7 @@ export function SubmissionDetail({ id }: { id: string }) {
     if (f.type === 'calculated') return `${Number(v).toLocaleString('en-GB', { maximumFractionDigits: f.config?.decimals ?? 2 })}${f.config?.unit ? ` ${f.config.unit}` : ''}`;
     return <span className="sb-pre">{typeof v === 'string' && f.config?.options ? opt(v) : String(v)}</span>;
   };
-  const EV: Record<string, string> = { email: 'Email sent', decision: 'Decision', submitted: 'Submitted by the applicant', status: 'Status changed', eligibility: 'Eligibility corrected', note: 'Note', download: 'File downloaded' };
+  const EV: Record<string, string> = { email: 'Email sent', decision: 'Decision', submitted: 'Submitted by the applicant', status: 'Status changed', eligibility: 'Eligibility corrected', note: 'Note', download: 'File downloaded', edited: 'Changed by the applicant' };
   return <>
     <div className="ed-head"><div className="min-w-0">
       <Link to="/studio/apply/applicants" className="ed-back"><Icon n="chev" width={14} height={14} style={{ transform: 'rotate(180deg)' }} />Applicants</Link>

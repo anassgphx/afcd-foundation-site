@@ -73,10 +73,16 @@ export function FieldInspector({ d, f, change, locked, onSelect, onDelete }: { d
       {f.type !== 'statement' && <LangText label="Help text" area langs={langs} value={f.help} max={2000} onChange={(v) => up((x) => { if (v) x.help = v; else delete x.help; }, 'help')} />}
       {(f.type === 'statement' || f.type === 'consent') && <LangText label={f.type === 'consent' ? 'Text under the checkbox' : 'Text'} area langs={langs} value={c.text} max={20000} onChange={(v) => cfg((cc) => { cc.text = v; }, 'text')} />}
       {(k === 'choice' || k === 'multi') && <OptionsEditor f={f} langs={langs} locked={locked.has(f.id)} cfg={cfg} />}
+      {f.type === 'linear_scale' && <><div className="in-row">
+        <label className="field in-f"><span>From</span><select className="select" value={c.min === 0 ? 0 : 1} onChange={(e) => cfg((cc) => { cc.min = Number(e.target.value); }, 'min')}>{[0, 1].map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
+        <label className="field in-f"><span>To</span><select className="select" value={c.max ?? 5} onChange={(e) => cfg((cc) => { cc.max = Number(e.target.value); }, 'max')}>{[2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => <option key={n} value={n}>{n}</option>)}</select></label></div>
+        <LangText label="Label at the start (optional)" langs={langs} value={c.minLabel} max={80} onChange={(v) => cfg((cc) => { cc.minLabel = v; }, 'minLabel')} />
+        <LangText label="Label at the end (optional)" langs={langs} value={c.maxLabel} max={80} onChange={(v) => cfg((cc) => { cc.maxLabel = v; }, 'maxLabel')} /></>}
+      {f.type === 'rating' && <label className="field in-f"><span>Stars</span><select className="select" value={c.max ?? 5} onChange={(e) => cfg((cc) => { cc.max = Number(e.target.value); }, 'max')}>{[3, 4, 5, 6, 7, 8, 9, 10].map((n) => <option key={n} value={n}>{n}</option>)}</select></label>}
     </div>}
     {tab === 'Validation' && <div className="in-b">
       <Check label="Required" checked={!!f.required} onChange={(v) => up((x) => { if (v) x.required = true; else delete x.required; })} hint={f.type === 'consent' ? 'Applicants must tick it to submit.' : undefined} />
-      {k === 'text' && <div className="in-row"><Num label="Min. characters" min={0} value={c.minLength} onChange={(v) => cfg((cc) => { cc.minLength = v; }, 'minLength')} /><Num label="Max. characters" min={1} value={c.maxLength} onChange={(v) => cfg((cc) => { cc.maxLength = v; }, 'maxLength')} /></div>}
+      {k === 'text' && f.type !== 'time' && <div className="in-row"><Num label="Min. characters" min={0} value={c.minLength} onChange={(v) => cfg((cc) => { cc.minLength = v; }, 'minLength')} /><Num label="Max. characters" min={1} value={c.maxLength} onChange={(v) => cfg((cc) => { cc.maxLength = v; }, 'maxLength')} /></div>}
       {k === 'text' && (f.type === 'long_text' || f.type === 'short_text') && <div className="in-row"><Num label="Min. words" min={0} step={1} value={c.minWords} onChange={(v) => cfg((cc) => { cc.minWords = v; }, 'minWords')} /><Num label="Max. words" min={1} step={1} value={c.maxWords} onChange={(v) => cfg((cc) => { cc.maxWords = v; }, 'maxWords')} /></div>}
       {f.type === 'number' && <><div className="in-row"><Num label="Minimum" value={c.min} onChange={(v) => cfg((cc) => { cc.min = v; }, 'min')} /><Num label="Maximum" value={c.max} onChange={(v) => cfg((cc) => { cc.max = v; }, 'max')} /></div>
         <Check label="Whole numbers only" checked={c.step === 1} onChange={(v) => cfg((cc) => { cc.step = v ? 1 : undefined; }, 'step')} /></>}

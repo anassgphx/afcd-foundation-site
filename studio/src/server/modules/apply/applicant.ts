@@ -12,7 +12,7 @@ import { audit } from '../../audit.ts';
 import { ipSalt } from '../forms/service.ts';
 import { deliver } from '../inbox/mail.ts';
 import { compose } from '../settings/email-layout.ts';
-import { allFields, FIELD_TYPES, FILE_TYPES, t, validate, type Answers, type FileRef, type FormDef } from './engine.ts';
+import { allFields, FIELD_TYPES, FILE_TYPES, t, TIME, validate, type Answers, type FileRef, type FormDef } from './engine.ts';
 import { detect, MAX_DRAFT_BYTES, MAX_DRAFT_FILES, removeStored, safeName, store } from './files.ts';
 import { queueReceipt } from './messages.ts';
 
@@ -134,6 +134,8 @@ export function sanitizeAnswers(def: FormDef, raw: Record<string, unknown>, file
       case 'number':
         if (typeof v === 'number' && Number.isFinite(v)) out[f.id] = v; else if (typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(v.trim()) && v.length < 30) out[f.id] = Number(v); break;
       case 'date': if (typeof v === 'string' && DATE.test(v)) out[f.id] = v; break;
+      case 'time': if (typeof v === 'string' && TIME.test(v)) out[f.id] = v; break;
+      case 'linear_scale': case 'rating': { const n = typeof v === 'number' ? v : typeof v === 'string' && /^\d{1,2}$/.test(v) ? Number(v) : NaN; if (Number.isInteger(n)) out[f.id] = n; break; }
       case 'single_choice': if (typeof v === 'string' && opts.has(v)) out[f.id] = v; break;
       case 'multi_choice': if (Array.isArray(v)) { const xs = [...new Set(v.filter((x): x is string => typeof x === 'string' && opts.has(x)))]; if (xs.length) out[f.id] = xs; } break;
       case 'yes_no': case 'consent': if (typeof v === 'boolean') out[f.id] = v; break;

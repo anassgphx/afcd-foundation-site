@@ -208,6 +208,14 @@ select.ap-input { cursor: pointer; }
 .ap-change-f .ap-input { grid-row: 2; width: 100%; }
 .ap-change-f .ap-btn { grid-row: 2; }
 .ap-hp { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }
+.ap-scale { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ap-scale-o { position: relative; display: grid; place-items: center; min-width: 44px; height: 44px; padding: 0 8px; border: 1px solid var(--ac-line); border-radius: 12px; background: #fff; font-weight: 600; cursor: pointer; }
+.ap-scale-o input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.ap-scale-o.on { background: #111; color: #fff; border-color: #111; }
+.ap-scale-o:has(input:focus-visible) { outline: 3px solid #111; outline-offset: 2px; }
+.ap-scale-end { font-size: 14px; color: #57534e; }
+.ap-stars .ap-scale-o { min-width: 40px; border: 0; background: none; font-size: 30px; color: #d6d3d1; }
+.ap-stars .ap-scale-o.on { background: none; color: #F59E0B; }
 @media (max-width: 560px) { .ap-change-f { grid-template-columns: minmax(0, 1fr); } .ap-change-f .ap-label, .ap-change-f .ap-input, .ap-change-f .ap-btn { grid-row: auto; } }
 
 /* ---------------------------------------------------------------- application mode ("Apply now"): a slim bar and the form */

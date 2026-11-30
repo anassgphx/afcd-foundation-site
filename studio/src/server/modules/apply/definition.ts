@@ -37,6 +37,7 @@ const configSchema = z.object({
   accept: z.array(z.enum(['pdf', 'image', 'doc', 'sheet', 'video'])).max(5).optional(), maxMb: z.number().min(0.1).max(LIMITS.maxMb).optional(), maxFiles: z.number().int().min(1).max(LIMITS.maxFiles).optional(),
   expr: exprSchema.optional(), decimals: z.number().int().min(0).max(6).optional(), unit: txt(20).optional(),
   text: langSchema(LIMITS.textMax).optional(),
+  minLabel: langSchema(80).optional(), maxLabel: langSchema(80).optional(),
 }).strict();
 
 const fieldSchema = z.object({

@@ -19,11 +19,12 @@ export type BuilderProps = {
   initial: FormDef; rev: number; locked: Set<string>;
   title: ReactNode; subtitle?: ReactNode; back: ReactNode;
   save: (def: FormDef, rev: number) => Promise<number>;            // returns the new rev
+  autosave?: boolean;                                              // offer autosave (call forms; not templates, where each save is a version)
   onPublish?: (def: FormDef, rev: number, dirty: boolean) => void; publishLabel?: string;
   menu?: ReactNode; status?: ReactNode;
 };
 
-export function Builder({ initial, rev: rev0, locked, title, subtitle, back, save, onPublish, publishLabel, menu, status }: BuilderProps) {
+export function Builder({ initial, rev: rev0, locked, title, subtitle, back, save, autosave = false, onPublish, publishLabel, menu, status }: BuilderProps) {
   const [d, setD] = useState<FormDef>(() => clone(initial));
   const dRef = useRef(d); dRef.current = d;
   const [rev, setRev] = useState(rev0);
@@ -77,6 +78,19 @@ export function Builder({ initial, rev: rev0, locked, title, subtitle, back, sav
     window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k);
   });
   useEffect(() => { const k = (e: BeforeUnloadEvent) => { if (dirty) e.preventDefault(); }; window.addEventListener('beforeunload', k); return () => window.removeEventListener('beforeunload', k); }, [dirty]);
+  // Autosave: two seconds after the last edit, the working form is saved (it is not published). A save that fails is not
+  // retried in a loop: the error shows, and the next edit tries again. Remembered per browser.
+  const [autoPref, setAutoState] = useState(() => { try { return localStorage.getItem('afcd-builder-autosave') !== 'off'; } catch { return true; } });
+  const auto = autosave && autoPref;
+  const setAuto = (v: boolean) => { setAutoState(v); try { localStorage.setItem('afcd-builder-autosave', v ? 'on' : 'off'); } catch { /* private mode */ } };
+  const failed = useRef<string | null>(null);
+  useEffect(() => {
+    if (!auto || !dirty || busy) return;
+    const json = JSON.stringify(d);
+    if (failed.current === json) return;
+    const timer = setTimeout(async () => { if ((await doSave()) === null) failed.current = JSON.stringify(dRef.current); else failed.current = null; }, 2000);
+    return () => clearTimeout(timer);
+  }, [d, auto, dirty, busy]);
 
   // ---------------------------------------------------------------- structure edits
   const taken = () => new Set(allFields(dRef.current).map((f) => f.id));
@@ -165,8 +179,10 @@ export function Builder({ initial, rev: rev0, locked, title, subtitle, back, sav
         </div>}
         {view === 'simple' && <button type="button" className={`btn btn-sm${mode === 'test' ? ' btn-primary' : ''}`} onClick={() => setMode(mode === 'test' ? 'edit' : 'test')} aria-pressed={mode === 'test'}><Icon n="eye" />{mode === 'test' ? 'Back to editing' : 'Preview'}</button>}
         {menu}
-        {dirty || busy ? <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void doSave()} title="Save (⌘S)">{busy ? 'Saving…' : 'Save'}</button>
-          : <span className="fb-saved" role="status"><Icon n="check" width={13} height={13} />Saved</span>}
+        {autosave && <label className="fb-auto" title="Save the working form two seconds after each change. Publishing stays a separate step."><input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} />Autosave</label>}
+        {busy ? <span className="fb-saved" role="status">Saving…</span>
+          : dirty ? (auto && failed.current !== JSON.stringify(d) ? <span className="fb-saved pending" role="status">Unsaved changes…</span> : <button type="button" className="btn btn-sm" onClick={() => void doSave()} title="Save (⌘S)">Save</button>)
+          : <span className="fb-saved" role="status"><Icon n="check" width={13} height={13} />{auto ? 'Saved automatically' : 'Saved'}</span>}
         {onPublish && <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={async () => { let r: number | null = rev; if (dirty) r = await doSave(); if (r !== null) onPublish(dRef.current, r, false); }}><Icon n="rocket" />{publishLabel ?? 'Publish'}</button>}
       </div>
     </header>

@@ -8,7 +8,7 @@
 
 // ---------------------------------------------------------------- Types
 export type Lang = { en: string; fr?: string; ar?: string };
-export type FieldType = 'short_text' | 'long_text' | 'email' | 'phone' | 'url' | 'number' | 'date' | 'single_choice' | 'multi_choice' | 'yes_no' | 'consent' | 'file' | 'statement' | 'calculated';
+export type FieldType = 'short_text' | 'long_text' | 'email' | 'phone' | 'url' | 'number' | 'date' | 'single_choice' | 'multi_choice' | 'yes_no' | 'consent' | 'file' | 'statement' | 'calculated' | 'linear_scale' | 'rating' | 'time';
 export type Option = { value: string; label: Lang };
 export type Expr = number | { field: string } | { op: 'sum' | 'sub' | 'mul' | 'div' | 'min' | 'max'; args: Expr[] } | { op: 'round'; arg: Expr; decimals?: number }
   | { op: 'count'; field: string } | { op: 'if'; cond: Cond; then: Expr; else: Expr };
@@ -21,6 +21,7 @@ export type FieldConfig = {
   accept?: ('pdf' | 'image' | 'doc' | 'sheet' | 'video')[]; maxMb?: number; maxFiles?: number;    // file
   expr?: Expr; decimals?: number; unit?: string;     // calculated
   text?: Lang;                                       // statement body, consent text
+  minLabel?: Lang; maxLabel?: Lang;                  // linear scale: what the two ends mean ("Not at all" … "Very much")
 };
 export type Appearance = { width?: 'full' | 'half'; placeholder?: Lang; display?: 'radio' | 'dropdown' | 'buttons' | 'checkbox'; rows?: number };
 export type Field = { id: string; type: FieldType; label: Lang; help?: Lang; required?: boolean; config?: FieldConfig; appearance?: Appearance; private?: boolean };
@@ -58,7 +59,14 @@ export const FIELD_TYPES: Record<FieldType, { label: string; kind: Kind; input: 
   file: { label: 'File upload', kind: 'file', input: true, group: 'Files' },
   statement: { label: 'Text block', kind: 'none', input: false, group: 'Layout' },
   calculated: { label: 'Calculated', kind: 'number', input: false, group: 'Number & date' },
+  linear_scale: { label: 'Linear scale', kind: 'number', input: true, group: 'Choice' },
+  rating: { label: 'Rating', kind: 'number', input: true, group: 'Choice' },
+  time: { label: 'Time', kind: 'text', input: true, group: 'Number & date' },
 };
+/** The whole numbers a linear scale or a rating offers (a scale runs from 0 or 1 to 2–10; a rating from 1 to 3–10). */
+export const scaleRange = (f: Field): [number, number] => f.type === 'rating' ? [1, Math.min(10, Math.max(3, f.config?.max ?? 5))]
+  : [f.config?.min === 0 ? 0 : 1, Math.min(10, Math.max(2, f.config?.max ?? 5))];
+export const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 /** Operators that make sense for each kind of answer. */
 export const OPS_FOR: Record<Kind, Op[]> = {
   text: ['equals', 'not_equals', 'contains', 'empty', 'not_empty'],
@@ -306,6 +314,11 @@ export function checkAnswer(f: Field, v: Answer | undefined, required: boolean):
       return null;
     }
     case 'yes_no': return typeof v === 'boolean' ? null : L('Answer yes or no.', 'Répondez oui ou non.', 'أجب بنعم أو لا.');
+    case 'linear_scale': case 'rating': {
+      const [lo, hi] = scaleRange(f), n = num(v);
+      return n !== null && Number.isInteger(n) && n >= lo && n <= hi ? null : L(`Choose a value from ${lo} to ${hi}.`, `Choisissez une valeur de ${lo} à ${hi}.`, `اختر قيمة من ${lo} إلى ${hi}.`);
+    }
+    case 'time': return typeof v === 'string' && TIME.test(v) ? null : L('Enter a time like 14:30.', 'Saisissez une heure comme 14:30.', 'أدخل وقتًا مثل 14:30.');
     case 'consent': return v === true ? null : required ? L('Please give your consent to continue.', 'Veuillez donner votre accord pour continuer.', 'يرجى إعطاء موافقتك للمتابعة.') : null;
     case 'file': {
       if (!Array.isArray(v) || v.some((x) => !x || typeof x !== 'object' || typeof (x as FileRef).id !== 'string')) return L('Upload the file again.', 'Téléversez le fichier à nouveau.', 'ارفع الملف مرة أخرى.');
@@ -421,6 +434,8 @@ export function analyze(def: FormDef): Issue[] {
     }
     if (c.minLength !== undefined && c.maxLength !== undefined && c.minLength > c.maxLength) err('range', `${name(f.id)}: the minimum length is above the maximum.`, ref);
     if (c.min !== undefined && c.max !== undefined && c.min > c.max) err('range', `${name(f.id)}: the minimum is above the maximum.`, ref);
+    if (f.type === 'linear_scale' && ((c.min !== undefined && c.min !== 0 && c.min !== 1) || (c.max !== undefined && (c.max < 2 || c.max > 10 || !Number.isInteger(c.max))))) err('range', `${name(f.id)}: a scale starts at 0 or 1 and ends between 2 and 10.`, ref);
+    if (f.type === 'rating' && c.max !== undefined && (c.max < 3 || c.max > 10 || !Number.isInteger(c.max))) err('range', `${name(f.id)}: a rating has 3 to 10 stars.`, ref);
     if (c.minDate && c.maxDate && c.minDate > c.maxDate) err('range', `${name(f.id)}: the earliest date is after the latest.`, ref);
     if (f.type === 'calculated') {
       if (c.expr === undefined) err('no_expr', `${name(f.id)} has no calculation.`, ref);

@@ -1,7 +1,7 @@
 // One question as applicants will see it. Used by the builder canvas (edit and test modes); the public form (phase 3)
 // renders the same structure in plain HTML. Texts are React text nodes, so nothing an editor types is ever run as HTML.
 import type { Answer, Field, FileRef, Lang } from '../../server/modules/apply/engine.ts';
-import { FILE_TYPES, t } from '../../server/modules/apply/engine.ts';
+import { FILE_TYPES, scaleRange, t } from '../../server/modules/apply/engine.ts';
 
 export type Lng = 'en' | 'fr' | 'ar';
 const YES: Record<Lng, [string, string]> = { en: ['Yes', 'No'], fr: ['Oui', 'Non'], ar: ['نعم', 'لا'] };
@@ -35,6 +35,18 @@ export function FieldView({ f, value, set, lang, error, required, value2, onLabe
     case 'number':
       control = <input className="input fv-num" {...common} type="number" inputMode="decimal" min={c.min} max={c.max} step={c.step ?? 'any'} placeholder={ph}
         value={typeof value === 'number' || typeof value === 'string' ? value : ''} onChange={(e) => set?.(e.target.value === '' ? null : Number(e.target.value))} />; break;
+    case 'time':
+      control = <input className="input fv-date" {...common} type="time" value={typeof value === 'string' ? value : ''} onChange={(e) => set?.(e.target.value || null)} />; break;
+    case 'linear_scale': case 'rating': {
+      const [lo, hi] = scaleRange(f), n = typeof value === 'number' ? value : null;
+      const nums = Array.from({ length: hi - lo + 1 }, (_, i) => lo + i);
+      control = <div className={`fv-scale${f.type === 'rating' ? ' fv-stars' : ''}`} role="radiogroup" aria-labelledby={`${id}-l`} aria-describedby={desc}>
+        {f.type === 'linear_scale' && t(c.minLabel, lang) && <span className="fv-scale-end">{t(c.minLabel, lang)}</span>}
+        {nums.map((x) => <label key={x} className={f.type === 'rating' ? (n !== null && x <= n ? 'on' : '') : n === x ? 'on' : ''} title={String(x)}>
+          <input type="radio" name={id} disabled={ro} checked={n === x} onChange={() => set?.(x)} aria-label={String(x)} /><span>{f.type === 'rating' ? '★' : x}</span></label>)}
+        {f.type === 'linear_scale' && t(c.maxLabel, lang) && <span className="fv-scale-end">{t(c.maxLabel, lang)}</span>}</div>;
+      break;
+    }
     case 'date':
       control = <input className="input fv-date" {...common} type="date" min={c.minDate} max={c.maxDate} value={typeof value === 'string' ? value : ''} onChange={(e) => set?.(e.target.value || null)} />; break;
     case 'single_choice': {

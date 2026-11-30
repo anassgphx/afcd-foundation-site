@@ -1,7 +1,7 @@
 // AFCD Apply public form (built to ../assets/apply.js by `npm run build:apply`). Renders the call's published form with
 // the same engine the server runs, saves a draft as the applicant types, and never says "submitted" unless the server
 // answered with a reference. Plain DOM, text nodes only: nothing from the form or the server is inserted as HTML.
-import { evaluate, FIELD_TYPES, FILE_TYPES, t, validate, wordCount, type Answers, type Field, type FileRef, type FormDef, type Lang } from '../server/modules/apply/engine.ts';
+import { evaluate, FIELD_TYPES, FILE_TYPES, scaleRange, t, validate, wordCount, type Answers, type Field, type FileRef, type FormDef, type Lang } from '../server/modules/apply/engine.ts';
 
 import { daysLeftText } from './days-left.ts';
 type Lng = 'en' | 'fr' | 'ar';
@@ -294,6 +294,25 @@ function boot() {
       case 'date':
         control = h('input', { id, className: 'ap-input ap-short', type: 'date', min: c.minDate, max: c.maxDate, 'aria-describedby': describedby, value: typeof val === 'string' ? val : '' });
         control.addEventListener('change', (e) => set((e.target as HTMLInputElement).value || null)); break;
+      case 'time':
+        control = h('input', { id, className: 'ap-input ap-short', type: 'time', 'aria-describedby': describedby, value: typeof val === 'string' ? val : '' });
+        control.addEventListener('change', (e) => set((e.target as HTMLInputElement).value || null)); break;
+      case 'linear_scale': case 'rating': {
+        // one radio per whole number; a rating shows stars filled up to the choice
+        const [lo, hi] = scaleRange(f), star = f.type === 'rating';
+        const labels: HTMLLabelElement[] = [];
+        const paint = (n: number | null) => labels.forEach((l, i) => l.classList.toggle('on', n !== null && (star ? lo + i <= n : lo + i === n)));
+        for (let n = lo; n <= hi; n++) {
+          const r = h('input', { type: 'radio', name: id, value: String(n), checked: val === n, 'aria-label': star ? `${n} / ${hi}` : String(n) });
+          r.addEventListener('change', () => { set(n); paint(n); });
+          labels.push(h('label', { className: 'ap-scale-o' }, r, h('span', { 'aria-hidden': 'true' }, star ? '★' : String(n))) as HTMLLabelElement);
+        }
+        control = h('div', { className: `ap-scale${star ? ' ap-stars' : ''}`, role: 'radiogroup', 'aria-labelledby': `${id}-l`, 'aria-describedby': describedby, id },
+          !star && t(c.minLabel, lang) ? h('span', { className: 'ap-scale-end' }, t(c.minLabel, lang)) : null, ...labels,
+          !star && t(c.maxLabel, lang) ? h('span', { className: 'ap-scale-end' }, t(c.maxLabel, lang)) : null);
+        paint(typeof val === 'number' ? val : null);
+        break;
+      }
       case 'single_choice':
         if (a.display === 'dropdown') {
           control = h('select', { id, className: 'ap-input', 'aria-describedby': describedby }, h('option', { value: '' }, u('choose')), ...(c.options ?? []).map((o) => h('option', { value: o.value, selected: val === o.value }, t(o.label, lang))));

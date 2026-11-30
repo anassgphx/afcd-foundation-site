@@ -1,14 +1,14 @@
 // AFCD Apply → a call's participants: the applicants whose "Selected" decision was approved, taken straight from their
 // applications (nothing typed again), optionally with the waiting list. Studio shows them as a list to export or print;
 // answers are written with the labels of the form version each person answered. Sensitive answers and files are left out.
-import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import type { DB } from '../../db/client.ts';
 import type { Actor } from '../../audit.ts';
 import { audit } from '../../audit.ts';
 import { applyCalls, applyFormVersions, applySubmissions } from '../../db/schema.ts';
 import { AppError } from '../../http.ts';
-import type { Field, FormDef } from './engine.ts';
+import { applicantField, type Field, type FormDef } from './engine.ts';
 import { answer } from './export.ts';
 import { columnsFor } from './responses.ts';
 
@@ -35,7 +35,9 @@ export async function participants(db: DB, callId: string) {
     }
     return { id: s.id, reference: s.reference, name: s.applicantName, email: s.applicantEmail, status: s.status as 'selected' | 'waitlisted', lang: s.lang, values };
   });
-  return { call, columns: columns.map(({ key, label, type, page, removed }) => ({ key, label, type, page, removed: !!removed })),
+  const [latest] = await db.select({ definition: applyFormVersions.definition }).from(applyFormVersions).where(eq(applyFormVersions.callId, callId)).orderBy(desc(applyFormVersions.number)).limit(1);
+  const phone = latest ? applicantField(latest.definition as FormDef, 'phone') : undefined;
+  return { call, phoneKey: phone && columns.some((c) => c.key === phone.id) ? phone.id : null, columns: columns.map(({ key, label, type, page, removed }) => ({ key, label, type, page, removed: !!removed })),
     selected: out.filter((r) => r.status === 'selected'), waitlisted: out.filter((r) => r.status === 'waitlisted') };
 }
 

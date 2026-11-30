@@ -9,6 +9,7 @@ import type { Answers, Field, FormDef } from '../../server/modules/apply/engine.
 import { FIELD_TYPES, evaluate, optionLabel, t } from '../../server/modules/apply/engine.ts';
 import { APP_STATUS, EligBadge } from './Submissions.tsx';
 import './evaluation.css';
+import { StatusBadge } from './badges.tsx';
 
 type Criterion = { id: string; label: string; description?: string; weight: number; min: number; max: number; commentRequired?: boolean };
 type Settings = { mode: 'single' | 'double' | 'committee' | 'panel' | 'consensus'; reviewersPerApplication: number; blind: boolean; disagreementPoints: number };
@@ -24,10 +25,10 @@ export function CallPicker({ value, onChange, withSubmissions = true }: { value:
 
 /** A call's Reviews tab: who reviews what and how far they are, and the scoring rubric. */
 export function CallReviews({ callId }: { callId: string }) {
-  const [tab, setTab] = useState(() => new URLSearchParams(location.search).get('tab') === 'rubric' ? 'rubric' : 'progress');
+  const [tab, setTab] = useState(() => { const q = new URLSearchParams(location.search).get('tab'); return q === 'rubric' || q === 'ranking' ? q : 'progress'; });
   return <section className="card ev-card">
-    <div className="ev-bar"><div className="in-tabs ev-tabs" role="tablist">{[['progress', 'Reviewers & progress'], ['rubric', 'Scoring rubric']].map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div></div>
-    {tab === 'rubric' ? <RubricEditor key={callId} callId={callId} /> : <Progress key={callId} callId={callId} />}
+    <div className="ev-bar"><div className="in-tabs ev-tabs" role="tablist">{[['progress', 'Reviewers & progress'], ['ranking', 'Ranking'], ['rubric', 'Scoring rubric']].map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div></div>
+    {tab === 'rubric' ? <RubricEditor key={callId} callId={callId} /> : tab === 'ranking' ? <Ranking key={callId} callId={callId} /> : <Progress key={callId} callId={callId} />}
   </section>;
 }
 
@@ -123,6 +124,45 @@ function Progress({ callId }: { callId: string }) {
       <div className="modal-b stack"><p style={{ margin: 0 }}>Each application gets the rubric’s number of reviewers, least busy first; nobody is assigned twice to the same application.</p>
         {pool.length ? pool.map((u) => <label key={u.id} className="ap-check"><input type="checkbox" checked={revs.has(u.id)} onChange={(e) => setRevs((x) => { const n = new Set(x); if (e.target.checked) n.add(u.id); else n.delete(u.id); return n; })} />{u.name} <small className="muted">{u.email}</small></label>)
           : <p className="muted">No users can review yet. Give someone the Application Reviewer role in Users &amp; roles.</p>}</div></Modal>}
+  </div>;
+}
+
+/** The call's applications ranked by their mean final score (ties share a rank), with how complete each one's reviewing
+ *  is: final reviews out of those assigned (conflicts left out). Withdrawn applications are left out; unscored ones come
+ *  last. Ranking informs the decision; it never decides. */
+function Ranking({ callId }: { callId: string }) {
+  const toast = useToast();
+  const [p, setP] = useState<Prog | null>(null);
+  const [only, setOnly] = useState<'all' | 'complete'>('all');
+  useEffect(() => { api<Prog>(`/apply/calls/${callId}/evaluation`).then(setP).catch((e) => toast(e.message, true)); }, [callId]);
+  if (!p) return <Loading />;
+  const rows = p.applications.filter((a) => a.status !== 'withdrawn').map((a) => {
+    const counted = a.reviews.filter((r) => r.status !== 'conflict');
+    const finals = counted.filter((r) => r.status === 'final').length;
+    return { ...a, assigned: counted.length, finals, complete: counted.length > 0 && finals === counted.length };
+  });
+  const scored = rows.filter((r) => r.scoreBp !== null).sort((a, b) => b.scoreBp! - a.scoreBp! || a.reference.localeCompare(b.reference));
+  const unscored = rows.filter((r) => r.scoreBp === null).sort((a, b) => a.reference.localeCompare(b.reference));
+  const rankOf = new Map<string, number>(); scored.forEach((r, i) => rankOf.set(r.id, i > 0 && scored[i - 1].scoreBp === r.scoreBp ? rankOf.get(scored[i - 1].id)! : i + 1));
+  const list = [...scored, ...unscored].filter((r) => only === 'all' || r.complete);
+  const complete = rows.filter((r) => r.complete).length, assignedAny = rows.filter((r) => r.assigned > 0).length;
+  return <div className="ev-pad stack">
+    <div className="rk-sum">
+      <div><b>{complete}</b><small>of {rows.length} fully reviewed</small></div>
+      <div><b>{scored.length}</b><small>with a score</small></div>
+      <div><b>{rows.length - assignedAny}</b><small>not assigned yet</small></div>
+      <span style={{ flex: 1 }} />
+      <div className="rs-seg" role="radiogroup" aria-label="Which applications">{([['all', 'All'], ['complete', 'Fully reviewed only']] as const).map(([k, l]) => <button key={k} type="button" role="radio" aria-checked={only === k} className={only === k ? 'on' : ''} onClick={() => setOnly(k)}>{l}</button>)}</div>
+    </div>
+    {!list.length ? <p className="muted">{rows.length ? 'No application is fully reviewed yet.' : 'No applications yet.'}</p> : <div className="sb-scroll"><table className="table sb-table rk-t"><thead><tr>
+      <th className="r">Rank</th><th>Application</th><th>Stage</th><th>Reviews</th><th className="r">Score</th></tr></thead><tbody>
+      {list.map((a) => <tr key={a.id}>
+        <td className="r rk-rank">{rankOf.get(a.id) ?? '—'}</td>
+        <td><Link to={`/studio/apply/applicants/${a.id}`} className="mono sb-ref">{a.reference}</Link><small>{a.applicantName}</small></td>
+        <td><StatusBadge category="stage" status={a.status} size="sm" /></td>
+        <td>{a.assigned ? <span className="rk-done"><span className="rk-meter" aria-hidden="true"><i style={{ width: `${(a.finals / a.assigned) * 100}%` }} /></span><small>{a.finals} of {a.assigned} final</small></span> : <small className="muted">Not assigned</small>}</td>
+        <td className="r"><b>{pts(a.scoreBp)}</b>{a.disagreement && <small className="ev-flag" title="Reviewers are further apart than the threshold">Disagreement</small>}</td></tr>)}</tbody></table></div>}
+    <p className="muted rk-note">Ranked by the mean of final reviews. Equal scores share a rank. The ranking informs the decision; decisions are still proposed and approved.</p>
   </div>;
 }
 

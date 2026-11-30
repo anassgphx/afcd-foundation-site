@@ -12,6 +12,7 @@ import { AppError } from '../../http.ts';
 import { audit, type Actor } from '../../audit.ts';
 import { filePath } from './files.ts';
 import { STAGES } from './stages.ts';
+import { applicantField, type FormDef } from './engine.ts';
 import { within } from './access.ts';
 
 type Me = NonNullable<Actor>;
@@ -232,6 +233,47 @@ export async function addNote(db: DB, me: Me, id: string, raw: unknown) {
   await db.insert(applySubmissionEvents).values({ submissionId: s.id, actorId: me.id, kind: 'note', body: b.data.body });
   await audit(db, me, 'apply.submission.note', { type: 'apply_submission', id: s.id }, `Note on ${s.reference}`);   // never the note text
   return { ok: true };
+}
+
+// ---------------------------------------------------------------- Correcting the applicant's details
+const EMAIL_RE = /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[a-z]{2,}$/i;
+const PHONE_RE = /^\+?[0-9][0-9 ().-]{5,24}$/;
+const correctSchema = z.object({ name: z.string().trim().min(2, 'Write the full name.').max(200).optional(), email: z.string().trim().toLowerCase().max(200).optional(),
+  phone: z.string().trim().max(40).optional(), reason: z.string().trim().min(3, 'Say why (for the record).').max(1000) }).strict();
+
+/** Staff correct the applicant's name, email or phone (a typo, a changed number). The answer in the application changes
+ *  with it, the previous value is kept in the activity, emails still waiting to be sent go to the corrected address, and
+ *  the audit log records which details changed (never the values). Not while the application is in the bin. */
+export async function correctApplicant(db: DB, me: Me, id: string, raw: unknown) {
+  const b = correctSchema.safeParse(raw);
+  if (!b.success) throw new AppError(422, 'Some fields need attention.', b.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })));
+  if (b.data.email !== undefined && !EMAIL_RE.test(b.data.email)) throw new AppError(422, 'Enter a valid email address.', [{ path: 'email', message: 'Enter a valid email address.' }]);
+  if (b.data.phone !== undefined && b.data.phone !== '' && !PHONE_RE.test(b.data.phone)) throw new AppError(422, 'Enter a valid phone number.', [{ path: 'phone', message: 'Enter a valid phone number.' }]);
+  const s = live(await load(db, id));
+  const [v] = await db.select({ definition: applyFormVersions.definition }).from(applyFormVersions).where(eq(applyFormVersions.id, s.versionId));
+  const def = v.definition as unknown as FormDef;
+  const answers = { ...(s.answers as Record<string, unknown>) };
+  const changes: Record<string, { from: string; to: string }> = {};
+  for (const role of ['name', 'email', 'phone'] as const) {
+    const to = b.data[role];
+    if (to === undefined) continue;
+    const f = applicantField(def, role);
+    const from = role === 'name' ? s.applicantName : role === 'email' ? s.applicantEmail : f && typeof answers[f.id] === 'string' ? String(answers[f.id]) : '';
+    if (from === to) continue;
+    if (!f && role === 'phone') throw new AppError(422, 'This form has no phone question to correct.', [{ path: 'phone', message: 'No phone question.' }]);
+    if (f) { if (to === '') delete answers[f.id]; else answers[f.id] = to; }
+    changes[role] = { from, to };
+  }
+  const fields = Object.keys(changes);
+  if (!fields.length) throw new AppError(422, 'Nothing changed.');
+  await db.transaction(async (tx) => {
+    await tx.update(applySubmissions).set({ answers, ...(changes.name ? { applicantName: changes.name.to } : {}), ...(changes.email ? { applicantEmail: changes.email.to } : {}), updatedAt: new Date() })
+      .where(eq(applySubmissions.id, s.id));
+    if (changes.email) await tx.update(applyMessages).set({ toEmail: changes.email.to }).where(and(eq(applyMessages.submissionId, s.id), eq(applyMessages.status, 'queued')));
+    await tx.insert(applySubmissionEvents).values({ submissionId: s.id, actorId: me.id, kind: 'corrected', body: b.data.reason, meta: { changes } });
+    await audit(tx, me, 'apply.submission.correct', { type: 'apply_submission', id: s.id }, `Corrected the ${fields.join(', ')} of ${s.reference}`, { fields });   // never the values
+  });
+  return { ok: true, changed: fields };
 }
 
 // ---------------------------------------------------------------- Bin

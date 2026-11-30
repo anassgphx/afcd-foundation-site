@@ -12,7 +12,7 @@ import { audit } from '../../audit.ts';
 import { ipSalt } from '../forms/service.ts';
 import { deliver } from '../inbox/mail.ts';
 import { compose } from '../settings/email-layout.ts';
-import { allFields, choiceList, FIELD_TYPES, FILE_TYPES, t, TIME, validate, type Answers, type FileRef, type FormDef } from './engine.ts';
+import { allFields, applicantField, choiceList, FIELD_TYPES, FILE_TYPES, t, TIME, validate, type Answers, type FileRef, type FormDef } from './engine.ts';
 import { detect, MAX_DRAFT_BYTES, MAX_DRAFT_FILES, removeStored, safeName, store } from './files.ts';
 import { queueReceipt } from './messages.ts';
 
@@ -319,13 +319,11 @@ export async function purgeExpiredDrafts(db: DB, cfg: Config, now = new Date()) 
 }
 
 // ---------------------------------------------------------------- Submit
-/** Who the application is from, for staff lists and search: the form's first email question, and its name question
- *  (an ID such as full_name or contact_name, else the first required short text). */
+/** Who the application is from, for staff lists and search: the questions marked as the applicant's name and email
+ *  (applicantField), or for older forms the usual guess. */
 export function applicantOf(def: FormDef, answers: Answers) {
-  const fields = allFields(def);
-  const email = fields.find((f) => f.type === 'email' && typeof answers[f.id] === 'string');
-  const name = fields.find((f) => /(^|_)(full_name|name|contact_name)$/.test(f.id) && typeof answers[f.id] === 'string')
-    ?? fields.find((f) => f.type === 'short_text' && f.required && typeof answers[f.id] === 'string');
+  const has = (f: { id: string } | undefined) => (f && typeof answers[f.id] === 'string' ? f : undefined);
+  const email = has(applicantField(def, 'email')), name = has(applicantField(def, 'name'));
   return { name: name ? String(answers[name.id]).slice(0, 200) : '', email: email ? String(answers[email.id]).trim().toLowerCase().slice(0, 200) : '' };
 }
 

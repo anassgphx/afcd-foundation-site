@@ -9,7 +9,7 @@ import { api, del, post, ApiError } from '../api.ts';
 import { Icon, Link, Modal, fmtDate, useCan, useMe, useToast } from '../ui.tsx';
 import { Loading } from '../pages/Dashboard.tsx';
 import type { Answers, Field, FileRef, FormDef } from '../../server/modules/apply/engine.ts';
-import { FIELD_TYPES, evaluate, optionLabel, t } from '../../server/modules/apply/engine.ts';
+import { FIELD_TYPES, applicantField, evaluate, optionLabel, t } from '../../server/modules/apply/engine.ts';
 import { StatusBadge, stageLabel } from './badges.tsx';
 import { MessagesTable } from './Communications.tsx';
 import { Composer } from './Composer.tsx';
@@ -117,7 +117,7 @@ export function ApplicationDrawer({ id, ids, onClose, onNav, onChanged }: { id: 
         <button key={x} type="button" role="tab" aria-selected={tab === x} className={tab === x ? 'on' : ''} onClick={() => setTab(x)}><small>{String(i + 1).padStart(2, '0')}</small>{x}{x === 'Documents' && d ? <em>{d.files.length}</em> : null}{x === 'Decision' && proposed ? <i className="adr-ping" aria-label="waiting" /> : null}</button>)}</nav>
       <div className="adr-body">
         {err ? <div className="notice n-warn"><div>{err}</div></div> : !d ? <Loading /> : <>
-          {tab === 'Overview' && <Overview d={d} decision={decision} />}
+          {tab === 'Overview' && <Overview d={d} decision={decision} manage={manage && !(d as { deletedAt?: string | null }).deletedAt} onDone={changed} />}
           {tab === 'Answers' && <AnswersView d={d} />}
           {tab === 'Documents' && <Documents d={d} />}
           {tab === 'Eligibility' && <Eligibility d={d} manage={manage} onDone={changed} />}
@@ -167,7 +167,9 @@ function MoveDialog({ d, to, onClose, onDone }: { d: Detail; to: string; onClose
 }
 
 // ---------------------------------------------------------------- tabs
-function Overview({ d, decision }: { d: Detail; decision: string }) {
+function Overview({ d, decision, manage, onDone }: { d: Detail; decision: string; manage: boolean; onDone: (m: string) => Promise<void> | void }) {
+  const [fix, setFix] = useState(false);
+  const phoneF = applicantField(d.version.definition, 'phone'), phone = phoneF && typeof d.answers[phoneF.id] === 'string' ? String(d.answers[phoneF.id]) : '';
   const stageAt = OUTCOME[d.status] ? 4 : d.status === 'withdrawn' ? -1 : ['submitted', 'eligibility_review', 'under_evaluation', 'shortlisted'].indexOf(d.status === 'interview' ? 'shortlisted' : d.status);
   const last = d.events[0];
   return <div className="adr-grid">
@@ -182,9 +184,10 @@ function Overview({ d, decision }: { d: Detail; decision: string }) {
       <dt>Form</dt><dd>Version {d.version.number} · {({ en: 'English', fr: 'French', ar: 'Arabic' } as Record<string, string>)[d.lang] ?? d.lang}</dd>
       <dt>Last activity</dt><dd>{last ? `${fmtDate(last.createdAt)} · ${last.actorName ?? 'Applicant'}` : '—'}</dd>
     </dl></section>
-    <section className="adr-card"><h3>Applicant</h3><dl className="adr-kv">
+    <section className="adr-card"><div className="adr-card-h"><h3>Applicant</h3>{manage && <button type="button" className="btn btn-sm btn-ghost" onClick={() => setFix(true)}>Correct details</button>}</div><dl className="adr-kv">
       <dt>Name</dt><dd>{d.applicantName || <span className="muted">Not given</span>}</dd>
       <dt>Email</dt><dd>{d.applicantEmail ? <a href={`mailto:${d.applicantEmail}`}>{d.applicantEmail}</a> : <span className="muted">Not given</span>}</dd>
+      {phoneF && <><dt>Phone</dt><dd>{phone ? <a href={`tel:${phone.replace(/[^+0-9]/g, '')}`}>{phone}</a> : <span className="muted">Not given</span>}</dd></>}
       <dt>Consent</dt><dd>{d.consent.length ? `${d.consent.length} given, ${fmtDate(d.consent[0].at)}` : <span className="muted">None recorded</span>}</dd>
     </dl></section>
     <section className="adr-card"><h3>Where it stands</h3><dl className="adr-kv">
@@ -194,6 +197,7 @@ function Overview({ d, decision }: { d: Detail; decision: string }) {
       <dt>Decision</dt><dd><StatusBadge category="decision" status={decision} /></dd>
     </dl></section>
     {d.call.places ? <section className="adr-card"><h3>Places</h3><p className="adr-big">{d.call.selected} <small>of {d.call.places} selected</small></p></section> : null}
+  {fix && <CorrectDialog d={d} phone={phone} hasPhone={!!phoneF} onClose={() => setFix(false)} onDone={async (m) => { setFix(false); await onDone(m); }} />}
   </div>;
 }
 
@@ -374,12 +378,36 @@ function DecisionTab({ d, outbox, me, role, onDone, onEmail }: { d: Detail; outb
 
 function Activity({ d, manage, onDone }: { d: Detail; manage: boolean; onDone: (m: string) => void }) {
   const [note, setNote] = useState(''); const [busy, setBusy] = useState(false); const toast = useToast();
-  const EV: Record<string, string> = { email: 'Email', decision: 'Decision', submitted: 'Submitted by the applicant', status: 'Stage changed', eligibility: 'Eligibility', note: 'Note', download: 'Document opened', edited: 'Changed by the applicant' };
+  const EV: Record<string, string> = { email: 'Email', decision: 'Decision', submitted: 'Submitted by the applicant', status: 'Stage changed', eligibility: 'Eligibility', note: 'Note', download: 'Document opened', edited: 'Changed by the applicant', corrected: 'Details corrected' };
   const label = (fid: string) => t(d.version.definition.pages.flatMap((p) => p.fields).find((x) => x.id === fid)?.label) || fid;
-  const what = (e: Detail['events'][number]) => e.kind === 'edited' ? (((e.meta?.fields as string[] | undefined) ?? []).map(label).join(', ') || 'no answer changed') : e.kind === 'status' ? `${stageLabel(e.fromValue ?? '')} → ${stageLabel(e.toValue ?? '')}` : e.kind === 'decision' ? (e.toValue ?? '').replace(':', ' · ').replace('_', ' ') : e.kind === 'eligibility' ? `${e.fromValue ?? ''} → ${e.toValue ?? ''}`.replace(/_/g, ' ') : e.kind === 'download' ? String(e.meta?.name ?? '') : '';
+  const what = (e: Detail['events'][number]) => e.kind === 'corrected' ? Object.entries((e.meta?.changes ?? {}) as Record<string, { from: string; to: string }>).map(([k, c]) => `${k} “${c.from || '—'}” → “${c.to || '—'}”`).join('; ') : e.kind === 'edited' ? (((e.meta?.fields as string[] | undefined) ?? []).map(label).join(', ') || 'no answer changed') : e.kind === 'status' ? `${stageLabel(e.fromValue ?? '')} → ${stageLabel(e.toValue ?? '')}` : e.kind === 'decision' ? (e.toValue ?? '').replace(':', ' · ').replace('_', ' ') : e.kind === 'eligibility' ? `${e.fromValue ?? ''} → ${e.toValue ?? ''}`.replace(/_/g, ' ') : e.kind === 'download' ? String(e.meta?.name ?? '') : '';
   return <section className="adr-card">
     {manage && <div className="adr-note-f"><textarea className="textarea" rows={2} maxLength={5000} placeholder="Internal note (never shown to the applicant)" value={note} onChange={(e) => setNote(e.target.value)} />
       <button type="button" className="btn btn-sm" disabled={!note.trim() || busy} onClick={async () => { setBusy(true); try { await post(`/apply/submissions/${d.id}/notes`, { body: note.trim() }); setNote(''); onDone('Note added'); } catch (e) { toast(errText(e), true); } finally { setBusy(false); } }}>Add note</button></div>}
     <ol className="timeline">{d.events.map((e) => <li key={e.id}><b>{EV[e.kind] ?? e.kind}{what(e) ? `: ${what(e)}` : ''}</b>{e.body && <q>{e.body}</q>}<small>{e.actorName ?? (e.kind === 'submitted' || e.kind === 'edited' ? 'Applicant' : 'System')} · {fmtDate(e.createdAt)}</small></li>)}</ol>
   </section>;
+}
+
+/** Staff correct the applicant's name, email or phone. The previous values stay in the activity; a reason is required. */
+function CorrectDialog({ d, phone, hasPhone, onClose, onDone }: { d: Detail; phone: string; hasPhone: boolean; onClose: () => void; onDone: (m: string) => Promise<void> | void }) {
+  const [f, setF] = useState({ name: d.applicantName, email: d.applicantEmail, phone, reason: '' });
+  const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
+  const body = { ...(f.name.trim() !== d.applicantName ? { name: f.name.trim() } : {}), ...(f.email.trim().toLowerCase() !== d.applicantEmail ? { email: f.email.trim() } : {}),
+    ...(hasPhone && f.phone.trim() !== phone ? { phone: f.phone.trim() } : {}) };
+  const changed = Object.keys(body).length > 0;
+  async function save() {
+    setBusy(true); setErr('');
+    try { const r = await post<{ changed: string[] }>(`/apply/submissions/${d.id}/applicant`, { ...body, reason: f.reason.trim() }); await onDone(`Corrected: ${r.changed.join(', ')}. The previous values are in the activity.`); }
+    catch (e) { setErr(e instanceof ApiError && e.details?.length ? e.details.map((x) => x.message).join(' ') : (e as Error).message); } finally { setBusy(false); }
+  }
+  return <Modal size="sm" title={`Correct the details of ${d.reference}`} onClose={() => !busy && onClose()} footer={<><button className="btn" onClick={onClose} disabled={busy}>Cancel</button>
+    <button className="btn btn-primary" disabled={busy || !changed || f.reason.trim().length < 3} onClick={save}>{busy ? 'Saving…' : 'Save the correction'}</button></>}>
+    <div className="modal-b stack">
+      <label className="field"><span>Full name</span><input className="input" value={f.name} maxLength={200} onChange={(e) => setF({ ...f, name: e.target.value })} /></label>
+      <label className="field"><span>Email</span><input className="input" type="email" value={f.email} maxLength={200} onChange={(e) => setF({ ...f, email: e.target.value })} /></label>
+      {hasPhone && <label className="field"><span>Phone</span><input className="input" type="tel" value={f.phone} maxLength={40} onChange={(e) => setF({ ...f, phone: e.target.value })} /></label>}
+      <label className="field"><span>Why (kept in the activity)</span><input className="input" value={f.reason} maxLength={1000} placeholder="For example: the applicant wrote to us with the right address" onChange={(e) => setF({ ...f, reason: e.target.value })} /></label>
+      <small className="muted">The answer in the application changes too, and emails still waiting to be sent go to the corrected address. The applicant is not told.</small>
+      {err && <div className="notice n-warn" role="alert"><div>{err}</div></div>}
+    </div></Modal>;
 }

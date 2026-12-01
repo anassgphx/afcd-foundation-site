@@ -224,3 +224,14 @@
 .fb-sec b { display: grid; place-items: center; min-width: 20px; height: 20px; border-radius: 50%; background: var(--sunken); font-size: 11px; color: var(--ink); }
 .fb-sec:hover { border-color: var(--ink); color: var(--ink); }
 .fb-sec:focus-visible { outline: none; box-shadow: var(--focus); }
+
+/* problems list: fix broken rules in one click */
+.fb-fixall { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 6px; padding: 8px 10px; border-radius: var(--r-sm); background: #FEF2F2; border: 1px solid #FECACA; color: #7F1D1D; font-size: var(--fs-sm); }
+.fb-issue-row { display: flex; align-items: center; gap: 6px; }
+.fb-issue-row .fb-issue { flex: 1; min-width: 0; }
+.fb-issue-x { flex: none; white-space: nowrap; }
+.fb-issue-row .fb-issue { text-align: left; padding: 8px 10px; border: 0; background: none; border-radius: var(--r-sm); font: inherit; font-size: 13px; color: var(--ink); cursor: pointer; }
+.fb-issue-row .fb-issue:hover { background: var(--sunken); }
+.fb-issue-row .fb-issue:focus-visible { outline: none; box-shadow: var(--focus); }
+.fb-issues-wrap .fb-pop { width: min(480px, calc(100vw - 32px)); }
+@media (max-width: 1100px) { .fb-issues-wrap .fb-pop { right: auto; left: 0; } }

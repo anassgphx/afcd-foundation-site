@@ -432,6 +432,12 @@ function condFields(c: Cond, out: string[] = [], depth = 0): string[] {
   else out.push(c.field);
   return out;
 }
+/** The rules that check or change this question (or page): deleting it would leave them pointing to nothing. */
+export function rulesUsing(def: FormDef, id: string): Rule[] {
+  return def.rules.filter((r) => condFields(r.when).includes(id) || r.then.some((a) => ('target' in a && a.target.id === id) || ('field' in a && a.field === id) || (a.type === 'skip_to' && (a.from === id || a.to === id))));
+}
+/** Rules flagged as pointing to a question or page that no longer exists. */
+export const brokenRuleIds = (issues: Issue[]) => [...new Set(issues.filter((i) => i.ref?.kind === 'rule' && (i.code === 'missing_ref' || i.code === 'missing_target')).map((i) => i.ref!.id))];
 function exprFields(e: Expr, out: string[] = [], depth = 0): string[] {
   if (depth > 20 || typeof e === 'number') return out;
   if ('field' in e && !('op' in e)) out.push(e.field);

@@ -14,7 +14,7 @@ import { DeleteCall, PurgeCall } from './Calls.tsx';
 import './submissions.css';
 
 export const STAGES: { key: string; label: string; statuses: string[]; hint: string }[] = [
-  { key: 'all', label: 'All', statuses: [], hint: 'Every application, newest first.' },
+  { key: 'all', label: 'All', statuses: [], hint: '' },
   { key: 'new', label: 'New', statuses: ['submitted'], hint: 'Arrived and not looked at yet. Check eligibility, or send eligible ones to review.' },
   { key: 'eligibility', label: 'Eligibility', statuses: ['eligibility_review'], hint: 'Being checked against the call’s conditions. Correct the automatic result on the application if needed.' },
   { key: 'review', label: 'In review', statuses: ['under_evaluation'], hint: 'With reviewers, ranked by their mean score. Shortlist the strongest when the scores are in.' },
@@ -133,13 +133,14 @@ function Pipeline({ call, fixed, bin = false, setBin, stage: key, setStage, q, s
   return <>
     <nav className="pl-stages" aria-label="Pipeline stages">
       {STAGES.map((s, i) => { const n = stageCount(counts, s.statuses); const on = !bin && s.key === stage.key;
-        return <button key={s.key} type="button" className={`pl-stage s-${s.key}${on ? ' on' : ''}`} aria-current={on ? 'step' : undefined} onClick={() => { setBin?.(false); setStage(s.key); }}>
-          <small>{s.key === 'all' ? 'Everything' : s.key === 'withdrawn' ? 'Finished' : `Step ${i}`}</small><span><b>{s.label}</b><em>{n ?? '·'}</em></span></button>; })}
+        return <button key={s.key} type="button" className={`pl-stage s-${s.key}${on ? ' on' : ''}`} aria-current={on ? 'step' : undefined} onClick={() => { setBin?.(false); setStage(s.key); }}
+          title={s.key === 'all' || s.key === 'withdrawn' ? s.label : `Step ${i}: ${s.label}`}>
+          <span className="apl-lbl"><i className="apl-dot" aria-hidden="true" />{s.label}</span><b className="apl-n">{n ?? '·'}</b></button>; })}
     </nav>
     {!ranked && !decisions && <div className="pl-tools">
-      <input className="input" type="search" placeholder="Reference, name or email" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search applications" />
+      <label className="apl-search"><Icon n="search" width={16} height={16} /><input className="input" type="search" placeholder="Search by name, email or reference" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search applications" /></label>
       <select className="select" value={eligibility} onChange={(e) => setEligibility(e.target.value)} aria-label="Eligibility"><option value="">Any eligibility</option>{Object.entries(ELIG).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
-      {counts && counts.drafts > 0 && <small className="muted">{counts.drafts} draft{counts.drafts === 1 ? '' : 's'} started, not submitted yet</small>}
+      {counts && counts.drafts > 0 && <span className="apl-chip" title="Started, not submitted yet"><Icon n="clock" width={13} height={13} />{counts.drafts} draft{counts.drafts === 1 ? '' : 's'} in progress</span>}
       {setBin && (bin || (counts?.deleted ?? 0) > 0) && <button type="button" className={`btn btn-sm pl-bin${bin ? ' on' : ''}`} aria-pressed={bin} onClick={() => setBin(!bin)}>{bin ? 'Back to applicants' : `Deleted (${counts?.deleted ?? 0})`}</button>}
     </div>}
     {bin ? <SubmissionsTable bin call={call} onChanged={changed} onOpen={openApp} onRows={setIds} reloadKey={gen} status="" eligibility={eligibility} q={q}
@@ -148,7 +149,7 @@ function Pipeline({ call, fixed, bin = false, setBin, stage: key, setStage, q, s
       <div className="pl-hint pl-hint-card">{stage.hint}{stage.key === 'review' && can('apply.evaluation.manage') && <> <Link to={`/studio/apply/calls/${call}/reviews`}>Assign reviewers</Link></>}</div>
       {decisions ? <DecisionStage key={call} callId={call} onChanged={changed} onOpen={openApp} onRows={setIds} reloadKey={gen} /> : <ShortlistStage key={`${call}:${stage.key}`} callId={call} stages={stage.statuses} onChanged={changed} onOpen={openApp} onRows={setIds} reloadKey={gen} />}
     </> : <SubmissionsTable call={call} onChanged={changed} onOpen={openApp} onRows={setIds} reloadKey={gen} status={stage.statuses.join(',')} eligibility={eligibility} q={q}
-      hint={<>{stage.hint}{!call && ['review', 'shortlist', 'decision'].includes(stage.key) && !fixed && ' Choose a call above to rank by score and decide.'}</>} />}
+      hint={stage.hint ? <>{stage.hint}{!call && ['review', 'shortlist', 'decision'].includes(stage.key) && !fixed && ' Choose a call above to rank by score and decide.'}</> : undefined} />}
     {app && <ApplicationDrawer key="drawer" id={app} ids={ids.includes(app) ? ids : [app]} onClose={closeApp} onNav={openApp} onChanged={changed} />}
   </>;
 }

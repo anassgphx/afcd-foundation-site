@@ -2,7 +2,7 @@
 // one application opens in the drawer (Drawer.tsx); the older separate application page was retired.
 import { useCallback, useEffect, useState } from 'react';
 import { api, del, post, ApiError } from '../api.ts';
-import { Link, Modal, fmtDate, useCan, useToast } from '../ui.tsx';
+import { Icon, Link, Modal, fmtDate, useCan, useToast } from '../ui.tsx';
 import { TableSkeleton } from '../DataTable.tsx';
 import './submissions.css';
 import { StatusBadge as StatusBadge2 } from './badges.tsx';
@@ -44,7 +44,9 @@ export function SubmissionsTable({ call, status, eligibility, q, hint, onChanged
     <section className="card">
       {hint && <div className="pl-hint">{hint}</div>}
       {manage && chosen.length > 0 && <BulkBar rows={chosen} onClear={() => setSel(new Set())} onDone={() => { void load(); onChanged?.(); }} />}
-      {!rows ? <TableSkeleton /> : !rows.length ? <p className="sb-empty">{bin ? 'Nothing in Deleted.' : eligibility || q ? 'No applications match these filters.' : status ? 'No applications at this stage.' : 'No applications yet. They appear here when applicants submit.'}</p> :
+      {!rows ? <TableSkeleton /> : !rows.length ? <div className="apl-empty"><span className="apl-empty-i" aria-hidden="true"><Icon n={eligibility || q ? 'search' : 'inbox'} width={22} height={22} /></span>
+        <b>{bin ? 'Nothing in Deleted' : eligibility || q ? 'No match' : status ? 'Nobody at this stage' : 'No applications yet'}</b>
+        <p>{bin ? 'Deleted applications show here.' : eligibility || q ? 'Try another search or filter.' : status ? 'Applications move here as you review them.' : 'They appear here as soon as someone submits.'}</p></div> :
         <div className="sb-scroll"><table className="table sb-table">
           <thead><tr>{manage && <th className="sb-c"><input type="checkbox" aria-label="Select all shown" checked={chosen.length === rows.length} onChange={(e) => setSel(e.target.checked ? new Set(rows.map((r) => r.id)) : new Set())} /></th>}
             <th>Reference</th><th>Applicant</th>{!call && <th className="sb-hide">Call</th>}<th>Stage</th><th>Eligibility</th><th className="r">Submitted</th>{onOpen && <th className="r"><span className="sr-only">Actions</span></th>}</tr></thead>

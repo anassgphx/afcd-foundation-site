@@ -552,6 +552,7 @@ function boot() {
 /** The Open calls page (/apply): dates in the page's language and "x days left", worked out now, not when the page
  *  was built (it is rebuilt only when a call changes). Without JavaScript the English date stays and the line is empty. */
 function openCalls() {
+  ocView();
   const left = document.querySelectorAll<HTMLElement>('[data-ap-left]'), dates = document.querySelectorAll<HTMLTimeElement>('time[data-ap-date]');
   if (!left.length && !dates.length) return;
   const l = (document.documentElement.lang || 'en').slice(0, 2);
@@ -566,6 +567,24 @@ function openCalls() {
   for (const t of dates) {
     const at = new Date(t.dateTime); if (Number.isNaN(at.getTime())) continue;
     try { t.textContent = new Intl.DateTimeFormat(lang === 'ar' ? 'ar-MA' : 'fr-FR', { timeZone: t.dataset.apDate || undefined, dateStyle: 'long', timeStyle: 'short' }).format(at); } catch { /* unknown time zone: keep the English date */ }
+  }
+}
+
+/** The Open calls page: Grid or List (kept in this browser). */
+function ocView() {
+  const bars = document.querySelectorAll<HTMLElement>('[data-oc-view]'); if (!bars.length) return;
+  const set = (v: string) => {
+    for (const g of document.querySelectorAll('.oc-grid')) g.classList.toggle('is-list', v === 'list');
+    for (const b of document.querySelectorAll<HTMLButtonElement>('[data-oc-view] button')) b.setAttribute('aria-pressed', String(b.dataset.v === v));
+  };
+  let v = 'grid'; try { v = localStorage.getItem('afcd-oc-view') === 'list' ? 'list' : 'grid'; } catch { /* storage off */ }
+  set(v);
+  for (const bar of bars) {
+    bar.hidden = false;
+    bar.addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-v]'); if (!b) return;
+      set(b.dataset.v!); try { localStorage.setItem('afcd-oc-view', b.dataset.v!); } catch { /* storage off */ }
+    });
   }
 }
 

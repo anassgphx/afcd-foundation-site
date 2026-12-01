@@ -71,6 +71,7 @@ describe('0034_team migration', () => {
     expect((await pg.query(`select draft, status, published_revision_id from about_pages where key = 'team'`)).rows).toEqual(before);
 
     // rollback drops only the Team tables; migrating forward again copies the people again
+    await pg.exec(readFileSync(join(MIGRATIONS, 'recovery/0048_apply_retention_down.sql'), 'utf8'));
     await pg.exec(readFileSync(join(MIGRATIONS, 'recovery/0047_apply_monitoring_down.sql'), 'utf8'));
     await pg.exec(readFileSync(join(MIGRATIONS, 'recovery/0046_apply_alumni_down.sql'), 'utf8'));
     await pg.exec(readFileSync(join(MIGRATIONS, 'recovery/0045_apply_sheets_down.sql'), 'utf8'));

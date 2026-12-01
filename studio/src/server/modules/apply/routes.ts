@@ -19,6 +19,7 @@ import * as R from './responses.ts';
 import * as P from './participants.ts';
 import * as AL from './alumni.ts';
 import * as MON from './monitor.ts';
+import * as RET from './retention.ts';
 import { applyGuard, scopeOf } from './access.ts';
 import * as A from './access.ts';
 import { callAnalytics, overviewTrends, programAnalytics } from './analytics.ts';
@@ -55,7 +56,8 @@ export function registerApplyRoutes(api: Hono<Env>) {
     const mine = can(u.role, 'apply.review') ? (await E.myAssignments(db, actor(c), sc)).filter((a) => a.status !== 'final' && a.status !== 'conflict').length : null;
     const outbox = can(u.role, 'apply.message') ? await MSG.outboxSummary(db, c.var.cfg, sc) : null;
     const trends = await overviewTrends(db, new Date(), sc);
-    return c.json({ ...o, applications: counts, trends, recent, reviews, myPending: mine, outbox });
+    const retention = await RET.retentionDue(db, sc);
+    return c.json({ ...o, applications: counts, trends, recent, reviews, myPending: mine, outbox, retention });
   });
 
   // ---------------------------------------------------------------- Applications (personal data)
@@ -210,6 +212,10 @@ export function registerApplyMessageRoutes(api: Hono<Env>) {
   api.get('/apply/email-templates', perm('apply.message'), async (c) => c.json(await MSG.listTemplates(c.var.db, callOrNull(c.req.query('call')))));
   api.put('/apply/email-templates/:key', perm('apply.message'), async (c) => c.json(await MSG.saveTemplate(c.var.db, actor(c), callOrNull(c.req.query('call')), c.req.param('key'), await body(c))));
   api.delete('/apply/email-templates/:key', perm('apply.message'), async (c) => c.json(await MSG.resetTemplate(c.var.db, actor(c), c.req.query('call') ?? '', c.req.param('key'))));
+  // data retention: when applications pass their retention date (nothing is deleted), the period, and postponing with a reason
+  api.get('/apply/calls/:id/retention', perm('apply.read'), async (c) => c.json(await RET.getRetention(c.var.db, c.req.param('id'))));
+  api.put('/apply/calls/:id/retention', perm('apply.call.manage'), async (c) => c.json(await RET.setRetentionMonths(c.var.db, actor(c), c.req.param('id'), await body(c))));
+  api.post('/apply/calls/:id/retention/postpone', perm('apply.call.manage'), async (c) => c.json(await RET.postpone(c.var.db, actor(c), c.req.param('id'), await body(c))));
   // intake monitoring: the target, a forecast, and alert emails to chosen Studio users (counts only)
   api.get('/apply/calls/:id/monitoring', perm('apply.read'), async (c) => c.json(await MON.getMonitoring(c.var.db, c.var.cfg, c.req.param('id'), can(requireUser(c).role, 'apply.call.manage'))));
   api.put('/apply/calls/:id/monitoring', perm('apply.call.manage'), async (c) => c.json(await MON.setMonitoring(c.var.db, c.var.cfg, actor(c), c.req.param('id'), await body(c))));

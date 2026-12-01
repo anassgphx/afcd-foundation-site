@@ -24,6 +24,19 @@ const DONE: Record<string, string> = {
   unschedule: 'Unscheduled. You can change its dates again.', pause: 'Paused.', resume: 'Resumed.', extend: 'Deadline extended and recorded.', close: 'Closed.', reopen: 'Reopened and recorded.',
   start_evaluation: 'Evaluation started.', complete: 'Marked completed.', archive: 'Archived.', restore: 'Restored.',
 };
+/** What the button says while the step runs. */
+const DOING: Record<string, string> = {
+  submit: 'Submitting', withdraw: 'Moving back to draft', request_changes: 'Sending back', approve: 'Approving', schedule: 'Scheduling', unschedule: 'Unscheduling',
+  pause: 'Pausing', resume: 'Resuming', extend: 'Extending', close: 'Closing', reopen: 'Reopening', start_evaluation: 'Starting evaluation', complete: 'Completing',
+  archive: 'Archiving', restore: 'Restoring',
+};
+/** A button that shows its work: a spinner and what is happening, in its own colour, and blocks double clicks. */
+export function BusyButton({ busy, busyLabel, className = 'btn', children, ...rest }: { busy: boolean; busyLabel: string; className?: string; children: ReactNode } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
+  return <button type="button" {...rest} className={`${className}${busy ? ' is-busy' : ''}`} aria-busy={busy || undefined} aria-disabled={busy || rest.disabled || undefined}
+    onClick={busy ? undefined : rest.onClick} disabled={rest.disabled && !busy}>
+    {busy ? <><span className="btn-spin" aria-hidden="true" /><span>{busyLabel}…</span></> : children}
+  </button>;
+}
 const NOTE: Record<string, string> = {
   close: 'Applications stop now. Reopening later needs a reason and a new deadline, and is recorded.', archive: 'Archived calls are hidden from the lists. You can restore them.',
   reopen: 'The call takes applications again until the new deadline. This is recorded in its history.', extend: 'The new deadline must be later than the current one.',
@@ -126,7 +139,7 @@ export function CallHeader({ c, tab, onChanged, beforeAction, saveState, extra }
             {others.map((a) => <button key={a.action} type="button" role="menuitem" className={['close', 'archive'].includes(a.action) ? 'danger' : ''} onClick={() => start(a)}>{a.label}</button>)}
           </div>}
         </div>
-        {primary && <button type="button" className="btn btn-primary" disabled={!!busy || blocked} title={blocked ? 'Finish the details first' : undefined} onClick={() => start(primary)}>{busy === primary.action ? 'Working…' : primary.label}</button>}
+        {primary && <BusyButton className="btn btn-primary" busy={busy === primary.action} busyLabel={DOING[primary.action] ?? 'Working'} disabled={(!!busy && busy !== primary.action) || blocked} title={blocked ? 'Finish the details first' : undefined} onClick={() => start(primary)}>{primary.label}</BusyButton>}
       </div>
     </div>
     {todo && preparing && c.problems.length > 0 && <div className="ch-list"><ul>{c.problems.map((p) => <li key={p}>{p}</li>)}</ul>
@@ -138,7 +151,7 @@ export function CallHeader({ c, tab, onChanged, beforeAction, saveState, extra }
     <CallTabs id={c.id} tab={tab} />
 
     {dialog && <Modal size="sm" title={`${dialog.label}?`} onClose={() => !busy && setDialog(null)} footer={<><button className="btn" disabled={!!busy} onClick={() => setDialog(null)}>Cancel</button>
-      <button className={`btn ${['close', 'archive'].includes(dialog.action) ? 'btn-danger' : 'btn-primary'}`} disabled={!!busy || (dialog.reason === 'required' && reason.trim().length < 3) || (dialog.deadline && !newClose)} onClick={() => run(dialog)}>{busy ? 'Working…' : dialog.label}</button></>}>
+      <BusyButton className={`btn ${['close', 'archive'].includes(dialog.action) ? 'btn-danger' : 'btn-primary'}`} busy={busy === dialog.action} busyLabel={DOING[dialog.action] ?? 'Working'} disabled={(dialog.reason === 'required' && reason.trim().length < 3) || (dialog.deadline && !newClose)} onClick={() => run(dialog)}>{dialog.label}</BusyButton></>}>
       <div className="modal-b stack">
         {NOTE[dialog.action] && <p style={{ margin: 0 }}>{NOTE[dialog.action]}</p>}
         {dialog.deadline && <label className="field"><span>New deadline ({c.timeZone})</span><input className="input" type="datetime-local" value={newClose} onChange={(e) => setNewClose(e.target.value)} /></label>}

@@ -1,0 +1,18 @@
+/* AFCD Apply → data retention (Retention.tsx) */
+.ret-body { display: grid; gap: 10px; padding: 4px 16px 14px; }
+.ret-body p { margin: 0; }
+.ret-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: var(--fs-md); }
+.ret-state { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px; font-size: var(--fs-sm); font-weight: 600; }
+.ret-s-ok, .ret-s-none { background: #DCFCE7; color: #166534; }
+.ret-s-soon { background: #FEF3C7; color: #92400E; }
+.ret-s-past { background: #FEE2E2; color: #991B1B; }
+.ret-hold { display: flex; align-items: center; gap: 6px; font-size: var(--fs-sm); color: var(--muted); }
+.ret-note { padding: 8px 12px; border-radius: var(--r-sm); background: #FFFBEB; border: 1px solid #FDE68A; color: #78350F; font-size: var(--fs-sm); }
+.ret-acts { display: flex; gap: 8px; }
+.ret-seg { justify-self: start; display: inline-flex; flex-wrap: wrap; padding: 3px; gap: 2px; border-radius: var(--r-sm); background: var(--sunken); border: 1px solid var(--line); }
+.ret-seg button { height: 32px; padding: 0 14px; border: 0; border-radius: 6px; background: none; font: inherit; font-size: var(--fs-sm); color: var(--ink-2); cursor: pointer; }
+.ret-seg button:hover:not(:disabled) { color: var(--ink); }
+.ret-seg button.on { background: var(--surface); color: var(--ink); font-weight: 600; box-shadow: var(--shadow-1); }
+.ret-seg button:focus-visible { outline: none; box-shadow: var(--focus); }
+.ret-pick { display: grid; gap: 6px; }
+.ret-bad { color: #991B1B; } .ret-warn { color: #92400E; }

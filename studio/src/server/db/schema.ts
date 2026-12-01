@@ -942,6 +942,8 @@ export const applyCallStatusEnum = pgEnum('apply_call_status', [
 ]);
 export type ApplyCallI18n = Partial<Record<'fr' | 'ar', { title?: string; summary?: string; description?: string }>>;
 
+/** Retention of a call's applications: a postponement (until, why, who) and when each flag was first raised. */
+export type CallRetention = { holdUntil?: string | null; holdReason?: string; holdBy?: string; holdAt?: string; flaggedAt?: string | null; alumniFlaggedAt?: string | null };
 /** A call's intake target and alerts; the last-sent times stop repeats. */
 export type CallMonitoring = { target?: number | null; recipients?: string[]; weekly?: boolean; behind?: boolean; lastWeeklyAt?: string | null; lastBehindAt?: string | null; lastError?: string | null };
 export const applyCalls = pgTable('apply_calls', {
@@ -978,6 +980,10 @@ export const applyCalls = pgTable('apply_calls', {
   autoStageEmails: text('auto_stage_emails').array().notNull().default(sql`'{}'::text[]`),   // stage emails sent automatically when an application moves to that stage (0044)
   // intake monitoring (0047): a target number of applications and email alerts to chosen Studio users (modules/apply/monitor.ts)
   monitoring: jsonb('monitoring').$type<CallMonitoring>().notNull().default({}),
+  // data retention (0048): applications pass their retention date this many months after the deadline (selected people: 5 years).
+  // Nothing is deleted: Studio warns 30 days ahead and flags them; a manager can postpone with a recorded reason (modules/apply/retention.ts)
+  retentionMonths: integer('retention_months').notNull().default(12),
+  retention: jsonb('retention').$type<CallRetention>().notNull().default({}),
   status: applyCallStatusEnum('status').notNull().default('draft'),
   rev: integer('rev').notNull().default(1),                     // optimistic concurrency: every save must send the rev it loaded
   approvedRevisionId: uuid('approved_revision_id'),

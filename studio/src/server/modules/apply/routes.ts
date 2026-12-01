@@ -17,6 +17,7 @@ import * as D from './decisions.ts';
 import * as MSG from './messages.ts';
 import * as R from './responses.ts';
 import * as P from './participants.ts';
+import * as AL from './alumni.ts';
 import { applyGuard, scopeOf } from './access.ts';
 import * as A from './access.ts';
 import { callAnalytics, overviewTrends, programAnalytics } from './analytics.ts';
@@ -216,7 +217,7 @@ export function registerApplyMessageRoutes(api: Hono<Env>) {
   api.post('/apply/messages/stage', perm('apply.message'), async (c) => c.json(await MSG.queueStage(c.var.db, actor(c), await body(c))));
   // the responses table (spreadsheet view of one call): columns, server-side filters, saved views
   api.get('/apply/calls/:id/responses/columns', perm('apply.submission.read'), async (c) => c.json(await R.listColumns(c.var.db, c.req.param('id'))));
-  api.post('/apply/calls/:id/responses', perm('apply.submission.read'), async (c) => c.json(await R.queryResponses(c.var.db, c.req.param('id'), await body(c))));
+  api.post('/apply/calls/:id/responses', perm('apply.submission.read'), async (c) => c.json(await R.queryResponses(c.var.db, c.req.param('id'), await body(c), scopeOf(c))));
   api.post('/apply/calls/:id/responses/count', perm('apply.submission.read'), async (c) => c.json(await R.countResponses(c.var.db, c.req.param('id'), await body(c))));
   api.post('/apply/calls/:id/responses/ids', perm('apply.submission.read'), async (c) => c.json(await R.matchingIds(c.var.db, c.req.param('id'), await body(c))));
   api.post('/apply/calls/:id/responses/export', perm('apply.submission.read'), perm('apply.export'), async (c) => {
@@ -230,6 +231,18 @@ export function registerApplyMessageRoutes(api: Hono<Env>) {
   // participants: the selected applicants (and the waiting list), to export or print; printing is recorded like an export
   api.get('/apply/calls/:id/participants', perm('apply.submission.read'), async (c) => c.json(await P.participants(c.var.db, c.req.param('id'))));
   api.post('/apply/calls/:id/participants/printed', perm('apply.submission.read'), perm('apply.export'), async (c) => c.json(await P.recordPrint(c.var.db, actor(c), c.req.param('id'), await body(c))));
+  // alumni: the selected participants joining the mailing list (only those who agreed in the form); needs the mailing list rights too
+  api.post('/apply/calls/:id/participants/mailing', perm('apply.submission.read'), perm('mailing.manage'), async (c) => c.json(await AL.participantsToMailing(c.var.db, actor(c), c.req.param('id'), await body(c))));
+  // alumni across calls and programs: everyone ever selected, and one person's other applications (both within the user's programs)
+  api.get('/apply/alumni', perm('apply.submission.read'), async (c) => c.json(await AL.listAlumni(c.var.db, c.req.query(), scopeOf(c))));
+  api.get('/apply/alumni/export.csv', perm('apply.submission.read'), perm('apply.export'), async (c) => {
+    const csv = await AL.exportAlumni(c.var.db, actor(c), c.req.query(), scopeOf(c));
+    c.header('Content-Type', 'text/csv; charset=utf-8'); c.header('Cache-Control', 'private, no-store');
+    c.header('Content-Disposition', `attachment; filename="afcd-alumni-${new Date().toISOString().slice(0, 10)}.csv"`);
+    return c.body(csv);
+  });
+  api.post('/apply/alumni/printed', perm('apply.submission.read'), perm('apply.export'), async (c) => c.json(await AL.recordAlumniPrint(c.var.db, actor(c), await body(c))));
+  api.get('/apply/submissions/:id/related', perm('apply.submission.read'), async (c) => c.json(await AL.related(c.var.db, c.req.param('id'), scopeOf(c))));
   api.get('/apply/calls/:id/views', perm('apply.submission.read'), async (c) => c.json(await R.listViews(c.var.db, actor(c), c.req.param('id'))));
   api.post('/apply/calls/:id/views', perm('apply.submission.read'), async (c) => c.json(await R.saveView(c.var.db, actor(c), c.req.param('id'), await body(c), can(c.var.user!.role, 'apply.submission.manage')), 201));
   api.put('/apply/calls/:id/views/:view', perm('apply.submission.read'), async (c) => c.json(await R.saveView(c.var.db, actor(c), c.req.param('id'), await body(c), can(c.var.user!.role, 'apply.submission.manage'), c.req.param('view'))));

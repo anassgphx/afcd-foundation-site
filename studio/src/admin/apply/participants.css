@@ -28,3 +28,6 @@
 .pt-empty svg { width: 26px; height: 26px; color: var(--muted); flex: none; }
 .pt-empty div { flex: 1; } .pt-empty p { margin: 2px 0 0; font-size: var(--fs-sm); color: var(--muted); }
 @media (max-width: 640px) { .pt-head .btn { flex: 1 1 auto; } .pt-empty { flex-wrap: wrap; } }
+
+/* add to the mailing list */
+.pt-mail-l { margin: 0; padding-left: 18px; display: grid; gap: 6px; }

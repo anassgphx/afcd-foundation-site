@@ -615,8 +615,8 @@ export const formAckMessages = pgTable('form_ack_messages', {
 export const SUBSCRIBER_STATUSES = ['unconfirmed', 'subscribed', 'unsubscribed', 'bounced'] as const;
 export type SubscriberStatus = (typeof SUBSCRIBER_STATUSES)[number];
 /** How a person agreed to be on the list: double opt-in on the website, signed up before confirmation emails existed,
- *  added by staff, or imported. Kept with the time, a salted IP hash (never the IP), the form, page and language. */
-export type Consent = { method: 'double_opt_in' | 'legacy_single_opt_in' | 'staff_added' | 'import'; at: string; ipHash?: string | null; form?: string; page?: string; lang?: string; text?: string; by?: string; note?: string };
+ *  added by staff, imported, or agreed in an application form (alumni). Kept with the time, a salted IP hash (never the IP), the form, page and language. */
+export type Consent = { method: 'double_opt_in' | 'legacy_single_opt_in' | 'staff_added' | 'import' | 'application'; at: string; ipHash?: string | null; form?: string; page?: string; lang?: string; text?: string; by?: string; note?: string };
 export const newsletterSubscribers = pgTable('newsletter_subscribers', {
   id: id(),
   email: text('email').notNull(),
@@ -1164,6 +1164,8 @@ export const applySubmissions = pgTable('apply_submissions', {
 }, (t) => [uniqueIndex('apply_submissions_reference_uq').on(t.reference), uniqueIndex('apply_submissions_draft_uq').on(t.draftId),
   uniqueIndex('apply_submissions_idem_uq').on(t.callId, t.idempotencyKey), index('apply_submissions_list_idx').on(t.callId, t.submittedAt, t.id),
   index('apply_submissions_status_idx').on(t.callId, t.status), index('apply_submissions_elig_idx').on(t.callId, t.eligibility), index('apply_submissions_time_idx').on(t.submittedAt, t.id),
+  // alumni (0046): one person's applications across calls, matched by their (lower-cased) email
+  index('apply_submissions_email_idx').on(t.applicantEmail, t.status),
   // responses table filters (0040): "is" and "includes" on answers are written as containment, which this index serves
   index('apply_submissions_answers_gin').using('gin', sql`${t.answers} jsonb_path_ops`)]);
 

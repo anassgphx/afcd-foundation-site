@@ -25,7 +25,7 @@ export type FieldConfig = {
   rows?: Option[];                                   // choice grid: one line per row; `options` are the columns
 };
 export type Appearance = { width?: 'full' | 'half'; placeholder?: Lang; display?: 'radio' | 'dropdown' | 'buttons' | 'checkbox'; rows?: number };
-export type ApplicantRole = 'name' | 'email' | 'phone' | 'city' | 'birth_date';
+export type ApplicantRole = 'name' | 'email' | 'phone' | 'city' | 'birth_date' | 'newsletter';
 export type Field = { id: string; type: FieldType; label: Lang; help?: Lang; required?: boolean; config?: FieldConfig; appearance?: Appearance; private?: boolean;
   applicant?: ApplicantRole };   // "this question is the applicant's name/email/…": used for lists, search, emails and corrections
 export type Page = { id: string; title: Lang; description?: Lang; fields: Field[] };
@@ -85,6 +85,8 @@ export const APPLICANT_ROLES: Record<ApplicantRole, { label: string; types: Fiel
   phone: { label: 'Phone', types: ['phone', 'short_text'] },
   city: { label: 'Town or city', types: ['short_text', 'single_choice'] },
   birth_date: { label: 'Date of birth', types: ['date'] },
+  // ticked = they agree to receive the newsletter; a selected participant who ticked it can join the mailing list
+  newsletter: { label: 'Newsletter consent', types: ['consent', 'yes_no'] },
 };
 /** The question that holds this piece of the applicant's identity: the one marked for it, else (older forms) the
  *  usual guess: an ID such as full_name, the first email or phone question, a question called city, a date of birth. */
@@ -98,6 +100,7 @@ export function applicantField(def: FormDef, role: ApplicantRole): Field | undef
     case 'phone': return fields.find((f) => f.type === 'phone');
     case 'city': return fields.find((f) => /(^|_)(city|town)$/.test(f.id));
     case 'birth_date': return fields.find((f) => f.type === 'date' && /(birth|dob)/.test(f.id));
+    case 'newsletter': return undefined;   // never guessed: consent must be the question marked for it
   }
 }
 /** How long the form takes, from its questions: a few seconds for a choice, typing time for written answers (a word

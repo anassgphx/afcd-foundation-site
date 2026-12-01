@@ -4,7 +4,7 @@
 // and files never appear here.
 import { useEffect, useMemo, useState } from 'react';
 import { api, post, postDownload, ApiError } from '../api.ts';
-import { Icon, Link, useCan, useToast } from '../ui.tsx';
+import { Icon, Link, Modal, useCan, useToast } from '../ui.tsx';
 import { Loading } from '../pages/Dashboard.tsx';
 import { StatusBadge } from './badges.tsx';
 import './participants.css';
@@ -24,6 +24,7 @@ export function CallParticipants({ callId }: { callId: string }) {
   const [pick, setPick] = useState(false);
   const [sheet, setSheet] = useState({ sign: true, present: false });
   const [busy, setBusy] = useState('');
+  const [mail, setMail] = useState(false);
   useEffect(() => { api<Data>(`/apply/calls/${callId}/participants`).then(setD).catch((e) => setErr(errText(e))); }, [callId]);
   // the chosen columns are remembered in this browser for this call; by default the phone number(s)
   useEffect(() => {
@@ -71,6 +72,7 @@ export function CallParticipants({ callId }: { callId: string }) {
         <button type="button" className="btn btn-sm" disabled={!people.length || !!busy} onClick={() => exportAs('csv')}>{busy === 'csv' ? 'Exporting…' : 'CSV'}</button>
         <button type="button" className="btn btn-sm btn-primary" disabled={!people.length || !!busy} onClick={printList}>{busy === 'print' ? 'Opening…' : 'Print'}</button>
       </>}
+      {can('mailing.manage') && d.selected.length > 0 && <button type="button" className="btn btn-sm" onClick={() => setMail(true)}><Icon n="mail" />Add to mailing list</button>}
     </section>
 
     {pick && <section className="card pt-pick" aria-label="Columns to show">
@@ -94,7 +96,44 @@ export function CallParticipants({ callId }: { callId: string }) {
           {wait && <td><StatusBadge category="stage" status={p.status} size="sm" /></td>}
           {cols.map((c) => <td key={c.key}>{p.values[c.key] || <span className="muted">—</span>}</td>)}</tr>)}</tbody></table></div>
         <p className="pt-foot muted">Sorted by name. This list holds personal data: exports and prints are recorded in the activity log.</p></section>}
+    {mail && <MailingDialog callId={callId} reference={d.call.reference} onClose={() => setMail(false)} />}
   </div>;
+}
+
+type MailReport = { participants: number; noQuestion: boolean; add: number; tag: number; already: number; declined: number; unsubscribed: number; noEmail: number; dryRun: boolean; tags: string[] };
+/** The selected participants join the mailing list as alumni: first what would happen (nothing is changed), then on
+ *  confirmation. Only people who ticked the form's newsletter question; nobody who unsubscribed is brought back. */
+function MailingDialog({ callId, reference, onClose }: { callId: string; reference: string; onClose: () => void }) {
+  const toast = useToast();
+  const [r, setR] = useState<MailReport | null>(null); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
+  useEffect(() => { post<MailReport>(`/apply/calls/${callId}/participants/mailing`, { dryRun: true }).then(setR).catch((e) => setErr(errText(e))); }, [callId]);
+  const n = r ? r.add + r.tag : 0;
+  async function go() {
+    setBusy(true);
+    try {
+      const x = await post<MailReport>(`/apply/calls/${callId}/participants/mailing`, { dryRun: false });
+      toast(`${x.add} added to the mailing list${x.tag ? `, ${x.tag} already there tagged` : ''}.`); onClose();
+    } catch (e) { setErr(errText(e)); } finally { setBusy(false); }
+  }
+  const line = (k: number, text: string) => (k ? <li><b>{k}</b> {text}</li> : null);
+  return <Modal size="sm" title="Add participants to the mailing list" onClose={() => !busy && onClose()} footer={<><button type="button" className="btn" disabled={busy} onClick={onClose}>{r && !n ? 'Close' : 'Cancel'}</button>
+    {r && n > 0 && <button type="button" className="btn btn-primary" disabled={busy} onClick={go}>{busy ? 'Adding…' : `Add ${n} ${n === 1 ? 'person' : 'people'}`}</button>}</>}>
+    <div className="modal-b stack pt-mail">
+      {err ? <div className="notice n-warn"><div>{err}</div></div> : !r ? <p className="muted">Checking who agreed…</p> : r.noQuestion ? <>
+        <p style={{ margin: 0 }}>Nobody can be added: this call’s form has no question marked as the applicant’s <b>newsletter consent</b>.</p>
+        <p className="muted" style={{ margin: 0 }}>In the form builder, add a Consent question such as “I would like to receive AFCD’s newsletter”, and in its settings choose “This question is the applicant’s… Newsletter consent”. It works for applications made after you publish it.</p></> : <>
+        <p style={{ margin: 0 }}>Of the {r.participants} selected {r.participants === 1 ? 'participant' : 'participants'} of {reference}:</p>
+        <ul className="pt-mail-l">
+          {line(r.add, `will join the list, tagged ${r.tags.map((x) => `“${x}”`).join(' and ')}. Their consent is the newsletter question they ticked in their application.`)}
+          {line(r.tag, 'are already on the list and will get the tags only.')}
+          {line(r.already, 'are already on the list with these tags.')}
+          {line(r.declined, 'did not tick the newsletter question, so they are left out.')}
+          {line(r.unsubscribed, 'unsubscribed earlier and are left out (only they can subscribe again).')}
+          {line(r.noEmail, 'have no valid email address.')}
+        </ul>
+        {n === 0 && <p className="muted" style={{ margin: 0 }}>Nobody to add.</p>}
+        <p className="muted" style={{ margin: 0 }}>No email is sent now. They get the newsletter like everyone on the list, with an unsubscribe link in each one. Recorded in the activity log.</p></>}
+    </div></Modal>;
 }
 
 /** A sign-in sheet in a hidden frame on this page (no pop-up to block), built with text nodes only, then the browser's

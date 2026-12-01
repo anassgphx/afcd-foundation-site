@@ -8,6 +8,7 @@ import { z } from 'zod';
 import type { DB } from '../../db/client.ts';
 import type { Config } from '../../config.ts';
 import { APPLICATION_STATUSES, ELIGIBILITY, applyCalls, applyDecisions, applyDrafts, applyFiles, applyFormVersions, applyMessages, applySubmissionEvents, applySubmissions, users } from '../../db/schema.ts';
+import { pastParticipant } from './alumni.ts';
 import { AppError } from '../../http.ts';
 import { audit, type Actor } from '../../audit.ts';
 import { filePath } from './files.ts';
@@ -67,6 +68,7 @@ export async function listSubmissions(db: DB, raw: Record<string, string | undef
     id: applySubmissions.id, reference: applySubmissions.reference, applicantName: applySubmissions.applicantName, applicantEmail: applySubmissions.applicantEmail,
     status: applySubmissions.status, eligibility: applySubmissions.eligibility, overridden: sql<boolean>`${applySubmissions.eligibilityOverride} is not null`,
     submittedAt: applySubmissions.submittedAt, deletedAt: applySubmissions.deletedAt, lang: applySubmissions.lang, callId: applySubmissions.callId, callReference: applyCalls.reference, callTitle: applyCalls.title,
+    past: pastParticipant(calls),
   }).from(applySubmissions).innerJoin(applyCalls, eq(applyCalls.id, applySubmissions.callId))
     .where(page ? (base ? and(base, page) : page) : base).orderBy(desc(applySubmissions.submittedAt), desc(applySubmissions.id)).limit(f.limit + 1);
   const [{ total }] = await db.select({ total: count() }).from(applySubmissions).where(base);

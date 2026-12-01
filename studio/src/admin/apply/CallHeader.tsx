@@ -46,7 +46,7 @@ const PHASES: [string, string, string[]][] = [
   ['prepare', 'Prepare', ['draft', 'changes_requested']], ['review', 'Review', ['in_review', 'approved']], ['open', 'Open', ['scheduled', 'open', 'paused']],
   ['evaluate', 'Evaluate', ['closed', 'under_evaluation']], ['done', 'Done', ['completed', 'archived']],
 ];
-export const EVENT_LABEL = (e: Ev) => e.kind === 'form_published' ? `Form version ${(e.meta?.version as number) ?? ''} published` : e.kind === 'extend' ? 'Deadline extended' : e.kind === 'reopen' ? 'Reopened' : e.kind === 'edit' ? `Edited while released (${((e.meta?.fields as string[]) ?? []).join(', ')})`
+export const EVENT_LABEL = (e: Ev) => e.kind === 'form_published' ? `Form version ${(e.meta?.version as number) ?? ''} published` : e.kind === 'deadline' ? 'Deadline changed' : e.kind === 'opening' ? 'Opening changed' : e.kind === 'extend' ? 'Deadline extended' : e.kind === 'reopen' ? 'Reopened' : e.kind === 'edit' ? `Edited while released (${((e.meta?.fields as string[]) ?? []).join(', ')})`
   : e.kind === 'duplicate' ? 'Created as a copy' : e.fromStatus ? `${CALL_STATUS[e.fromStatus] ?? e.fromStatus} → ${CALL_STATUS[e.toStatus ?? ''] ?? e.toStatus}` : 'Created';
 
 /** The tab bar under a call's header. Tabs this role cannot use are left out. */
@@ -164,7 +164,7 @@ export function CallHeader({ c, tab, onChanged, beforeAction, saveState, extra }
         {c.closedAt && <><dt>Closed</dt><dd>{inZone(c.closedAt, c.timeZone, false)}</dd></>}
         <dt>Server time</dt><dd>{inZone(c.serverTime, c.timeZone, false)}</dd></dl>
       {c.history.events.length ? <ol className="timeline">{c.history.events.slice(0, 50).map((e) => <li key={e.id}><b>{EVENT_LABEL(e)}</b>
-        {e.kind === 'extend' || e.kind === 'reopen' ? <small>New deadline {inZone(String(e.meta?.to), c.timeZone, false)}{e.meta?.from ? `, was ${inZone(String(e.meta.from), c.timeZone, false)}` : ''}</small> : null}
+        {['extend', 'reopen', 'deadline', 'opening'].includes(e.kind) ? <small>{e.kind === 'opening' ? 'New opening' : 'New deadline'} {inZone(String(e.meta?.to), c.timeZone, false)}{e.meta?.from ? `, was ${inZone(String(e.meta.from), c.timeZone, false)}` : ''}</small> : null}
         {e.reason && <q>{e.reason}</q>}<small>{e.actorName ?? 'Scheduler (server time)'} · {fmtDate(e.createdAt)}</small></li>)}</ol> : <p className="muted">Nothing yet.</p>}
     </div></Modal>}
   </div>;

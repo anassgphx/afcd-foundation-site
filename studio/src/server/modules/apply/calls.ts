@@ -3,6 +3,7 @@
 // under_evaluation → completed → archived. Every change is checked here (never only in the browser), recorded in the
 // call's history (apply_call_events) and in the audit log.
 import { and, asc, desc, eq, inArray, isNotNull, lte, max, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
 import type { DB } from '../../db/client.ts';
 import { applyCalls, applyCallEvents, applyCallRevisions, media, pillars, projects, users } from '../../db/schema.ts';
@@ -182,8 +183,9 @@ export async function callProblems(db: DB, c: FullCall, now = new Date()) {
 const same = (a: Date | null, b: Date | null) => (a?.getTime() ?? null) === (b?.getTime() ?? null);
 
 /** Saves the editor. `rev` must be the one the editor loaded (two people never overwrite each other silently).
- *  Before release: any change, and an approved call goes back to draft. After release (scheduled…completed): texts,
- *  image, contact and SEO only; the address, time zone and dates change only through Unschedule / Extend / Close. */
+ *  Before release: any change, and an approved call goes back to draft. After release, the address never changes; a
+ *  scheduled call can still change its opening, deadline and time zone; an open or paused call can move its deadline
+ *  (to any future time); a closed call's dates change only by reopening it. Date changes are kept in the history. */
 export async function updateCall(db: DB, me: Me, id: string, raw: unknown) {
   const rev = z.object({ rev: z.number().int().min(1) }).safeParse(raw);
   if (!rev.success) throw new AppError(422, 'Reload the call and try again (missing revision).');
@@ -198,11 +200,16 @@ export async function updateCall(db: DB, me: Me, id: string, raw: unknown) {
     if (cur.status === 'archived') throw new AppError(409, 'Restore this call before editing.');
     const at = instants(input);
     const released = RELEASED.includes(cur.status);
+    const opensMoved = !same(at.opensAt, cur.opensAt), closesMoved = !same(at.closesAt, cur.closesAt);
     if (released) {
+      const notOpenYet = cur.status === 'scheduled', taking = ['scheduled', 'open', 'paused'].includes(cur.status);
       if (input.slug !== cur.slug) throw new AppError(409, 'The address of a released call cannot change: applicants and links already use it.');
-      if (input.timeZone !== cur.timeZone) throw new AppError(409, 'The time zone of a released call cannot change.');
-      if (!same(at.opensAt, cur.opensAt)) throw new AppError(409, cur.status === 'scheduled' ? 'Unschedule the call to change its opening.' : 'The opening of a call that has opened cannot change.');
-      if (!same(at.closesAt, cur.closesAt)) throw new AppError(409, 'Use “Extend deadline” or “Close now” to change the deadline: both are recorded with a reason.');
+      if (input.timeZone !== cur.timeZone && !notOpenYet) throw new AppError(409, 'The time zone of a call that has opened cannot change.');
+      if (opensMoved && !notOpenYet) throw new AppError(409, 'The opening of a call that has opened cannot change.');
+      if (closesMoved && !taking) throw new AppError(409, 'This call has closed. To take applications again, use “Reopen” (More) with a new deadline.');
+      const now = new Date();
+      if ((opensMoved || closesMoved) && (!at.closesAt || at.closesAt <= now)) throw new AppError(422, 'The deadline must be in the future.', [{ path: 'closesLocal', message: 'In the future' }]);
+      if (notOpenYet && (opensMoved || closesMoved) && (!at.opensAt || at.opensAt >= at.closesAt!)) throw new AppError(422, 'The opening must come before the deadline.', [{ path: 'opensLocal', message: 'Before the deadline' }]);
     } else if (input.slug !== cur.slug) await assertSlugFree(t, input.slug, id);
     const before = toInput(await loadCall(t, id));
     const changed = (Object.keys(input) as (keyof CallInput)[]).filter((k) => JSON.stringify(input[k]) !== JSON.stringify(before[k]));
@@ -212,7 +219,11 @@ export async function updateCall(db: DB, me: Me, id: string, raw: unknown) {
     const [c] = await t.update(applyCalls).set(next).where(eq(applyCalls.id, id)).returning();
     if (released) {
       await addRevision(t, id, input, 'live_edit', me.id);
-      await event(t, id, me.id, 'edit', { meta: { fields: changed } });
+      // a moved date gets its own line in the history (who, from, to); other edits one line together
+      if (closesMoved) await event(t, id, me.id, 'deadline', { meta: { from: cur.closesAt?.toISOString() ?? null, to: at.closesAt?.toISOString() ?? null } });
+      if (opensMoved) await event(t, id, me.id, 'opening', { meta: { from: cur.opensAt?.toISOString() ?? null, to: at.opensAt?.toISOString() ?? null } });
+      const rest = changed.filter((k) => !['opensLocal', 'closesLocal', 'timeZone'].includes(k));
+      if (rest.length || (!closesMoved && !opensMoved)) await event(t, id, me.id, 'edit', { meta: { fields: rest.length ? rest : changed } });
     } else if (cur.status === 'approved') await event(t, id, me.id, 'status', { from: 'approved', to: 'draft', reason: 'Edited after approval', meta: { fields: changed } });
     await audit(tx, me, 'apply.call.update', { type: 'apply_call', id }, `Edited call ${cur.reference}${released ? ' (released)' : ''}`, { fields: changed });
     return c;
@@ -356,12 +367,17 @@ export async function duplicateCall(db: DB, me: Me, id: string) {
 
 // ---------------------------------------------------------------- Reading
 export async function listCalls(db: DB, calls: string[] | null = null) {
-  return db.select({
+  // the picture in the list: the program's logo, else the call's own image
+  const logo = alias(media, 'logo'), hero = alias(media, 'hero');
+  const rows = await db.select({
     id: applyCalls.id, reference: applyCalls.reference, slug: applyCalls.slug, title: applyCalls.title, callType: applyCalls.callType, status: applyCalls.status,
     opensAt: applyCalls.opensAt, closesAt: applyCalls.closesAt, timeZone: applyCalls.timeZone, location: applyCalls.location, format: applyCalls.format,
     places: applyCalls.places, unlisted: applyCalls.unlisted, updatedAt: applyCalls.updatedAt, pillarName: pillars.name, projectName: projects.name,
+    logoKey: logo.storageKey, heroKey: hero.storageKey,
   }).from(applyCalls).leftJoin(pillars, eq(pillars.id, applyCalls.pillarId)).leftJoin(projects, eq(projects.id, applyCalls.projectId))
+    .leftJoin(logo, eq(logo.id, projects.logoMediaId)).leftJoin(hero, eq(hero.id, applyCalls.heroMediaId))
     .where(within(applyCalls.id, calls)).orderBy(desc(applyCalls.updatedAt)).limit(1000);
+  return rows.map(({ logoKey, heroKey, ...r }) => ({ ...r, thumb: logoKey ? { url: `/studio/media-file/${logoKey}-480.webp`, kind: 'logo' as const } : heroKey ? { url: `/studio/media-file/${heroKey}-480.webp`, kind: 'image' as const } : null }));
 }
 
 export async function callHistory(db: DB, id: string) {

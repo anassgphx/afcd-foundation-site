@@ -2,11 +2,11 @@
 // forecast to the deadline and what is needed per day. Alerts by email to Studio users chosen on the call: a weekly
 // summary (Monday morning, Morocco time) and a warning when intake is behind target in the last two weeks (at most every
 // three days). Counts only: no applicant's name, address or answer ever goes into these emails.
-import { and, count, eq, gte, inArray, isNull } from 'drizzle-orm';
+import { and, count, eq, gte, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { DB } from '../../db/client.ts';
 import type { Config } from '../../config.ts';
-import { applyCalls, applyDrafts, applySubmissions, users, type CallMonitoring } from '../../db/schema.ts';
+import { applyCalls, applyDrafts, applySubmissions, projects, users, type CallMonitoring } from '../../db/schema.ts';
 import { AppError } from '../../http.ts';
 import { audit, type Actor } from '../../audit.ts';
 import { can, type Role } from '../../rbac.ts';
@@ -43,6 +43,16 @@ export async function intake(db: DB, call: Call, now = new Date()) {
   const state: IntakeState = !target ? 'none' : total >= target ? 'reached' : !open ? 'closed' : forecast !== null && forecast >= target ? 'on_track' : 'behind';
   return { total, drafts, week, pace: Math.round(pace * 10) / 10, open, opensAt: call.opensAt, closesAt: closes, daysLeft: daysLeft === null ? null : Math.round(daysLeft * 10) / 10,
     forecast, target, places: call.places, suggested: call.places ? call.places * 3 : null, neededPerDay: neededPerDay === null ? null : Math.round(neededPerDay * 10) / 10, state };
+}
+
+/** Intake of every call still taking applications (open, paused, scheduled), within the user's programs, for the
+ *  page across programs. Counts only. */
+export async function intakeAll(db: DB, calls: string[] | null, now = new Date()) {
+  const rows = await db.select().from(applyCalls).where(and(inArray(applyCalls.status, ['open', 'paused', 'scheduled']), calls === null ? undefined : calls.length ? inArray(applyCalls.id, calls) : sql`false`));
+  const names = new Map((rows.some((r) => r.projectId) ? await db.select({ id: projects.id, name: projects.name }).from(projects).where(inArray(projects.id, rows.filter((r) => r.projectId).map((r) => r.projectId!))) : []).map((p) => [p.id, p.name]));
+  const out = [];
+  for (const c of rows) out.push({ id: c.id, reference: c.reference, title: c.title, status: c.status, program: c.projectId ? names.get(c.projectId) ?? 'No program' : 'No program', ...(await intake(db, c, now)) });
+  return out.sort((a, b) => (a.closesAt?.getTime() ?? Infinity) - (b.closesAt?.getTime() ?? Infinity));
 }
 
 async function loadCall(db: DB, id: string) {

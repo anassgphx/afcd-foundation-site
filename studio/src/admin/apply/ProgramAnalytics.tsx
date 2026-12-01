@@ -8,6 +8,7 @@ import { CallBadge } from './shared.tsx';
 import { programsReport } from './reports.ts';
 import './analytics.css';
 import './program-analytics.css';
+import { ChartSwitch, Pie, SERIES, colourOf } from './Pie.tsx';
 
 type Call = { id: string; reference: string; title: string; status: string; places: number | null; applications: number; selected: number };
 type Prog = { key: string; name: string; places: number; calls: Call[]; applications: number; eligible: number; selected: number; decided: number; acceptance: number | null; meanScore: number | null };
@@ -16,7 +17,10 @@ type Data = { period: { from: string | null; to: string | null }; timeZone: stri
   programs: Prog[]; months: { month: string; byProgram: Record<string, number> }[]; byLang: Record<string, number>; towns: { town: string; n: number }[] };
 
 // distinct, readable on white and in print; a program keeps its colour across the page
-const PALETTE = ['#2563EB', '#16A34A', '#D97706', '#7C3AED', '#DC2626', '#0D9488', '#DB2777', '#4B5563'];
+const PALETTE = SERIES;
+type Intake = { id: string; reference: string; title: string; status: string; program: string; total: number; drafts: number; week: number; pace: number; open: boolean; closesAt: string | null; daysLeft: number | null;
+  forecast: number | null; target: number | null; neededPerDay: number | null; state: 'none' | 'reached' | 'on_track' | 'behind' | 'closed' };
+const ISTATE: Record<Intake['state'], [string, string]> = { none: ['No target', 'mo-none'], reached: ['Target reached', 'mo-good'], on_track: ['On track', 'mo-good'], behind: ['Behind target', 'mo-bad'], closed: ['Closed below target', 'mo-bad'] };
 const LANG: Record<string, string> = { en: 'English', fr: 'French', ar: 'Arabic' };
 const pct = (x: number | null) => (x === null ? '—' : `${Math.round(x * 100)}%`);
 const MONTH = (m: string) => new Date(`${m}-01T12:00:00Z`).toLocaleDateString('en-GB', { month: 'short', year: '2-digit' });
@@ -26,6 +30,12 @@ export function ProgramAnalyticsPage() {
   const [range, setRange] = useState<'all' | 'year' | '12m' | 'custom'>('all');
   const [from, setFrom] = useState(''); const [to, setTo] = useState(''); const [archived, setArchived] = useState(false);
   const [d, setD] = useState<Data | null>(null); const [err, setErr] = useState(''); const [open, setOpen] = useState<string | null>(null);
+  const [intake, setIntake] = useState<Intake[] | null>(null);
+  useEffect(() => { api<Intake[]>('/apply/intake').then(setIntake).catch(() => setIntake([])); }, []);
+  // pie or bars per chart, remembered in this browser
+  const [modes, setModes] = useState<Record<string, 'pie' | 'bars'>>(() => { try { return JSON.parse(localStorage.getItem('afcd-pa-chart') || '{}'); } catch { return {}; } });
+  const mode = (k: string) => modes[k] ?? 'pie';
+  const setMode = (k: string, m: 'pie' | 'bars') => setModes((x) => { const n = { ...x, [k]: m }; try { localStorage.setItem('afcd-pa-chart', JSON.stringify(n)); } catch { /* private mode */ } return n; });
   const q = useMemo(() => {
     const now = new Date(), p = new URLSearchParams();
     if (range === 'year') p.set('from', `${now.getFullYear()}-01-01`);
@@ -62,6 +72,17 @@ export function ProgramAnalyticsPage() {
       <div className="an-kpi"><span>Mean score</span><b>{t.meanScore === null ? '—' : t.meanScore.toFixed(1)}</b><small>{t.meanScore === null ? 'No final review yet' : 'out of 100, final reviews'}</small></div>
     </div>
 
+    {intake && intake.length > 0 && <section className="card an-card"><header><h3>Calls taking applications</h3><small>Applications against each call’s target, and where the pace leads by the deadline</small></header>
+      <ul className="pa-in">{intake.map((c) => { const scale = Math.max(1, c.target ?? 0, c.forecast ?? 0, c.total); const st = ISTATE[c.state]; const days = c.daysLeft === null ? null : Math.ceil(c.daysLeft);
+        return <li key={c.id}><Link to={`/studio/apply/calls/${c.id}/analytics`} className="pa-in-name"><b>{c.title}</b><small>{c.program} · <span className="mono">{c.reference}</span></small></Link>
+          <span className="pa-in-bar" role="img" aria-label={`${c.total} applications${c.target ? ` of ${c.target}` : ''}${c.forecast !== null ? `, forecast ${c.forecast}` : ''}`}>
+            {c.forecast !== null && c.forecast > c.total && <span className="mo-fc" style={{ width: `${(c.forecast / scale) * 100}%` }} />}
+            <span className={`mo-now ${st[1]}`} style={{ width: `${(c.total / scale) * 100}%` }} />{c.target ? <i className="mo-target" style={{ left: `${(c.target / scale) * 100}%` }} /> : null}</span>
+          <span className="pa-in-n"><b>{c.total}</b>{c.target ? <small> / {c.target}</small> : null}</span>
+          <span className={`mo-state ${st[1]}`}>{c.status === 'scheduled' ? 'Opens soon' : st[0]}</span>
+          <small className="pa-in-d">{c.status === 'scheduled' ? '' : days === null ? 'No deadline' : `${days} day${days === 1 ? '' : 's'} left · ${c.pace} a day`}</small></li>; })}</ul>
+      <p className="an-note">Set a call’s target in its Analytics tab (Target & alerts). Hatched: forecast at the deadline.</p></section>}
+
     <section className="card an-card"><header><h3>By program</h3><small>Click a program to see its calls</small></header>
       {!d.programs.length ? <p className="muted">No calls in this period.</p> : <div className="sb-scroll"><table className="pa-t"><thead><tr><th>Program</th><th className="r">Calls</th><th className="r">Applications</th><th className="r">Per place</th><th className="r">Eligible</th><th className="r">Selected</th><th className="r">Acceptance</th><th className="r">Mean score</th></tr></thead>
         <tbody>{d.programs.map((p) => <ProgRow key={p.key} p={p} colour={colour.get(p.key)!} open={open === p.key} onToggle={() => setOpen(open === p.key ? null : p.key)} />)}</tbody></table></div>}
@@ -76,14 +97,21 @@ export function ProgramAnalyticsPage() {
     </section>
 
     <div className="an-grid">
-      <section className="card an-card"><header><h3>Towns</h3><small>The question marked as the applicant’s town, all programs</small></header>
+      {d.programs.some((p) => p.applications) && <section className="card an-card"><header className="an-qh"><div><h3>Share of applications by program</h3><small><b>{t.applications}</b> applications</small></div><ChartSwitch mode={mode('prog')} set={(m) => setMode('prog', m)} label="programs" /></header>
+        {mode('prog') === 'pie' ? <Pie rows={d.programs.map((p) => ({ value: p.key, label: p.name, n: p.applications }))} of={t.applications} on={(v) => open === v} pick={(v) => setOpen(open === v ? null : v)} title="Applications by program" />
+          : <ul className="an-bars an-col-bars">{d.programs.map((p, i) => <li key={p.key}><button type="button" onClick={() => setOpen(open === p.key ? null : p.key)}>
+            <span className="an-bl">{p.name}</span><span className="an-track"><span style={{ width: `${(p.applications / Math.max(1, ...d.programs.map((x) => x.applications))) * 100}%`, background: colourOf(i) }} /></span><b>{p.applications}</b><small>{pct(p.applications / Math.max(1, t.applications))}</small></button></li>)}</ul>}
+      </section>}
+      <section className="card an-card"><header className="an-qh"><div><h3>Form language</h3><small>The language applicants chose</small></div><ChartSwitch mode={mode('lang')} set={(m) => setMode('lang', m)} label="form language" /></header>
+        {mode('lang') === 'pie' ? <Pie rows={Object.entries(d.byLang).sort((a, b) => b[1] - a[1]).map(([k, n]) => ({ value: k, label: LANG[k] ?? k, n }))} of={langTotal} on={() => false} pick={() => {}} title="Form language" />
+          : <ul className="an-bars">{Object.entries(d.byLang).sort((a, b) => b[1] - a[1]).map(([k, n], i) => <li key={k}><button type="button" tabIndex={-1}>
+          <span className="an-bl">{LANG[k] ?? k}</span><span className="an-track"><span style={{ width: `${(n / Math.max(1, langTotal)) * 100}%`, background: colourOf(i) }} /></span><b>{n}</b><small>{pct(n / Math.max(1, langTotal))}</small></button></li>)}</ul>}
+      </section>
+      <section className="card an-card an-wide"><header><h3>Towns</h3><small>The question marked as the applicant’s town, all programs</small></header>
         {!d.towns.length ? <p className="muted">No form in this period marks a town question.</p> : <ul className="an-bars">{d.towns.map((x) => <li key={x.town}><button type="button" tabIndex={-1}>
-          <span className="an-bl">{x.town}</span><span className="an-track"><span style={{ width: `${(x.n / maxTown) * 100}%` }} /></span><b>{x.n}</b><small>{pct(x.n / Math.max(1, t.applications))}</small></button></li>)}</ul>}
+          <span className="an-bl">{x.town}</span><span className="an-track"><span style={{ width: `${(x.n / maxTown) * 100}%`, background: colourOf(d.towns.indexOf(x)) }} /></span><b>{x.n}</b><small>{pct(x.n / Math.max(1, t.applications))}</small></button></li>)}</ul>}
       </section>
-      <section className="card an-card"><header><h3>Form language</h3><small>The language applicants chose</small></header>
-        <ul className="an-bars">{Object.entries(d.byLang).sort((a, b) => b[1] - a[1]).map(([k, n]) => <li key={k}><button type="button" tabIndex={-1}>
-          <span className="an-bl">{LANG[k] ?? k}</span><span className="an-track"><span style={{ width: `${(n / Math.max(1, langTotal)) * 100}%` }} /></span><b>{n}</b><small>{pct(n / Math.max(1, langTotal))}</small></button></li>)}</ul>
-      </section>
+
     </div>
   </>;
 }

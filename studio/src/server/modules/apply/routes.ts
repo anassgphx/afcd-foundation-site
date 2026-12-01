@@ -217,6 +217,7 @@ export function registerApplyMessageRoutes(api: Hono<Env>) {
   api.put('/apply/calls/:id/retention', perm('apply.call.manage'), async (c) => c.json(await RET.setRetentionMonths(c.var.db, actor(c), c.req.param('id'), await body(c))));
   api.post('/apply/calls/:id/retention/postpone', perm('apply.call.manage'), async (c) => c.json(await RET.postpone(c.var.db, actor(c), c.req.param('id'), await body(c))));
   // intake monitoring: the target, a forecast, and alert emails to chosen Studio users (counts only)
+  api.get('/apply/intake', perm('apply.read'), async (c) => c.json(await MON.intakeAll(c.var.db, scopeOf(c))));
   api.get('/apply/calls/:id/monitoring', perm('apply.read'), async (c) => c.json(await MON.getMonitoring(c.var.db, c.var.cfg, c.req.param('id'), can(requireUser(c).role, 'apply.call.manage'))));
   api.put('/apply/calls/:id/monitoring', perm('apply.call.manage'), async (c) => c.json(await MON.setMonitoring(c.var.db, c.var.cfg, actor(c), c.req.param('id'), await body(c))));
   api.post('/apply/calls/:id/monitoring/test', perm('apply.call.manage'), async (c) => c.json(await MON.sendTest(c.var.db, c.var.cfg, actor(c), c.req.param('id'))));

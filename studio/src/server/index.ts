@@ -10,6 +10,7 @@ import { runCallSchedule } from './modules/apply/calls.ts';
 import { purgeExpiredDrafts } from './modules/apply/applicant.ts';
 import { processQueue } from './modules/apply/messages.ts';
 import { syncAll as syncSheets } from './modules/apply/sheets.ts';
+import { runAlerts } from './modules/apply/monitor.ts';
 import { processAcks } from './modules/inbox/ack.ts';
 import { processQueue as processMailing } from './modules/mailing/queue.ts';
 import { purgeUnconfirmed } from './modules/mailing/service.ts';
@@ -45,6 +46,9 @@ const tick = HEALTH.loop('scheduler', 'The scheduler (scheduled publishing, call
     catch (e) { report(fail, 'forms retention')(e); }
     try { const n = await purgeUnconfirmed(db); if (n) console.log(`[scheduler] deleted ${n} unconfirmed newsletter address(es)`); }
     catch (e) { report(fail, 'mailing list retention')(e); }
+    // AFCD Apply → intake alerts (weekly summary, behind target) for calls that chose people to get them
+    try { const n = await runAlerts(db, cfg); if (n) console.log(`[scheduler] sent ${n} intake alert email(s)`); }
+    catch (e) { report(fail, 'intake alerts')(e); }
   }
 });
 let lastEventCheck = 0;

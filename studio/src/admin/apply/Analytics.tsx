@@ -10,6 +10,8 @@ import { Icon, navigate } from '../ui.tsx';
 import { StatusBadge } from './badges.tsx';
 import { BAR, ELIGIBILITY_STATES, STAGES, type StageKey } from '../../server/modules/apply/stages.ts';
 import './analytics.css';
+import { ChartSwitch, Pie, colourOf } from './Pie.tsx';
+import { IntakePanel } from './Monitoring.tsx';
 
 type Leaf = { key: string; op: string; value?: string | number | string[]; value2?: string | number };
 type Group = { all: Leaf[] };
@@ -44,6 +46,13 @@ export function CallAnalytics({ callId }: { callId: string }) {
     fit(); const ro = new ResizeObserver(fit); ro.observe(h); return () => ro.disconnect();
   }, []);
   useEffect(() => { try { localStorage.setItem(store, JSON.stringify(filter)); } catch { /* ignore */ } }, [filter]);
+  // pie or bars, chosen per question and remembered in this browser
+  const modeStore = `afcd-analytics-chart:${callId}`;
+  const [modes, setModes] = useState<Record<string, 'pie' | 'bars'>>(() => { try { return JSON.parse(localStorage.getItem(modeStore) || '{}'); } catch { return {}; } });
+  const setMode = (k: string, m: 'pie' | 'bars') => setModes((x) => { const n = { ...x, [k]: m }; try { localStorage.setItem(modeStore, JSON.stringify(n)); } catch { /* private mode */ } return n; });
+  /** one answer each (yes/no, one choice): a pie by default when it has few options; several answers: bars only */
+  const pieable = (q: Q) => q.chart === 'bars' && !q.multi;
+  const modeOf = (q: Q): 'pie' | 'bars' => (!pieable(q) ? 'bars' : modes[q.key] ?? (q.chart === 'bars' && q.buckets.length <= 8 ? 'pie' : 'bars'));
   useEffect(() => {
     const n = ++seq.current; setBusy(true);
     const t = setTimeout(() => {
@@ -105,6 +114,8 @@ export function CallAnalytics({ callId }: { callId: string }) {
     </div>
     {err && <div className="notice n-warn" role="alert"><div>{err}</div></div>}
 
+    <IntakePanel callId={callId} />
+
     {/* the call at a glance */}
     <div className="an-kpis">
       <div className="an-kpi"><span>Applications</span><b>{d.total.toLocaleString('en-GB')}</b><small>{filtered ? `of ${d.everyone} in this call` : d.drafts ? `${d.drafts} more started, not submitted` : 'Submitted'}</small></div>
@@ -131,16 +142,20 @@ export function CallAnalytics({ callId }: { callId: string }) {
     <h2 className="an-h">Answers, question by question</h2>
     <div className="an-grid">
       {d.questions.map((q) => <section key={q.key} className={`card an-card${q.chart === 'histogram' || q.chart === 'months' ? ' an-wide' : ''}`}>
-        <header><h3>{q.label}{q.removed && <small className="an-tag">removed from the form</small>}</h3>
-          <small>{q.answered} answered{q.missing ? ` · ${q.missing} without an answer` : ''}{q.page ? ` · ${q.page}` : ''}</small></header>
+        <header className="an-qh"><div><h3>{q.label}{q.removed && <small className="an-tag">removed from the form</small>}</h3>
+          <small><b>{q.answered.toLocaleString('en-GB')}</b> answer{q.answered === 1 ? '' : 's'}{q.missing ? ` · ${q.missing} without an answer` : ''}{q.page ? ` · ${q.page}` : ''}</small></div>
+          {pieable(q) && <ChartSwitch mode={modeOf(q)} set={(m) => setMode(q.key, m)} label={q.label} />}</header>
+        {q.chart === 'bars' && (() => {
+          const pick = (v: string) => (q.kind === 'bool' ? setLeaf(q.key, isOn(q.key, v) ? null : { key: q.key, op: v === 'true' ? 'is_true' : 'is_false' }) : toggleValue(q.key, q.multi ? 'includes_any' : 'is_any', v));
+          return modeOf(q) === 'pie' ? <Pie rows={q.buckets} of={q.answered} on={(v) => isOn(q.key, v)} pick={pick} title={q.label} />
+            : <Bars rows={q.buckets} of={q.answered} on={(v) => isOn(q.key, v)} pick={pick} colours />;
+        })()}
         {q.chart === 'bars' && <>
-          <Bars rows={q.buckets} of={q.answered} on={(v) => isOn(q.key, v)}
-            pick={(v) => (q.kind === 'bool' ? setLeaf(q.key, isOn(q.key, v) ? null : { key: q.key, op: v === 'true' ? 'is_true' : 'is_false' }) : toggleValue(q.key, q.multi ? 'includes_any' : 'is_any', v))} />
           {q.multi && <p className="an-note">People could choose several answers, so the percentages add up to more than 100%.</p>}
           {q.other > 0 && <p className="an-note">{q.other} other answers not shown.</p>}</>}
         {q.chart === 'top' && <>
           <Bars rows={q.top.map((t) => ({ value: t.value, label: t.value, n: t.n }))} of={q.answered} on={(v) => isOn(q.key, v)}
-            pick={(v) => setLeaf(q.key, isOn(q.key, v) ? null : { key: q.key, op: 'is', value: v })} />
+            pick={(v) => setLeaf(q.key, isOn(q.key, v) ? null : { key: q.key, op: 'is', value: v })} colours />
           {q.distinct > q.top.length && <p className="an-note">{q.distinct} different answers; the {q.top.length} most frequent are shown.</p>}</>}
         {q.chart === 'histogram' && <Histogram q={q} picked={leafOf(q.key)} pick={(from, to) => { const l = leafOf(q.key); setLeaf(q.key, l && l.value === from && l.value2 === to ? null : { key: q.key, op: 'between', value: from, value2: to }); }} />}
         {q.chart === 'months' && <Months q={q} picked={String(leafOf(q.key)?.value ?? '').slice(0, 7)} pick={(m) => { const l = leafOf(q.key); setLeaf(q.key, l && String(l.value).startsWith(m) ? null : { key: q.key, op: 'between', value: `${m}-01`, value2: `${m}-31` }); }} />}
@@ -153,10 +168,10 @@ export function CallAnalytics({ callId }: { callId: string }) {
   </div>;
 }
 
-function Bars({ rows, of, on, pick }: { rows: Bucket[]; of: number; on: (v: string) => boolean; pick: (v: string) => void }) {
+function Bars({ rows, of, on, pick, colours }: { rows: Bucket[]; of: number; on: (v: string) => boolean; pick: (v: string) => void; colours?: boolean }) {
   const max = Math.max(1, ...rows.map((r) => r.n));
-  return <ul className="an-bars">{rows.map((r) => <li key={r.value}><button type="button" className={on(r.value) ? 'on' : ''} aria-pressed={on(r.value)} onClick={() => pick(r.value)} title={`Filter by “${r.label}”`}>
-    <span className="an-bl">{r.label}</span><span className="an-track"><span style={{ width: `${(r.n / max) * 100}%` }} /></span><b>{r.n}</b><small>{pct(r.n, of)}</small></button></li>)}</ul>;
+  return <ul className={`an-bars${colours ? ' an-col-bars' : ''}`}>{rows.map((r, i) => <li key={r.value}><button type="button" className={on(r.value) ? 'on' : ''} aria-pressed={on(r.value)} onClick={() => pick(r.value)} title={`Filter by “${r.label}”`}>
+    <span className="an-bl">{r.label}</span><span className="an-track"><span style={{ width: `${(r.n / max) * 100}%`, ...(colours ? { background: colourOf(i) } : {}) }} /></span><b>{r.n}</b><small>{pct(r.n, of)}</small></button></li>)}</ul>;
 }
 function Meter({ n, of }: { n: number; of: number }) {
   return <div className="an-meter"><span className="an-track"><span style={{ width: `${of ? (n / of) * 100 : 0}%` }} /></span><b>{pct(n, of)}</b></div>;

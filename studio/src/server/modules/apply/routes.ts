@@ -18,6 +18,7 @@ import * as MSG from './messages.ts';
 import * as R from './responses.ts';
 import * as P from './participants.ts';
 import * as AL from './alumni.ts';
+import * as MON from './monitor.ts';
 import { applyGuard, scopeOf } from './access.ts';
 import * as A from './access.ts';
 import { callAnalytics, overviewTrends, programAnalytics } from './analytics.ts';
@@ -209,6 +210,10 @@ export function registerApplyMessageRoutes(api: Hono<Env>) {
   api.get('/apply/email-templates', perm('apply.message'), async (c) => c.json(await MSG.listTemplates(c.var.db, callOrNull(c.req.query('call')))));
   api.put('/apply/email-templates/:key', perm('apply.message'), async (c) => c.json(await MSG.saveTemplate(c.var.db, actor(c), callOrNull(c.req.query('call')), c.req.param('key'), await body(c))));
   api.delete('/apply/email-templates/:key', perm('apply.message'), async (c) => c.json(await MSG.resetTemplate(c.var.db, actor(c), c.req.query('call') ?? '', c.req.param('key'))));
+  // intake monitoring: the target, a forecast, and alert emails to chosen Studio users (counts only)
+  api.get('/apply/calls/:id/monitoring', perm('apply.read'), async (c) => c.json(await MON.getMonitoring(c.var.db, c.var.cfg, c.req.param('id'), can(requireUser(c).role, 'apply.call.manage'))));
+  api.put('/apply/calls/:id/monitoring', perm('apply.call.manage'), async (c) => c.json(await MON.setMonitoring(c.var.db, c.var.cfg, actor(c), c.req.param('id'), await body(c))));
+  api.post('/apply/calls/:id/monitoring/test', perm('apply.call.manage'), async (c) => c.json(await MON.sendTest(c.var.db, c.var.cfg, actor(c), c.req.param('id'))));
   api.put('/apply/calls/:id/auto-emails', perm('apply.message'), async (c) => c.json(await MSG.setAutoStageEmails(c.var.db, actor(c), c.req.param('id'), await body(c))));
   api.put('/apply/calls/:id/receipts', perm('apply.message'), async (c) => c.json(await MSG.setReceipt(c.var.db, actor(c), c.req.param('id'), await body(c))));
   api.put('/apply/calls/:id/submission-settings', perm('apply.call.manage'), async (c) => c.json(await MSG.setSubmissionSettings(c.var.db, actor(c), c.req.param('id'), await body(c))));

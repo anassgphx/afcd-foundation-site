@@ -942,6 +942,8 @@ export const applyCallStatusEnum = pgEnum('apply_call_status', [
 ]);
 export type ApplyCallI18n = Partial<Record<'fr' | 'ar', { title?: string; summary?: string; description?: string }>>;
 
+/** A call's intake target and alerts; the last-sent times stop repeats. */
+export type CallMonitoring = { target?: number | null; recipients?: string[]; weekly?: boolean; behind?: boolean; lastWeeklyAt?: string | null; lastBehindAt?: string | null; lastError?: string | null };
 export const applyCalls = pgTable('apply_calls', {
   id: id(),
   reference: text('reference').notNull(),                       // e.g. AFCD-2027-004, given on creation, never changes
@@ -974,6 +976,8 @@ export const applyCalls = pgTable('apply_calls', {
   onePerEmail: boolean('one_per_email').notNull().default(false), // refuse a second application from the same email address (0042)
   allowEdits: boolean('allow_edits').notNull().default(false),   // applicants may change a submitted application until the deadline (0042)
   autoStageEmails: text('auto_stage_emails').array().notNull().default(sql`'{}'::text[]`),   // stage emails sent automatically when an application moves to that stage (0044)
+  // intake monitoring (0047): a target number of applications and email alerts to chosen Studio users (modules/apply/monitor.ts)
+  monitoring: jsonb('monitoring').$type<CallMonitoring>().notNull().default({}),
   status: applyCallStatusEnum('status').notNull().default('draft'),
   rev: integer('rev').notNull().default(1),                     // optimistic concurrency: every save must send the rev it loaded
   approvedRevisionId: uuid('approved_revision_id'),

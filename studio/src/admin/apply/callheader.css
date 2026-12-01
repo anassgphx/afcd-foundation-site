@@ -75,3 +75,7 @@
 @keyframes btn-sheen { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 @media (prefers-reduced-motion: reduce) { .btn-spin { animation-duration: 2s; } .btn.btn-primary.is-busy::after { animation: none; } }
 .pc-list { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+
+/* a program's logo in the call lists: whole, on white, never cropped */
+.dt-thumb.cl-logo { background: #fff; padding: 4px; }
+.dt-thumb.cl-logo img { object-fit: contain; }

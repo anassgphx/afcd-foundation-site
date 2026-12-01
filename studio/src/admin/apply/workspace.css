@@ -10,10 +10,15 @@
 .cw-tabs a:focus-visible { outline: none; box-shadow: var(--focus); border-radius: var(--r-xs); }
 .cw-tabs em { font-style: normal; font-size: var(--fs-xs); font-weight: 600; color: var(--muted); background: var(--selected); border-radius: 999px; padding: 1px 7px; font-variant-numeric: tabular-nums; }
 .cw-head .ed-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: var(--fs-sm); color: var(--muted); }
-/* the Form tab: tabs above the full-height builder */
-.cw-full .cw-tabs { margin: 0; padding: 0 16px; background: var(--surface); }
-.cw-full .fb { height: calc(100vh - 56px - 41px); }
-.cw-full .fb-start { padding-top: 20px; }
+/* the Form tab: the shared call header, then the builder filling the rest of the screen */
+.cw-full { display: flex; flex-direction: column; height: calc(100vh - 56px); min-height: 620px; }
+.cw-full-head { flex: none; padding: 18px 24px 0; background: var(--surface); border-bottom: 1px solid var(--line); }
+.cw-full-head .ch { margin: 0; }
+.cw-full-head .cw-tabs { border-bottom: 0; }
+.cw-full-ph { height: 150px; }
+.cw-full > .fb, .cw-full > .fb-start { flex: 1; min-height: 0; height: auto; }
+.cw-full .fb-start { padding: 20px 24px; overflow: auto; }
+@media (max-width: 700px) { .cw-full-head { padding: 12px 14px 0; } }
 
 /* Call overview */
 .cw-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }

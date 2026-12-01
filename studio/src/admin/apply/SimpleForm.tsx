@@ -150,18 +150,22 @@ export function SimpleEditor({ d, change, locked, sel, setSel, issues, ruled, on
     });
     setSel({ kind: 'field', id: f.id });
   }
-  const addQuestion = () => { const f = newField('single_choice', taken()); f.label = { en: UNTITLED }; f.id = slugId('question', taken(), 'q'); insert(f); };
-  const addText = () => { const f = newField('statement', taken()); f.label = { en: 'Title' }; insert(f); };
-  /** A new section after the selected question: the questions below it move into the new section. */
-  function addSection() {
+  /** "Add question" at the end of a section: the type is chosen first, the question lands at the end of that section. */
+  function addTo(pageId: string, k: Kind | 'text') {
+    const type: FieldType = k === 'text' ? 'statement' : k === 'radio' || k === 'dropdown' ? 'single_choice' : k;
+    const f = newField(type, taken());
+    if (k === 'text') f.label = { en: 'Title' };
+    else if (['short_text', 'long_text', 'radio', 'multi_choice', 'dropdown'].includes(k)) { f.label = { en: UNTITLED }; f.id = slugId('question', taken(), 'q'); }
+    if (k === 'dropdown') f.appearance = { display: 'dropdown' };
+    change((x) => { x.pages.find((pg) => pg.id === pageId)!.fields.push(f); });
+    setSel({ kind: 'field', id: f.id });
+  }
+  /** a new, empty section right after this one */
+  function sectionAfter(pageId: string) {
     const id = slugId(`section_${d.pages.length + 1}`, new Set(d.pages.map((p) => p.id)), 'page');
-    change((x) => {
-      const pi = selId ? x.pages.findIndex((p) => p.fields.some((f) => f.id === selId)) : selPage ? x.pages.findIndex((p) => p.id === selPage) : x.pages.length - 1;
-      const p = x.pages[pi];
-      const cut = selId ? p.fields.findIndex((f) => f.id === selId) + 1 : p.fields.length;
-      x.pages.splice(pi + 1, 0, { id, title: { en: 'Untitled section' }, fields: p.fields.splice(cut) });
-    });
+    change((x) => { const i = x.pages.findIndex((p) => p.id === pageId); x.pages.splice(i + 1, 0, { id, title: { en: 'Untitled section' }, fields: [] }); });
     setSel({ kind: 'page', id });
+    setTimeout(() => document.getElementById(`sf-sec-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
   }
   const dup = (f: Field) => {
     const c = clone(f); c.id = slugId(f.label.en || f.id, taken(), 'q');
@@ -208,7 +212,7 @@ export function SimpleEditor({ d, change, locked, sel, setSel, issues, ruled, on
 
   return <div className="sf" onMouseDown={(e) => { if (e.target === e.currentTarget) setSel(null); }}>
     <div className="sf-col">
-      {d.pages.map((p, pi) => <section key={p.id} className="sf-section" aria-label={`Section ${pi + 1}`}>
+      {d.pages.map((p, pi) => <section key={p.id} id={`sf-sec-${p.id}`} className="sf-section" aria-label={`Section ${pi + 1}`}>
         {d.pages.length > 1 && <div className="sf-tab">Section {pi + 1} of {d.pages.length}</div>}
         <div className={`sf-card sf-head${selPage === p.id ? ' on' : ''}${pi === 0 ? ' first' : ''}${over === `page:${p.id}` ? ' over' : ''}`} onMouseDown={() => setSel({ kind: 'page', id: p.id })} {...dropProps(`page:${p.id}`, { page: p.id })}>
           <input className="sf-h-title" value={p.title.en ?? ''} placeholder={pi === 0 ? 'Form title' : 'Untitled section'} aria-label={`Section ${pi + 1} title`}
@@ -271,15 +275,23 @@ export function SimpleEditor({ d, change, locked, sel, setSel, issues, ruled, on
             </div>}
           </div>;
         })}
-        {!p.fields.length && <div className={`sf-empty${over === `page:${p.id}:empty` ? ' over' : ''}`} {...dropProps(`page:${p.id}:empty`, { page: p.id })}>No questions in this section yet. Use <b>+</b> to add one.</div>}
+        {!p.fields.length && <div className={`sf-empty${over === `page:${p.id}:empty` ? ' over' : ''}`} {...dropProps(`page:${p.id}:empty`, { page: p.id })}>No questions in this section yet.</div>}
+        <AddBar onPick={(k) => addTo(p.id, k)} onSection={() => sectionAfter(p.id)} />
       </section>)}
     </div>
+  </div>;
+}
 
-    <div className="sf-rail" role="toolbar" aria-label="Add">
-      <button type="button" onClick={addQuestion} aria-label="Add question" title="Add question"><G n="add" size={22} /></button>
-      <button type="button" onClick={addText} aria-label="Add title and description" title="Add title and description"><G n="statement" size={22} /></button>
-      <button type="button" onClick={addSection} aria-label="Add section" title="Add section"><G n="section" size={22} /></button>
-    </div>
+/** The end of each section: "Add question" opens the question types (as in the type menu), plus a title block or a new section. */
+function AddBar({ onPick, onSection }: { onPick: (k: Kind | 'text') => void; onSection: () => void }) {
+  const [open, setOpen] = useState(false); const ref = useOutside(open, () => setOpen(false));
+  return <div className="sf-addbar" ref={ref}>
+    <button type="button" className="sf-add-q" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)}><G n="add" size={18} />Add question</button>
+    <button type="button" className="sf-add-sec" onClick={onSection}><G n="section" size={16} />New section</button>
+    {open && <div className="sf-add-pop" role="menu" aria-label="Question type">
+      <div className="sf-add-grid">{ALL_KINDS.map((x) => <button key={x.k} type="button" role="menuitem" onClick={() => { setOpen(false); onPick(x.k); }}><G n={x.k} /><span>{x.label}</span></button>)}</div>
+      <div className="sf-add-more"><button type="button" role="menuitem" onClick={() => { setOpen(false); onPick('text'); }}><G n="statement" />Title and text (no answer)</button></div>
+    </div>}
   </div>;
 }
 

@@ -215,3 +215,12 @@
 .fv-grid thead th { font-weight: 600; color: var(--muted); }
 .fv-grid tbody th { text-align: left; font-weight: 500; }
 .fv-grid input { width: 18px; height: 18px; accent-color: var(--ink); }
+
+/* compact toolbar inside a call's page (Form tab) */
+.fb-top.fb-compact { padding: 8px 24px; gap: 12px; }
+.fb-secs { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+.fb-secs::-webkit-scrollbar { display: none; }
+.fb-sec { flex: none; display: inline-flex; align-items: center; gap: 6px; max-width: 220px; height: 30px; padding: 0 12px 0 6px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); font: inherit; font-size: var(--fs-sm); color: var(--ink-2); cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fb-sec b { display: grid; place-items: center; min-width: 20px; height: 20px; border-radius: 50%; background: var(--sunken); font-size: 11px; color: var(--ink); }
+.fb-sec:hover { border-color: var(--ink); color: var(--ink); }
+.fb-sec:focus-visible { outline: none; box-shadow: var(--focus); }

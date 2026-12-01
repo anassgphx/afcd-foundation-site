@@ -2,9 +2,8 @@
 // you are working on stays in view. Each tab is the screen that already does the job; this file only frames them.
 import { useEffect, useState } from 'react';
 import { api, put, ApiError } from '../api.ts';
-import { Icon, Link, useCan, useMe, useToast } from '../ui.tsx';
+import { Icon, Link, useCan, useToast } from '../ui.tsx';
 import { Loading } from '../pages/Dashboard.tsx';
-import { CallBadge, inZone, relative } from './shared.tsx';
 import { CallEditor } from './Calls.tsx';
 import { CallFormBuilder } from './Forms.tsx';
 import { CallApplicants, STAGES, stageCount } from './Applicants.tsx';
@@ -14,54 +13,39 @@ import { CallReviews } from './Evaluation.tsx';
 import { CallEmails } from './Communications.tsx';
 import './workspace.css';
 
-export type CallTab = 'overview' | 'details' | 'form' | 'applicants' | 'analytics' | 'participants' | 'reviews' | 'emails';
-type Summary = { id: string; reference: string; title: string; status: string; timeZone: string; opensAt: string | null; closesAt: string | null; serverTime: string; problems: string[]; receiptEnabled?: boolean;
-  maxApplications: number | null; onePerEmail: boolean; allowEdits: boolean;
-  page: null | { file: string; expected: boolean; onSite: boolean; current: boolean; hasForm?: boolean } };
+import { CallHeader, CallTabs, type CallHead, type CallTab } from './CallHeader.tsx';
+export { CallTabs, type CallTab };
+type Summary = CallHead & { receiptEnabled?: boolean; maxApplications: number | null; onePerEmail: boolean; allowEdits: boolean };
 type Counts = { status: Record<string, number>; total: number; drafts: number };
 const RELEASED = ['scheduled', 'open', 'paused', 'closed', 'under_evaluation', 'completed'];
 const base = (id: string) => `/studio/apply/calls/${id}`;
 
-/** The tab bar under a call's header. Tabs this role cannot use are left out. */
-export function CallTabs({ id, tab }: { id: string; tab: CallTab }) {
-  const can = useCan();
-  const [n, setN] = useState<number | null>(null);
-  useEffect(() => { if (can('apply.submission.read')) api<Counts>(`/apply/submissions/counts?call=${id}`).then((c) => setN(c.total)).catch(() => {}); }, [id]);
-  const tabs: [CallTab, string, string, boolean][] = [
-    ['overview', 'Overview', '', true], ['details', 'Details', '/details', true], ['form', 'Form', '/form', true],
-    ['applicants', 'Applicants', '/applicants', can('apply.submission.read')], ['analytics', 'Analytics', '/analytics', can('apply.submission.read')], ['participants', 'Participants', '/participants', can('apply.submission.read')], ['reviews', 'Reviews', '/reviews', can('apply.evaluation.manage')], ['emails', 'Emails', '/emails', can('apply.message')],
-  ];
-  return <nav className="cw-tabs" aria-label="Call sections">{tabs.filter((t) => t[3]).map(([k, l, p]) =>
-    <Link key={k} to={`${base(id)}${p}`} className={k === tab ? 'on' : ''} aria-current={k === tab ? 'page' : undefined}>{l}{k === 'applicants' && n !== null && n > 0 && <em>{n}</em>}</Link>)}</nav>;
-}
-
 export function CallWorkspace({ id, tab }: { id: string; tab: CallTab }) {
-  if (tab === 'details') return <CallEditor key={id} id={id} tabs={<CallTabs id={id} tab="details" />} />;
-  if (tab === 'form') return <div className="cw-full"><CallTabs id={id} tab="form" /><CallFormBuilder key={id} callId={id} /></div>;
+  if (tab === 'details') return <CallEditor key={id} id={id} />;
+  if (tab === 'form') return <FormTab id={id} />;
   return <Framed id={id} tab={tab} />;
 }
 
-function Framed({ id, tab }: { id: string; tab: Exclude<CallTab, 'details' | 'form'> }) {
-  const me = useMe(); const toast = useToast();
+/** The Form tab: the shared header, then the builder filling the rest of the screen. */
+function FormTab({ id }: { id: string }) {
+  const toast = useToast();
   const [c, setC] = useState<Summary | null>(null);
-  useEffect(() => { api<Summary>(`/apply/calls/${id}`).then(setC).catch((e) => toast(e.message, true)); }, [id]);
+  const load = () => api<Summary>(`/apply/calls/${id}`).then(setC).catch((e) => toast(e.message, true));
+  useEffect(() => { void load(); }, [id]);
+  return <div className="cw-full">
+    <div className="cw-full-head">{c ? <CallHeader c={c} tab="form" onChanged={load} /> : <div className="cw-full-ph" />}</div>
+    <CallFormBuilder key={id} callId={id} compact />
+  </div>;
+}
+
+function Framed({ id, tab }: { id: string; tab: Exclude<CallTab, 'details' | 'form'> }) {
+  const toast = useToast();
+  const [c, setC] = useState<Summary | null>(null);
+  const load = () => api<Summary>(`/apply/calls/${id}`).then(setC).catch((e) => toast(e.message, true));
+  useEffect(() => { void load(); }, [id]);
   if (!c) return <Loading />;
-  const now = new Date(c.serverTime).getTime();
-  const when = c.status === 'open' || c.status === 'paused' ? (c.closesAt ? `Closes ${inZone(c.closesAt, c.timeZone, false)} · ${relative(c.closesAt, now)}` : '')
-    : ['draft', 'changes_requested', 'in_review', 'approved', 'scheduled'].includes(c.status) && c.opensAt ? `Opens ${inZone(c.opensAt, c.timeZone, false)} · ${relative(c.opensAt, now)}`
-    : c.closesAt ? `Closed ${inZone(c.closesAt, c.timeZone, false)}` : '';
-  const live = c.page?.expected && c.page.current;
   return <>
-    <div className="ed-head cw-head">
-      <div className="min-w-0">
-        <Link to="/studio/apply/calls" className="ed-back"><Icon n="chev" width={14} height={14} style={{ transform: 'rotate(180deg)' }} />Calls</Link>
-        <h1>{c.title || 'Untitled call'}</h1>
-        <div className="ed-meta"><CallBadge s={c.status} /><span className="mono">{c.reference}</span>{when && <span>{when}</span>}</div>
-      </div>
-      <div className="ed-actions">{live && <a className="btn" href={`${me.siteUrl}${c.page!.file}`} target="_blank" rel="noopener">View public page <Icon n="ext" width={12} height={12} /></a>}
-        <Link className="btn" to={`${base(id)}/details`}>Edit details</Link></div>
-    </div>
-    <CallTabs id={id} tab={tab} />
+    <CallHeader c={c} tab={tab} onChanged={load} />
     {tab === 'overview' ? <CallOverview c={c} /> : tab === 'applicants' ? <CallApplicants callId={id} /> : tab === 'analytics' ? <CallAnalytics callId={id} /> : tab === 'participants' ? <CallParticipants callId={id} /> : tab === 'reviews' ? <CallReviews callId={id} /> : <CallEmails callId={id} />}
   </>;
 }

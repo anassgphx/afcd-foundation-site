@@ -33,7 +33,7 @@ type Loaded = { call: { id: string; reference: string; title: string; status: st
   form: null | { id: string; rev: number; definition: FormDef; sourceTemplate: string | null; updatedAt: string };
   issues?: Issue[]; versions?: { id: string; number: number; note: string; createdAt: string; publishedBy: string | null; current: boolean }[]; unpublishedChanges?: boolean; breaking?: string[]; publishedFields?: string[] };
 
-export function CallFormBuilder({ callId }: { callId: string }) {
+export function CallFormBuilder({ callId, compact = false }: { callId: string; compact?: boolean }) {
   const can = useCan(); const toast = useToast();
   const [x, setX] = useState<Loaded | null>(null); const [key, setKey] = useState(0);
   const [dialog, setDialog] = useState<null | 'publish' | 'template' | 'saveTpl' | 'versions' | 'compare'>(null);
@@ -45,7 +45,7 @@ export function CallFormBuilder({ callId }: { callId: string }) {
   if (!x) return <Loading />;
   const back = <Link to={`/studio/apply/calls/${callId}`} className="fb-back" aria-label="Back to the call"><Icon n="chev" width={14} height={14} style={{ transform: 'rotate(180deg)' }} /></Link>;
   if (!x.form) return <div className="fb-start">
-    <div className="page-h"><div><Link to={`/studio/apply/calls/${callId}`} className="ed-back">← {x.call.title}</Link><h1>Application form</h1><p>Start from a template or a blank form. You can change everything afterwards.</p></div></div>
+    <div className="page-h"><div>{!compact && <Link to={`/studio/apply/calls/${callId}`} className="ed-back">← {x.call.title}</Link>}<h1>{compact ? 'Create the application form' : 'Application form'}</h1><p>Start from a template or a blank form. You can change everything afterwards.</p></div></div>
     {can('apply.form.edit') ? <TemplatePicker blank busy={busy} onPick={async (id) => { setBusy(true); try { await post(`/apply/calls/${callId}/form`, id ? { template: id } : {}); await load(); setKey((k) => k + 1); } catch (e) { toast(errText(e), true); } finally { setBusy(false); } }} />
       : <div className="notice n-info"><div>This call has no form yet.</div></div>}
   </div>;
@@ -63,7 +63,7 @@ export function CallFormBuilder({ callId }: { callId: string }) {
     try { const r = await post<{ version: number }>(`/apply/calls/${callId}/form/publish`, { rev: pending.current!.rev, note }); setDialog(null); setNote(''); await load(); toast(`Version ${r.version} published. New applications use it.`); }
     catch (e) { setErrs(e instanceof ApiError && e.details?.length ? e.details.map((d) => d.message) : [(e as Error).message]); } finally { setBusy(false); }
   }
-  const menu = <details className="fb-menu"><summary className="btn btn-ghost btn-sm" title="Templates, import, export, versions">More</summary><div className="fb-pop">
+  const menu = <details className="fb-menu"><summary className="btn btn-ghost btn-sm" title="Templates, import, export, versions">Form options</summary><div className="fb-pop">
     {editable && <button type="button" onClick={() => setDialog('template')}>Replace with a template…</button>}
     {editable && <button type="button" onClick={() => fileRef.current?.click()}>Import JSON…</button>}
     <a href={`/studio/api/apply/calls/${callId}/form/export`} download>Export JSON</a>
@@ -75,7 +75,8 @@ export function CallFormBuilder({ callId }: { callId: string }) {
     <input ref={fileRef} type="file" accept="application/json,.json" hidden onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) void importFile(file); }} />
     <Builder key={`${f.id}:${key}`} initial={f.definition} rev={f.rev} locked={locked} back={back} title={x.call.title}
       subtitle={<><span className="mono">{x.call.reference}</span> · Application form{x.call.openedAt ? <span title="The call has opened, so questions already published keep their ID, type and options."> · published questions are locked</span> : ''}</>}
-      status={<span className={`ap-fstate${!last ? ' none' : x.unpublishedChanges ? ' warn' : ' ok'}`}>{!last ? 'Not published' : x.unpublishedChanges ? `v${last.number} live · changes not published` : `v${last.number} published`}</span>}
+      compact={compact}
+      status={<span className={`ap-fstate${!last ? ' none' : x.unpublishedChanges ? ' warn' : ' ok'}`} title={x.call.openedAt ? 'The call has opened, so questions already published keep their ID, type and options.' : undefined}>{!last ? 'Not published' : x.unpublishedChanges ? `v${last.number} live · changes not published` : `v${last.number} published`}</span>}
       save={saveFn} autosave menu={menu}
       onPublish={can('apply.call.publish') ? async (_def, rev) => { pending.current = { rev }; const fresh = await load(); setErrs((fresh.breaking ?? []).length ? fresh.breaking! : []); setDialog('publish'); } : undefined}
       publishLabel="Publish…" />

@@ -13,7 +13,7 @@ export const APP_STATUS: Record<string, string> = Object.fromEntries(Object.entr
 export const ELIG: Record<string, string> = Object.fromEntries(Object.entries(ELIGIBILITY_STATES).map(([k, d]) => [k, d.label]));
 export const EligBadge = ({ e, o }: { e: string; o?: boolean }) => <StatusBadge2 category="eligibility" status={e} size="sm" title={o ? 'Corrected by staff' : 'Automatic result'} label={o ? `${ELIG[e] ?? e} ✎` : undefined} />;
 
-type Row = { id: string; reference: string; applicantName: string; applicantEmail: string; status: string; eligibility: string; overridden: boolean; submittedAt: string; lang: string; callId: string; callReference: string; callTitle: string };
+type Row = { id: string; reference: string; applicantName: string; applicantEmail: string; status: string; eligibility: string; overridden: boolean; submittedAt: string; lang: string; callId: string; callReference: string; callTitle: string; past?: boolean };
 type Page = { items: Row[]; total: number; next: string | null };
 
 /** The applications table: filtered by the Applicants pipeline (call, stage statuses, eligibility, search). Bulk status changes for managers. */
@@ -51,7 +51,7 @@ export function SubmissionsTable({ call, status, eligibility, q, hint, onChanged
           <tbody>{rows.map((r) => <tr key={r.id} className={sel.has(r.id) ? 'on' : ''}>
             {manage && <td className="sb-c"><input type="checkbox" aria-label={`Select ${r.reference}`} checked={sel.has(r.id)} onChange={(e) => setSel((x) => { const n = new Set(x); if (e.target.checked) n.add(r.id); else n.delete(r.id); return n; })} /></td>}
             <td>{onOpen ? <button type="button" className="linkish mono sb-ref" onClick={() => onOpen(r.id)}>{r.reference}</button> : <Link to={`/studio/apply/applicants/${r.id}`} className="mono sb-ref">{r.reference}</Link>}</td>
-            <td>{onOpen ? <button type="button" className="linkish sb-name sb-open" onClick={() => onOpen(r.id)}>{r.applicantName || '—'}</button> : <span className="sb-name">{r.applicantName || '—'}</span>}<small>{r.applicantEmail}</small></td>
+            <td>{onOpen ? <button type="button" className="linkish sb-name sb-open" onClick={() => onOpen(r.id)}>{r.applicantName || '—'}</button> : <span className="sb-name">{r.applicantName || '—'}</span>}{r.past && <span className="sb-alum" title="Selected in another call">Past participant</span>}<small>{r.applicantEmail}</small></td>
             {!call && <td className="sb-hide"><small>{r.callTitle}</small></td>}
             <td><StatusBadge2 category="stage" status={r.status} /></td><td><StatusBadge2 category="eligibility" status={r.eligibility} title={r.overridden ? 'Confirmed by staff' : 'Automatic result'} /></td>
             <td className="r"><small>{fmtDate(r.submittedAt)}</small></td>

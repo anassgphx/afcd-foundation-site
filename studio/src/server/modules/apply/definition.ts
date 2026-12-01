@@ -46,7 +46,7 @@ const fieldSchema = z.object({
   label: langSchema(500), help: langSchema(2000).optional(), required: z.boolean().optional(), config: configSchema.optional(),
   appearance: z.object({ width: z.enum(['full', 'half']).optional(), placeholder: langSchema(200).optional(), display: z.enum(['radio', 'dropdown', 'buttons', 'checkbox']).optional(), rows: z.number().int().min(2).max(20).optional() }).strict().optional(),
   private: z.boolean().optional(),
-  applicant: z.enum(['name', 'email', 'phone', 'city', 'birth_date']).optional(),
+  applicant: z.enum(['name', 'email', 'phone', 'city', 'birth_date', 'newsletter']).optional(),
 }).strict();
 
 const target = z.object({ kind: z.enum(['field', 'page']), id }).strict();

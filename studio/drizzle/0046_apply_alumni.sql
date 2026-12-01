@@ -1,0 +1,1 @@
+CREATE INDEX "apply_submissions_email_idx" ON "apply_submissions" USING btree ("applicant_email","status");

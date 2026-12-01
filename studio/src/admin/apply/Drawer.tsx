@@ -201,8 +201,25 @@ function Overview({ d, decision, manage, onDone }: { d: Detail; decision: string
       <dt>Decision</dt><dd><StatusBadge category="decision" status={decision} /></dd>
     </dl></section>
     {d.call.places ? <section className="adr-card"><h3>Places</h3><p className="adr-big">{d.call.selected} <small>of {d.call.places} selected</small></p></section> : null}
+    <OtherApplications d={d} />
   {fix && <CorrectDialog d={d} phone={phone} hasPhone={!!phoneF} onClose={() => setFix(false)} onDone={async (m) => { setFix(false); await onDone(m); }} />}
   </div>;
+}
+
+type Related = { items: { id: string; reference: string; status: string; submittedAt: string; callId: string; callReference: string; callTitle: string; program: string | null; year: number }[]; selected: number };
+/** The same person's other applications (matched by email), in the programs this user can see: alumni and returning applicants. */
+function OtherApplications({ d }: { d: Detail }) {
+  const [r, setR] = useState<Related | null>(null);
+  useEffect(() => { setR(null); api<Related>(`/apply/submissions/${d.id}/related`).then(setR).catch(() => setR({ items: [], selected: 0 })); }, [d.id, d.applicantEmail]);
+  if (!r || !d.applicantEmail) return null;
+  return <section className="adr-card adr-span adr-other"><div className="adr-card-h"><h3>Other applications{r.selected > 0 && <span className="adr-alum" title="Selected in another call">Past participant</span>}</h3>
+    <small className="muted">Same email address</small></div>
+    {!r.items.length ? <p className="muted adr-other-none">No other application from {d.applicantEmail}.</p>
+      : <ul className="adr-other-l">{r.items.map((x) => <li key={x.id}>
+        <Link to={`/studio/apply/calls/${x.callId}/applicants?view=pipeline&app=${x.id}`}><b>{x.callTitle}</b><small className="mono">{x.reference}</small></Link>
+        <span className="muted">{x.program ?? 'No program'} · {x.year}</span>
+        <StatusBadge category="stage" status={x.status} size="sm" /></li>)}</ul>}
+  </section>;
 }
 
 function AnswersView({ d }: { d: Detail }) {

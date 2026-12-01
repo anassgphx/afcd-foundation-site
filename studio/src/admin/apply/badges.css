@@ -16,3 +16,7 @@
 .stb-red { --bg: #FDEEEE; --fg: #B42318; --bd: #F7D2CF; }
 .stb-slate { --bg: #F1F3F5; --fg: #475569; --bd: #DDE2E8; }
 .stb-dark { --bg: #E7E7E9; --fg: #27272A; --bd: #D4D4D8; }
+
+/* "Past participant": selected in another call (alumni.ts) */
+.adr-alum, .sb-alum { display: inline-flex; align-items: center; font-size: 11px; font-weight: 600; line-height: 1; padding: 4px 7px; border-radius: 999px; background: #F1EDFF; color: #5B21B6; border: 1px solid #DDD3FE; white-space: nowrap; vertical-align: middle; }
+.sb-alum { margin-left: 6px; }

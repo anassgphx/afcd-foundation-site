@@ -21,7 +21,7 @@ type Group = { all: FNode[] } | { any: FNode[] };
 type FNode = Leaf | Group;
 type View = { filter: Group; stage: string; density: 'comfortable' | 'compact'; columns: { order: string[]; hidden: string[]; widths: Record<string, number>; frozen: number }; sort: { key: string; dir: 'asc' | 'desc' } | null };
 type Saved = { id: string; name: string; shared: boolean; mine: boolean; config: View };
-type Row = { id: string; reference: string; name: string; email: string; status: string; eligibility: string; scoreBp: number | null; submittedAt: string; lang: string; answers: Record<string, unknown> };
+type Row = { id: string; reference: string; name: string; email: string; status: string; eligibility: string; scoreBp: number | null; submittedAt: string; lang: string; answers: Record<string, unknown>; past?: boolean };
 
 const OP_LABEL: Record<string, string> = {
   is: 'is', is_not: 'is not', contains: 'contains', not_contains: 'does not contain', starts: 'starts with', ends: 'ends with', empty: 'is empty', not_empty: 'is not empty',
@@ -182,7 +182,7 @@ export function ResponsesTable({ callId, callTitle }: { callId: string; callTitl
   const nFilters = leaves(sent);
   const cellText = (c: Col, r: Row): ReactNode => {
     if (c.key === '$reference') return <span className="mono">{r.reference}</span>;
-    if (c.key === '$name') return <b className="rs-name">{r.name || '—'}</b>;
+    if (c.key === '$name') return <><b className="rs-name">{r.name || '—'}</b>{r.past && <span className="sb-alum" title="Selected in another call">Past participant</span>}</>;
     if (c.key === '$email') return r.email;
     if (c.key === '$status') return <StatusBadge category="stage" status={r.status} size="sm" />;
     if (c.key === '$eligibility') return <StatusBadge category="eligibility" status={r.eligibility} size="sm" />;

@@ -18,6 +18,7 @@ const SUB_LABEL: Record<SubStatus, string> = { subscribed: 'Subscribed', unconfi
 const CONSENT_LABEL: Record<string, string> = {
   double_opt_in: 'Confirmed by email (double opt-in)', legacy_single_opt_in: 'Signed up on the website before confirmation emails',
   staff_added: 'Added by a teammate who says they agreed', import: 'Imported by a teammate who says they agreed',
+  application: 'Ticked the newsletter question in an application (selected participant)',
 };
 type Facets = { statuses: Record<SubStatus, number>; langs: Record<Lang, number>; sources: { source: string; n: number }[]; tags: { tag: string; n: number }[] };
 type Sub = { id: string; email: string; name: string; status: SubStatus; lang: Lang; tags: string[]; source: string; consent: Record<string, string | null> | null; consentAt: string; confirmedAt: string | null; confirmSentAt: string | null; unsubscribedAt: string | null; unsubscribeReason: string | null; bouncedAt: string | null; lastError: string | null; createdAt: string };

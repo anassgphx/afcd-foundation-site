@@ -8,6 +8,7 @@ import { z } from 'zod';
 import type { DB } from '../../db/client.ts';
 import { APPLICATION_STATUSES, ELIGIBILITY, applyCalls, applyFormVersions, applySavedViews, applySubmissions, type ResponsesView } from '../../db/schema.ts';
 import { HTTPException } from 'hono/http-exception';
+import { pastParticipant } from './alumni.ts';
 import { AppError } from '../../http.ts';
 import { audit, type Actor } from '../../audit.ts';
 import { choiceList, FIELD_TYPES, kindOf, t, type FieldType, type FormDef } from './engine.ts';
@@ -240,13 +241,13 @@ function orderOf(cols: Column[], sort: { key: string; dir: 'asc' | 'desc' } | nu
 }
 
 /** One page of the table: rows with the requested answer columns, the total and the count per stage (for the quick views). */
-export async function queryResponses(db: DB, callId: string, raw: unknown) {
+export async function queryResponses(db: DB, callId: string, raw: unknown, calls: string[] | null = null) {
   const { call, cols, opts, base } = await context(db, callId, raw);
   const where = and(...base, opts.statuses.length ? inArray(S.status, opts.statuses) : undefined);
   const order = orderOf(cols, opts.sort);
   const want = new Set(opts.keys ?? cols.filter((c) => !c.system && !c.sensitive).map((c) => c.key));
   const rows = await db.select({ id: S.id, reference: S.reference, name: S.applicantName, email: S.applicantEmail, status: S.status, eligibility: S.eligibility,
-    scoreBp: S.scoreBp, submittedAt: S.submittedAt, lang: S.lang, answers: S.answers }).from(S).where(where).orderBy(...order).limit(opts.limit).offset(opts.offset);
+    scoreBp: S.scoreBp, submittedAt: S.submittedAt, lang: S.lang, answers: S.answers, past: pastParticipant(calls) }).from(S).where(where).orderBy(...order).limit(opts.limit).offset(opts.offset);
   const [{ total }] = await db.select({ total: count() }).from(S).where(where);
   const byStatus = Object.fromEntries((await db.select({ s: S.status, n: count() }).from(S).where(and(...base)).groupBy(S.status)).map((r) => [r.s, r.n]));
   return {

@@ -24,6 +24,16 @@ const line = (v: string) => v.replace(/[\r\n<>]+/g, ' ').trim();
 /** JSON safe inside <script type="application/json">: nothing can close the tag or start a comment. */
 export const scriptJson = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
 const when = (d: Date, tz: string) => new Intl.DateTimeFormat('en-GB', { timeZone: tz, day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(d);
+/** small line icons for the call card and the Open calls page */
+export const ICO = {
+  cal: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="14" height="12.5" rx="2.5"/><path d="M3 8.5h14M7 2.8v3.2M13 2.8v3.2"/></svg>',
+  pin: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 17.5s5.5-5 5.5-9.3a5.5 5.5 0 1 0-11 0c0 4.3 5.5 9.3 5.5 9.3Z"/><circle cx="10" cy="8.2" r="2"/></svg>',
+  people: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.5" cy="7" r="2.8"/><path d="M2.5 16.5c.4-3 2.4-4.6 5-4.6s4.6 1.6 5 4.6"/><path d="M13 4.6a2.6 2.6 0 0 1 0 5M14.6 11.9c1.6.6 2.6 2 2.9 4.6"/></svg>',
+  globe: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="7.2"/><path d="M2.8 10h14.4M10 2.8c2 2 3 4.4 3 7.2s-1 5.2-3 7.2c-2-2-3-4.4-3-7.2s1-5.2 3-7.2Z"/></svg>',
+  user: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="6.8" r="3.2"/><path d="M3.8 17c.6-3.4 3-5.3 6.2-5.3s5.6 1.9 6.2 5.3"/></svg>',
+  clock: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="7.2"/><path d="M10 6v4.2l2.8 1.8"/></svg>',
+};
+
 const zoneName = (tz: string) => (tz === 'Africa/Casablanca' ? 'Morocco time' : tz.replace(/_/g, ' '));
 const FORMAT = { in_person: 'In person', online: 'Online', hybrid: 'In person and online' } as Record<string, string>;
 const LANGUAGE = { en: 'English', fr: 'French', ar: 'Arabic', multi: 'Several languages' } as Record<string, string>;
@@ -33,7 +43,7 @@ export type ApplyPage = { call: typeof applyCalls.$inferSelect; version: typeof 
 
 /** What the page must show; any change makes Studio rebuild it (the marker is compared with the file on disk). */
 // TEMPLATE goes up when this page's markup changes, so every live application page is rebuilt once after a deploy
-const TEMPLATE = 13;
+const TEMPLATE = 14;
 export const pageMarker = (p: ApplyPage, now = new Date()) => `${p.call.id}:${p.call.rev}:${p.version?.number ?? 0}:${publicState(p.call, now) ?? 'none'}:${p.logo ?? '-'}:t${TEMPLATE}`;
 
 export async function livePages(db: DB): Promise<ApplyPage[]> {
@@ -64,12 +74,12 @@ export async function pageSource(db: DB, cfg: Config, p: ApplyPage, now = new Da
   const logoImg = logo ? `<img src="${esc(logo.src)}" srcset="${esc(logo.srcset)}" sizes="240px" alt="${esc(project?.name ? `${project.name} logo` : logo.alt)}" width="${logo.w}" height="${logo.h}" loading="lazy" decoding="async">`
     : '<img src="assets/brand/afcd-mark.png" alt="AFCD Foundation" width="256" height="256" loading="lazy" decoding="async">';
   // the side card: a few facts only; status, deadline and reference have their own lines
-  const facts: [string, string][] = [];
-  if (c.opensAt) facts.push(['Opens', when(c.opensAt, c.timeZone)]);
-  facts.push(['Format', c.location ? `${FORMAT[c.format] ?? esc(c.format)} · ${esc(c.location)}` : FORMAT[c.format] ?? esc(c.format)]);
-  if (c.places) facts.push(['Places', String(c.places)]);
-  if (c.audience) facts.push(['For', esc(c.audience)]);
-  facts.push(['Language', LANGUAGE[c.language] ?? esc(c.language)]);
+  const facts: [string, string, string][] = [];
+  if (c.opensAt) facts.push(['Opens', when(c.opensAt, c.timeZone), ICO.clock]);
+  facts.push(['Format', `${FORMAT[c.format] ?? esc(c.format)}${c.location ? `<span class="ac-loc">${esc(c.location)}</span>` : ''}`, ICO.pin]);
+  if (c.places) facts.push(['Places', String(c.places), ICO.people]);
+  if (c.audience) facts.push(['For', esc(c.audience), ICO.user]);
+  facts.push(['Language', LANGUAGE[c.language] ?? esc(c.language), ICO.globe]);
   const links = [pillar ? `<a href="${esc(pillar.publicFile)}">${esc(pillar.name)}</a>` : '', project ? `<a href="project-${esc(project.slug)}.html">${esc(project.name)}</a>` : ''].filter(Boolean);
   const list = (items: string[]) => `<ul class="mt-4 grid gap-2.5">${items.map((x) => `<li class="gi-check">${CHECK}<span>${esc(x)}</span></li>`).join('')}</ul>`;
   const para = (t: string) => t.split(/\n{2,}/).map((x) => x.trim()).filter(Boolean).map((x) => `<p>${esc(x).replace(/\n/g, '<br>')}</p>`).join('');
@@ -122,12 +132,12 @@ export async function pageSource(db: DB, cfg: Config, p: ApplyPage, now = new Da
       ${c.terms.trim() ? `<details class="ap-legal"><summary>Terms of participation</summary><div class="ap-legal-b">${para(c.terms)}</div></details>` : ''}
     </div>
     <aside class="ac-side" aria-label="Key facts"><div class="ac-card">
-      ${hero ? `<img class="ac-cover" src="${esc(hero.src)}" srcset="${esc(hero.srcset)}" sizes="(min-width:1024px) 380px, 100vw" width="${hero.w}" height="${hero.h}" alt="${esc(hero.alt)}" loading="eager" decoding="async" style="object-position:${hero.fx}% ${hero.fy}%">` : ''}
+      ${hero ? `<div class="ac-cover-f"><img class="ac-cover" src="${esc(hero.src)}" srcset="${esc(hero.srcset)}" sizes="(min-width:1024px) 380px, 100vw" width="${hero.w}" height="${hero.h}" alt="${esc(hero.alt)}" loading="eager" decoding="async" style="object-position:${hero.fx}% ${hero.fy}%"></div>` : ''}
       <div class="ac-card-b">
-        <p class="ac-status ac-st-${st}"><span aria-hidden="true"></span>${STATE_LABEL[st]}</p>
-        ${c.closesAt ? `<div class="ac-deadline"><small>Deadline</small><b>${when(c.closesAt, c.timeZone)}</b><small>${esc(zoneName(c.timeZone))}</small></div>` : ''}
+        <div class="ac-row"><p class="ac-status ac-st-${st}"><span aria-hidden="true"></span>${STATE_LABEL[st]}</p>${st === 'open' && c.closesAt ? `<span class="ac-left" data-ap-left="${c.closesAt.toISOString()}"></span>` : ''}</div>
+        ${c.closesAt ? `<div class="ac-deadline"><span class="ac-di" aria-hidden="true">${ICO.cal}</span><div><small>Deadline</small><b>${when(c.closesAt, c.timeZone)}</b><small>${esc(zoneName(c.timeZone))}</small></div></div>` : ''}
         ${st === 'open' && p.version ? `<a href="#apply" class="ac-apply">Apply now<span aria-hidden="true">→</span></a>` : notice}
-        <dl class="ac-facts">${facts.map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join('')}</dl>
+        <dl class="ac-facts">${facts.map(([a, b, i]) => `<div><dt><span class="ac-fi" aria-hidden="true">${i}</span>${a}</dt><dd>${b}</dd></div>`).join('')}</dl>
         ${links.length ? `<p class="ac-links">${links.join('<span aria-hidden="true"> · </span>')}</p>` : ''}
         ${c.contactEmail ? `<p class="ac-q">Questions? <a href="mailto:${esc(c.contactEmail)}">${esc(c.contactEmail)}</a></p>` : ''}
         <p class="ac-ref">Reference <span>${esc(c.reference)}</span></p>

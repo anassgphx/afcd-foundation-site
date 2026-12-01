@@ -9,22 +9,25 @@ import { resolve } from 'node:path';
 import { and, eq, inArray } from 'drizzle-orm';
 import type { DB } from '../../db/client.ts';
 import type { Config } from '../../config.ts';
-import { applyCalls, applyForms, pillars } from '../../db/schema.ts';
+import { applyCalls, applyForms, media, pillars, projects } from '../../db/schema.ts';
+import { publicRef, type MediaRow } from '../media/service.ts';
 import { esc } from '../pages/blocks.ts';
 import { publicState } from './applicant.ts';
 import { CALL_TYPE_LABEL } from './calls.ts';
-import { applyFile } from './render.ts';
+import { applyFile, ICO } from './render.ts';
 
 export const LIST_FILE = 'apply.html';
 // goes up when the page's markup changes, so the built page is rebuilt once after a deploy
-const LIST_TEMPLATE = 1;
+const LIST_TEMPLATE = 2;
 const FORMAT: Record<string, string> = { in_person: 'In person', online: 'Online', hybrid: 'In person and online' };
 const HOME_ICO = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 7.2 8 2.8l5.5 4.4V13a.8.8 0 0 1-.8.8H9.6V10H6.4v3.8H3.3a.8.8 0 0 1-.8-.8V7.2Z"/></svg>';
 const line = (v: string) => v.replace(/[\r\n<>]+/g, ' ').trim();
 const when = (d: Date, tz: string, time = true) => new Intl.DateTimeFormat('en-GB', { timeZone: tz, day: 'numeric', month: 'long', year: 'numeric', ...(time ? { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' } : {}) }).format(d);
 
 type Call = typeof applyCalls.$inferSelect;
-export type ListItem = { call: Call; state: 'open' | 'paused' | 'upcoming'; hasPage: boolean; hasForm: boolean; pillar: string | null };
+export type ListItem = { call: Call; state: 'open' | 'paused' | 'upcoming'; hasPage: boolean; hasForm: boolean; pillar: string | null;
+  /** the card's picture: the call's cover image, else its programme's logo */
+  cover: MediaRow | null; logo: MediaRow | null; programme: string | null };
 
 /** The calls the page lists: open (and paused) ones with a page, and scheduled ones; never unlisted calls. */
 export async function listItems(db: DB, now = new Date()): Promise<ListItem[]> {
@@ -34,8 +37,16 @@ export async function listItems(db: DB, now = new Date()): Promise<ListItem[]> {
   const forms = await db.select({ callId: applyForms.callId, v: applyForms.publishedVersionId }).from(applyForms).where(inArray(applyForms.callId, items.map((x) => x.call.id)));
   const pids = [...new Set(items.map((x) => x.call.pillarId).filter(Boolean))] as string[];
   const names = pids.length ? await db.select({ id: pillars.id, name: pillars.name }).from(pillars).where(inArray(pillars.id, pids)) : [];
-  return items.map(({ call, state }) => ({ call, state, hasPage: call.status !== 'scheduled', hasForm: forms.some((f) => f.callId === call.id && f.v),
-    pillar: names.find((p) => p.id === call.pillarId)?.name ?? null }));
+  const prIds = [...new Set(items.map((x) => x.call.projectId).filter(Boolean))] as string[];
+  const progs = prIds.length ? await db.select({ id: projects.id, name: projects.name, logo: projects.logoMediaId }).from(projects).where(inArray(projects.id, prIds)) : [];
+  const mIds = [...new Set([...items.map((x) => x.call.heroMediaId), ...progs.map((p) => p.logo)].filter(Boolean))] as string[];
+  const pics = mIds.length ? await db.select().from(media).where(inArray(media.id, mIds)) : [];
+  return items.map(({ call, state }) => {
+    const prog = progs.find((p) => p.id === call.projectId);
+    return { call, state, hasPage: call.status !== 'scheduled', hasForm: forms.some((f) => f.callId === call.id && f.v),
+      pillar: names.find((p) => p.id === call.pillarId)?.name ?? null, programme: prog?.name ?? null,
+      cover: pics.find((m) => m.id === call.heroMediaId) ?? null, logo: pics.find((m) => m.id === prog?.logo) ?? null };
+  });
 }
 
 const byDeadline = (a: ListItem, b: ListItem) => (a.call.closesAt?.getTime() ?? Infinity) - (b.call.closesAt?.getTime() ?? Infinity) || a.call.title.localeCompare(b.call.title);
@@ -43,7 +54,7 @@ const byOpening = (a: ListItem, b: ListItem) => (a.call.opensAt?.getTime() ?? In
 
 /** What the page shows; any change (a call opens, closes, is edited or gets a form) makes Studio rebuild it. */
 export function listMarker(items: ListItem[]) {
-  const key = items.map((x) => `${x.call.id}:${x.call.rev}:${x.state}:${x.hasForm ? 1 : 0}:${x.pillar ?? ''}`).sort().join('|');
+  const key = items.map((x) => `${x.call.id}:${x.call.rev}:${x.state}:${x.hasForm ? 1 : 0}:${x.pillar ?? ''}:${x.cover?.id ?? ''}:${x.logo?.id ?? ''}:${x.programme ?? ''}`).sort().join('|');
   return `${createHash('sha1').update(key).digest('hex').slice(0, 16)}:t${LIST_TEMPLATE}`;
 }
 
@@ -52,27 +63,38 @@ function assetVersion(siteRoot: string, f: string) {
   return existsSync(p) ? createHash('sha1').update(readFileSync(p)).digest('hex').slice(0, 8) : '0';
 }
 
+
+/** One call: a picture (its cover, else its programme's logo, else the AFCD mark), then what it is, the dates, where it
+ *  happens and the way in. The card is a container: wide enough, it lays out side by side (CSS container query). */
 function card(x: ListItem) {
   const c = x.call, href = x.hasPage ? applyFile(c.slug) : '';
   const kind = [x.pillar, CALL_TYPE_LABEL[c.callType as keyof typeof CALL_TYPE_LABEL]].filter(Boolean)[0] ?? '';
   const title = href ? `<a href="${esc(href)}">${esc(c.title)}</a>` : esc(c.title);
+  const cover = x.cover ? publicRef(x.cover, 'assets/media/') : null, logo = !cover && x.logo ? publicRef(x.logo, 'assets/media/') : null;
+  const pic = cover ? `<img src="${esc(cover.src)}" srcset="${esc(cover.srcset)}" sizes="(min-width: 900px) 420px, 100vw" width="${cover.w}" height="${cover.h}" alt="" loading="lazy" decoding="async" style="object-position:${cover.fx}% ${cover.fy}%">`
+    : logo ? `<img src="${esc(logo.src)}" srcset="${esc(logo.srcset)}" sizes="240px" width="${logo.w}" height="${logo.h}" alt="${esc(x.programme ? `${x.programme} logo` : logo.alt)}" loading="lazy" decoding="async">`
+    : '<img src="assets/brand/afcd-logo.png" alt="" loading="lazy" decoding="async">';
   const facts: string[] = [];
   if (x.state === 'upcoming') {
-    if (c.opensAt) facts.push(`<div><dt>Opens</dt><dd><time datetime="${c.opensAt.toISOString()}" data-ap-date="${esc(c.timeZone)}">${when(c.opensAt, c.timeZone)}</time></dd></div>`);
+    if (c.opensAt) facts.push(`<li class="oc-fact"><span class="oc-ico">${ICO.cal}</span><span class="oc-fv"><small>Opens</small><b><time datetime="${c.opensAt.toISOString()}" data-ap-date="${esc(c.timeZone)}">${when(c.opensAt, c.timeZone)}</time></b></span></li>`);
   } else if (c.closesAt) {
-    facts.push(`<div><dt>Deadline</dt><dd><time datetime="${c.closesAt.toISOString()}" data-ap-date="${esc(c.timeZone)}">${when(c.closesAt, c.timeZone)}</time><div class="oc-left" data-ap-left="${c.closesAt.toISOString()}"></div></dd></div>`);
+    facts.push(`<li class="oc-fact"><span class="oc-ico">${ICO.cal}</span><span class="oc-fv"><small>Deadline</small><b><time datetime="${c.closesAt.toISOString()}" data-ap-date="${esc(c.timeZone)}">${when(c.closesAt, c.timeZone)}</time></b><span class="oc-left" data-ap-left="${c.closesAt.toISOString()}"></span></span></li>`);
   }
-  facts.push(`<div><dt>Format</dt><dd><div>${FORMAT[c.format] ?? esc(c.format)}</div>${c.location.trim() ? `<div class="oc-loc">${esc(c.location)}</div>` : ''}</dd></div>`);
+  facts.push(`<li class="oc-fact"><span class="oc-ico">${ICO.pin}</span><span class="oc-fv"><small>Format</small><b>${FORMAT[c.format] ?? esc(c.format)}</b>${c.location.trim() ? `<span class="oc-loc">${esc(c.location)}</span>` : ''}</span></li>`);
+  if (c.places) facts.push(`<li class="oc-fact"><span class="oc-ico">${ICO.people}</span><span class="oc-fv"><small>Places</small><b>${c.places}</b></span></li>`);
   const badge = x.state === 'open' ? '<p class="oc-badge oc-b-open">Open</p>' : x.state === 'paused' ? '<p class="oc-badge oc-b-paused">Paused</p>' : '<p class="oc-badge oc-b-soon">Opening soon</p>';
   const action = !href ? ''
-    : x.state === 'open' && x.hasForm ? `<a class="oc-btn" href="${esc(href)}">Apply now<span aria-hidden="true">→</span></a>`
+    : x.state === 'open' && x.hasForm ? `<a class="oc-btn" href="${esc(href)}#apply">Apply now<span aria-hidden="true">→</span></a><a class="oc-more" href="${esc(href)}">Read the call</a>`
     : `<a class="oc-btn oc-btn-ghost" href="${esc(href)}">View the call<span aria-hidden="true">→</span></a>`;
   return `<li class="oc-card" data-state="${x.state}">
-      <div class="oc-top">${badge}${kind ? `<p class="oc-kind">${esc(kind)}</p>` : ''}</div>
-      <h3 class="oc-title">${title}</h3>
-      ${c.summary.trim() ? `<p class="oc-sum">${esc(c.summary)}</p>` : ''}
-      <dl class="oc-facts">${facts.join('')}</dl>
-      ${action}
+      <div class="oc-media${cover ? ' is-cover' : logo ? ' is-logo' : ' is-afcd'}">${pic}</div>
+      <div class="oc-body">
+        <div class="oc-top">${badge}${kind ? `<p class="oc-kind">${esc(kind)}</p>` : ''}</div>
+        <h3 class="oc-title">${title}</h3>
+        ${c.summary.trim() ? `<p class="oc-sum">${esc(c.summary)}</p>` : ''}
+        <ul class="oc-facts">${facts.join('')}</ul>
+        ${action ? `<div class="oc-acts">${action}</div>` : ''}
+      </div>
     </li>`;
 }
 

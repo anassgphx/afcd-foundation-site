@@ -61,12 +61,12 @@ describe('Open calls page', () => {
     const order = [...html.matchAll(/<li class="oc-card" data-state="(\w+)">[\s\S]*?<h3 class="oc-title">(?:<a href="([^"]*)">)?([^<]+)/g)].map((m) => `${m[1]}:${m[3]}`);
     expect(order).toEqual(['open:Sooner call', 'open:Call noform', 'paused:Call paused', 'open:Later call', 'upcoming:Call soon-a', 'upcoming:Call soon-b']);
     // Apply now only where the form is open; the others link to their page; scheduled calls have no page yet
-    expect([...html.matchAll(/<a class="oc-btn" href="([^"]+)">Apply now/g)].map((m) => m[1])).toEqual(['apply-sooner.html', 'apply-later.html']);
+    expect([...html.matchAll(/<a class="oc-btn" href="([^"]+)#apply">Apply now/g)].map((m) => m[1])).toEqual(['apply-sooner.html', 'apply-later.html']);
     expect(html).toContain('<a class="oc-btn oc-btn-ghost" href="apply-noform.html">View the call');
     expect(html).not.toContain('apply-soon-a.html');
-    expect(html).toContain('<dt>Opens</dt>');
+    expect(html).toContain('<small>Opens</small>');
     expect(html).toContain(`data-ap-left="${new Date(NOW.getTime() + 5 * DAY).toISOString()}"`);
-    expect(html).toContain('<div class="oc-loc">Ait Ourir</div>');
+    expect(html).toContain('<span class="oc-loc">Ait Ourir</span>');
     expect(html).toMatch(/<h2>Open now<\/h2><div class="oc-count">4<\/div>/);
     expect(html).toMatch(/<h2>Coming soon<\/h2><div class="oc-count">2<\/div>/);
     expect(source).toMatch(/^---\ntitle: Open calls · Apply · AFCD Foundation\ndescription: .+\nactive: involved\n/);

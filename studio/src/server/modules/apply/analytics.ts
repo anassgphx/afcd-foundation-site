@@ -1,7 +1,8 @@
 // AFCD Apply → a call's Analytics tab: statistics for every question of its form, computed on the server over exactly
 // the applications the filter selects (the same filter format and compiler as the responses table). Clicking a value in
 // the admin adds a condition to that filter, so every chart updates together (cross-filtering). Only counts and
-// summaries leave the server here: no names, emails or free-text answers.
+// summaries leave the server here: no names, emails or free-text answers, except callAnswers (below), which lists the
+// written answers to one question for people allowed to read applications.
 import { and, count, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import type { DB } from '../../db/client.ts';
@@ -208,4 +209,55 @@ export async function programAnalytics(db: DB, raw: Record<string, string | unde
     programs, months: [...perMonth.entries()].map(([m, byProgram]) => ({ month: m, byProgram })),
     byLang, towns: [...towns.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([k, n]) => ({ town: nice(k), n })),
   };
+}
+
+// ---------------------------------------------------------------- one card's extras: split by a question, written answers
+async function scoped(db: DB, callId: string, raw: Record<string, unknown>) {
+  if (!z.string().uuid().safeParse(callId).success) throw new AppError(404, 'Call not found.');
+  const [call] = await db.select({ id: applyCalls.id, timeZone: applyCalls.timeZone }).from(applyCalls).where(eq(applyCalls.id, callId));
+  if (!call) throw new AppError(404, 'Call not found.');
+  const { filter: f, q, statuses } = raw;
+  const b = body.safeParse({ filter: f, q, statuses });
+  if (!b.success) throw new AppError(422, 'Check the filter.');
+  const cols = await columnsFor(db, callId);
+  const filter = (b.data.filter ?? { all: [] }) as FNode;
+  const problems = checkFilter(filter, cols);
+  if (problems.length) throw new AppError(422, problems[0]);
+  const scope: SQL[] = [eq(S.callId, callId), isNull(S.deletedAt), filterSql(filter, cols, call.timeZone)];
+  if (b.data.q) { const like = `%${b.data.q.toLowerCase().replace(/[\\%_]/g, (m) => `\\${m}`)}%`; scope.push(sql`(lower(${S.applicantName}) like ${like} or lower(${S.reference}) like ${like} or exists (select 1 from jsonb_each_text(${S.answers}) e where lower(e.value) like ${like}))`); }
+  if (b.data.statuses.length) scope.push(inArray(S.status, b.data.statuses));
+  return { cols, where: and(...scope)! };
+}
+const splittable = (c: Column) => !c.system && !c.sensitive && (c.kind === 'choice' || c.kind === 'multi' || c.kind === 'bool');
+/** Each answer of one question as a row: a one-answer question gives one, several answers give several, none gives none. */
+const each = (key: string) => { const A = sql`(${S.answers} -> ${key})`; return sql`jsonb_array_elements_text(case when jsonb_typeof(${A}) = 'array' then ${A} when ${A} is null or ${A} = 'null'::jsonb or ${A} = '""'::jsonb then '[]'::jsonb else jsonb_build_array(${A}) end)`; };
+const valuesOf = (c: Column) => (c.kind === 'bool' ? [{ value: 'true', label: 'Yes' }, { value: 'false', label: 'No' }] : (c.options ?? []).map((o) => ({ value: o.value, label: o.label.replace(/ \(old option\)$/, '') })));
+
+/** How the answers to one question split by another (counts only), over the applications the filter selects. */
+export async function callCross(db: DB, callId: string, raw: unknown) {
+  const r = z.object({ a: z.string().max(120), b: z.string().max(120) }).passthrough().safeParse(raw ?? {});
+  if (!r.success) throw new AppError(422, 'Choose two questions.');
+  const { cols, where } = await scoped(db, callId, r.data as Record<string, unknown>);
+  const A = cols.find((c) => c.key === r.data.a), B = cols.find((c) => c.key === r.data.b);
+  if (!A || !B || A.key === B.key || !splittable(A) || !splittable(B)) throw new AppError(422, 'Split a choice question by another choice or yes/no question.');
+  const rows = await db.select({ a: sql<string>`x.v`, b: sql<string>`y.v`, n: sql<number>`count(*)::int` })
+    .from(sql`${S}, lateral ${each(A.key)} as x(v), lateral ${each(B.key)} as y(v)`).where(where).groupBy(sql`1`, sql`2`);
+  const extend = (c: Column, seen: string[]) => { const vs = valuesOf(c); for (const v of [...new Set(seen)]) if (!vs.some((x) => x.value === v)) vs.push({ value: v, label: v }); return vs.slice(0, 24); };
+  return { a: { key: A.key, label: A.label, values: extend(A, rows.map((x) => x.a)) }, b: { key: B.key, label: B.label, values: extend(B, rows.map((x) => x.b)) }, cells: rows };
+}
+
+/** A page of written answers to one question (newest first), over the applications the filter selects; never sensitive ones. */
+export async function callAnswers(db: DB, callId: string, raw: unknown) {
+  const r = z.object({ key: z.string().max(120), offset: z.number().int().min(0).max(100000).default(0), search: z.string().trim().max(200).default('') }).passthrough().safeParse(raw ?? {});
+  if (!r.success) throw new AppError(422, 'Choose a question.');
+  const { cols, where } = await scoped(db, callId, r.data as Record<string, unknown>);
+  const c = cols.find((x) => x.key === r.data.key);
+  if (!c || c.system || c.sensitive || c.kind !== 'text') throw new AppError(422, 'Only written answers can be read here.');
+  const T = sql`trim(${S.answers} ->> ${c.key})`;
+  const like = r.data.search ? `%${r.data.search.toLowerCase().replace(/[\\%_]/g, (m) => `\\${m}`)}%` : null;
+  const w = and(where, sql`${T} <> ''`, like ? sql`lower(${T}) like ${like}` : undefined);
+  const [{ n }] = await db.select({ n: count() }).from(S).where(w);
+  const rows = await db.select({ id: S.id, reference: S.reference, name: S.applicantName, text: sql<string>`${T}`, submittedAt: S.submittedAt }).from(S).where(w)
+    .orderBy(sql`${S.submittedAt} desc`, S.id).limit(50).offset(r.data.offset);
+  return { key: c.key, label: c.label, total: n, offset: r.data.offset, rows };
 }

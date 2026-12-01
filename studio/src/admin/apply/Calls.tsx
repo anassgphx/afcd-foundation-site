@@ -15,7 +15,8 @@ const slugify = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[̀-ͯ
 const RELEASED = ['scheduled', 'open', 'paused', 'closed', 'under_evaluation', 'completed'];
 
 type Row = { id: string; reference: string; slug: string; title: string; callType: string; status: string; opensAt: string | null; closesAt: string | null; timeZone: string;
-  location: string; format: string; places: number | null; unlisted: boolean; updatedAt: string; pillarName: string | null; projectName: string | null };
+  location: string; format: string; places: number | null; unlisted: boolean; updatedAt: string; pillarName: string | null; projectName: string | null;
+  thumb: { url: string; kind: 'logo' | 'image' } | null };
 
 const GROUPS: [string, string, (s: string) => boolean][] = [
   ['all', 'All', (s) => s !== 'archived'], ['open', 'Open', (s) => s === 'open' || s === 'paused'], ['scheduled', 'Scheduled', (s) => s === 'scheduled' || s === 'approved'],
@@ -40,7 +41,7 @@ export function CallsList() {
   const now = Date.now();
   // no per-column CSV: the export is the server's (role-checked and recorded in the audit log)
   const columns: Column<Row>[] = [
-    { key: 'title', header: 'Call', sort: (r) => r.title, render: (r) => <div className="dt-main"><span className="dt-thumb"><Icon n="spark" /></span><span className="min-w-0">
+    { key: 'title', header: 'Call', sort: (r) => r.title, render: (r) => <div className="dt-main"><span className={`dt-thumb${r.thumb?.kind === 'logo' ? ' cl-logo' : ''}`}>{r.thumb ? <img src={r.thumb.url} alt="" loading="lazy" /> : <Icon n="spark" />}</span><span className="min-w-0">
       <Link className="title" to={`/studio/apply/calls/${r.id}`}>{r.title}</Link><span className="sub"><span className="mono">{r.reference}</span>{[r.pillarName, r.location].filter(Boolean).map((x) => ` · ${x}`).join('')}</span></span></div> },
     { key: 'type', header: 'Type', hideBelow: 900, filter: { type: 'set', title: 'Type', get: (r) => r.callType, label: typeLabel }, sort: (r) => typeLabel(r.callType), render: (r) => <span className="pill">{typeLabel(r.callType)}</span> },
     { key: 'status', header: 'Status', filter: { type: 'set', title: 'Status', get: (r) => r.status, label: (v) => CALL_STATUS[v] ?? v }, sort: (r) => r.status, render: (r) => <CallBadge s={r.status} /> },
@@ -247,7 +248,10 @@ export function CallEditor({ id }: { id: string }) {
   const setTr = (lang: 'fr' | 'ar', k: keyof Tr, v: string) => set('i18n', { ...f.i18n, [lang]: { ...(f.i18n[lang] ?? {}), [k]: v } });
   const now = new Date(c.serverTime).getTime();
   const words = f.description.trim().split(/\s+/).filter(Boolean).length;
-  const dateLock = released ? (status === 'scheduled' ? 'Unschedule the call (More) to change its dates.' : 'Use Extend deadline or Close now (More): both are kept in the history with a reason.') : undefined;
+  // dates after release: a scheduled call can still move them all; an open one its deadline; a closed one none (Reopen)
+  const notOpenYet = status === 'scheduled', taking = ['scheduled', 'open', 'paused'].includes(status);
+  const opensLock = released && !notOpenYet ? 'The call has opened, so its opening date stays as it is.' : undefined;
+  const closesLock = released && !taking ? 'The call has closed. To take applications again, use Reopen (More) with a new deadline.' : undefined;
   const done: Record<string, boolean> = {
     basics: !!(f.title && f.summary), description: words >= 20 && f.eligibility.length > 0, when: !!(f.opensLocal && f.closesLocal),
     privacy: !!f.contactEmail && f.privacyNotice.trim().length >= 40, extras: false,
@@ -263,7 +267,7 @@ export function CallEditor({ id }: { id: string }) {
       extra={editable && !auto && dirty ? <button className="btn btn-primary" onClick={() => save()} disabled={busy} title="Save (⌘S)">{busy ? 'Saving…' : 'Save'}</button> : null} />
     {errs.length > 0 && <div className="notice n-warn" role="alert"><div><ul style={{ margin: 0 }}>{errs.map((x) => <li key={x}>{x}</li>)}</ul></div><button className="btn btn-ghost icon-btn btn-sm" onClick={() => setErrs([])} aria-label="Dismiss"><Icon n="x" /></button></div>}
     {status === 'in_review' && <div className="notice n-info"><div>In review: read-only. {can('apply.call.manage') ? 'Use “Back to draft” (More) to edit.' : ''}</div></div>}
-    {released && editable && <div className="notice n-info"><div>This call is {CALL_STATUS[status].toLowerCase()}. You can correct texts, the image and contact details; each save is kept as a revision. Its address, time zone and dates are fixed.</div></div>}
+    {released && editable && <div className="notice n-info"><div>This call is {CALL_STATUS[status].toLowerCase()}. Changes are saved with the Save button and each save is kept as a revision. {notOpenYet ? 'Its page address is fixed; its dates can still change.' : taking ? 'Its page address and opening date are fixed; the deadline can still move.' : 'Its page address and dates are fixed.'}</div></div>}
     <div className="cdt">
       <nav className="cdt-steps" aria-label="Details steps">{STEPS5.map((x, i) => <button key={x.id} type="button" className={x.id === step ? 'on' : ''} aria-current={x.id === step ? 'step' : undefined} onClick={() => go(x.id)}>
         <span className={`cdt-dot${done[x.id] ? ' ok' : ''}`}>{done[x.id] ? <Icon n="check" width={12} height={12} /> : i + 1}</span><span>{x.label}{x.optional && <small>optional</small>}</span></button>)}</nav>
@@ -285,9 +289,9 @@ export function CallEditor({ id }: { id: string }) {
             <Field label="Who can apply" span={3} hint="One condition per line. Rules that check answers come with the application form."><ListEditor label="Who can apply" value={f.eligibility} max={15} placeholder="Aged 18 to 30" disabled={!editable} onChange={(v) => set('eligibility', v)} /></Field>
           </>}
           {step === 'when' && <>
-            <Field label="Opens" hint={dateLock}><input className="input" type="datetime-local" disabled={released} value={f.opensLocal ?? ''} onChange={(x) => set('opensLocal', x.target.value || null)} aria-label="Opens" /></Field>
-            <Field label="Deadline" hint={dateLock ? undefined : 'Applications sent after this minute are refused.'}><input className="input" type="datetime-local" disabled={released} min={f.opensLocal ?? undefined} value={f.closesLocal ?? ''} onChange={(x) => set('closesLocal', x.target.value || null)} aria-label="Deadline" /></Field>
-            <Field label="Time zone"><select className="select" disabled={released} value={f.timeZone} onChange={(x) => set('timeZone', x.target.value)} aria-label="Time zone">{(ZONES.includes(f.timeZone) ? ZONES : [f.timeZone, ...ZONES]).map((z) => <option key={z}>{z}</option>)}</select></Field>
+            <Field label="Opens" hint={opensLock}><input className="input" type="datetime-local" disabled={!!opensLock} value={f.opensLocal ?? ''} onChange={(x) => set('opensLocal', x.target.value || null)} aria-label="Opens" /></Field>
+            <Field label="Deadline" hint={closesLock ?? (released ? 'Applications sent after this minute are refused. A change is kept in the call’s history.' : 'Applications sent after this minute are refused.')}><input className="input" type="datetime-local" disabled={!!closesLock} min={f.opensLocal ?? undefined} value={f.closesLocal ?? ''} onChange={(x) => set('closesLocal', x.target.value || null)} aria-label="Deadline" /></Field>
+            <Field label="Time zone"><select className="select" disabled={released && !notOpenYet} value={f.timeZone} onChange={(x) => set('timeZone', x.target.value)} aria-label="Time zone">{(ZONES.includes(f.timeZone) ? ZONES : [f.timeZone, ...ZONES]).map((z) => <option key={z}>{z}</option>)}</select></Field>
             {(c.opensAt || c.closesAt) && <div className="ap-window s3" role="status"><Icon n="calendar" width={16} height={16} />
               <span>{c.opensAt && <>Opens <b>{inZone(c.opensAt, c.timeZone)}</b>{['draft', 'changes_requested', 'in_review', 'approved', 'scheduled'].includes(status) && ` · ${relative(c.opensAt, now)}`}. </>}
                 {c.closesAt && <>Deadline <b>{inZone(c.closesAt, c.timeZone)}</b>{!['closed', 'under_evaluation', 'completed', 'archived'].includes(status) && ` · ${relative(c.closesAt, now)}`}.</>}</span></div>}

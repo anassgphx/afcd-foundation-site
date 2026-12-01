@@ -141,16 +141,25 @@ describe('apply calls', () => {
     expect((await h!.db.select().from(auditLog).where(eq(auditLog.action, 'apply.call.auto_close'))).length).toBe(1);
   });
 
-  it('locks the address and dates of a released call; changes go through recorded actions', async () => {
+  it('locks the address of a released call; dates move while it still takes applications, and each move is recorded', async () => {
     const { mgr, id } = await scheduled();
     let r = await rowOf(id);
-    expect((await mgr.put(`/apply/calls/${id}`, { ...call({ opensLocal: '2099-01-11T09:00' }), rev: r.rev })).status).toBe(409);
     expect((await mgr.put(`/apply/calls/${id}`, { ...call({ slug: 'renamed' }), rev: r.rev })).status).toBe(409);
+    // scheduled: the opening can still move (here a day earlier), but never after the deadline
+    expect((await mgr.put(`/apply/calls/${id}`, { ...call({ opensLocal: '2099-03-01T09:00' }), rev: r.rev })).status).toBe(422);
+    expect((await mgr.put(`/apply/calls/${id}`, { ...call({ opensLocal: '2099-01-09T09:00' }), rev: r.rev })).status).toBe(200);
+    expect((await detail(id)).history.events[0]).toMatchObject({ kind: 'opening' });
     await runCallSchedule(h!.db, zonedToUtc('2099-01-10T09:00', 'Africa/Casablanca')!);
     r = await rowOf(id);
-    expect((await mgr.put(`/apply/calls/${id}`, { ...call({ closesLocal: '2099-03-01T23:59' }), rev: r.rev })).body.error).toMatch(/Extend deadline/);
+    expect(r.status).toBe('open');
+    // open: the opening is fixed, the deadline can move (recorded with from and to)
+    expect((await mgr.put(`/apply/calls/${id}`, { ...call({ opensLocal: '2099-01-08T09:00', closesLocal: '2099-02-15T23:59' }), rev: r.rev })).body.error).toMatch(/opening of a call that has opened/);
+    expect((await mgr.put(`/apply/calls/${id}`, { ...call({ opensLocal: '2099-01-09T09:00', closesLocal: '2099-02-20T23:59' }), rev: r.rev })).status).toBe(200);
+    const moved = (await detail(id)).history.events[0];
+    expect(moved.kind).toBe('deadline'); expect(moved.meta.from).toBeTruthy(); expect(moved.meta.to).toBe(zonedToUtc('2099-02-20T23:59', 'Africa/Casablanca')!.toISOString());
+    r = await rowOf(id);
     // texts can still be corrected, and the correction is kept as a revision
-    expect((await mgr.put(`/apply/calls/${id}`, { ...call({ summary: 'A twelve-week fellowship for young climate leaders in Al Haouz.' }), rev: r.rev })).status).toBe(200);
+    expect((await mgr.put(`/apply/calls/${id}`, { ...call({ opensLocal: '2099-01-09T09:00', closesLocal: '2099-02-20T23:59', summary: 'A twelve-week fellowship for young climate leaders in Al Haouz.' }), rev: r.rev })).status).toBe(200);
     const d = await detail(id);
     expect(d.history.revisions[0].reason).toBe('live_edit');
     expect(d.history.events[0]).toMatchObject({ kind: 'edit', meta: { fields: ['summary'] } });

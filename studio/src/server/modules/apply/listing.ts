@@ -18,7 +18,7 @@ import { applyFile, ICO } from './render.ts';
 
 export const LIST_FILE = 'apply.html';
 // goes up when the page's markup changes, so the built page is rebuilt once after a deploy
-const LIST_TEMPLATE = 3;
+const LIST_TEMPLATE = 4;
 const FORMAT: Record<string, string> = { in_person: 'In person', online: 'Online', hybrid: 'In person and online' };
 const HOME_ICO = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 7.2 8 2.8l5.5 4.4V13a.8.8 0 0 1-.8.8H9.6V10H6.4v3.8H3.3a.8.8 0 0 1-.8-.8V7.2Z"/></svg>';
 const line = (v: string) => v.replace(/[\r\n<>]+/g, ' ').trim();
@@ -66,8 +66,8 @@ function assetVersion(siteRoot: string, f: string) {
 
 /** One call: a picture (its cover, else its programme's logo, else the AFCD mark), then what it is, the dates, where it
  *  happens and the way in. The card is a container: wide enough, it lays out side by side (CSS container query). */
-/** Grid or List, like the Events page; the choice is kept in this browser (apply.ts → openCalls). Hidden without JavaScript. */
-const VIEW = `<div class="oc-view" data-oc-view hidden><button type="button" data-v="grid" aria-pressed="true"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="3" width="5.5" height="5.5" rx="1.4"/><rect x="11.5" y="3" width="5.5" height="5.5" rx="1.4"/><rect x="3" y="11.5" width="5.5" height="5.5" rx="1.4"/><rect x="11.5" y="11.5" width="5.5" height="5.5" rx="1.4"/></svg><span>Grid</span></button><button type="button" data-v="list" aria-pressed="false"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><rect x="3" y="3.5" width="4.5" height="4.5" rx="1.2"/><rect x="3" y="12" width="4.5" height="4.5" rx="1.2"/><path d="M10.5 5.8H17M10.5 14.2H17"/></svg><span>List</span></button></div>`;
+/** List (one call per row, the default) or Grid, like the Events page; the choice is kept in this browser (apply.ts → openCalls). Hidden without JavaScript. */
+const VIEW = `<div class="oc-view" data-oc-view hidden><button type="button" data-v="grid" aria-pressed="false"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="3" width="5.5" height="5.5" rx="1.4"/><rect x="11.5" y="3" width="5.5" height="5.5" rx="1.4"/><rect x="3" y="11.5" width="5.5" height="5.5" rx="1.4"/><rect x="11.5" y="11.5" width="5.5" height="5.5" rx="1.4"/></svg><span>Grid</span></button><button type="button" data-v="list" aria-pressed="true"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><rect x="3" y="3.5" width="4.5" height="4.5" rx="1.2"/><rect x="3" y="12" width="4.5" height="4.5" rx="1.2"/><path d="M10.5 5.8H17M10.5 14.2H17"/></svg><span>List</span></button></div>`;
 
 function card(x: ListItem) {
   const c = x.call, href = x.hasPage ? applyFile(c.slug) : '';
@@ -129,11 +129,11 @@ export async function listSource(db: DB, cfg: Config, now = new Date()) {
 <section class="oc-main">
   <div class="wrap">
     ${open.length ? `<div class="oc-head"><h2>Open now</h2><div class="oc-count">${open.length}</div>${VIEW}</div>
-    <ul class="oc-grid">
+    <ul class="oc-grid is-list">
     ${open.map(card).join('\n    ')}
     </ul>` : empty}
     ${soon.length ? `<div class="oc-head oc-head-soon"><h2>Coming soon</h2><div class="oc-count">${soon.length}</div>${open.length ? '' : VIEW}</div>
-    <ul class="oc-grid">
+    <ul class="oc-grid is-list">
     ${soon.map(card).join('\n    ')}
     </ul>` : ''}
   </div>

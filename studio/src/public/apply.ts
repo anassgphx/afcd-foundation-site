@@ -577,7 +577,7 @@ function ocView() {
     for (const g of document.querySelectorAll('.oc-grid')) g.classList.toggle('is-list', v === 'list');
     for (const b of document.querySelectorAll<HTMLButtonElement>('[data-oc-view] button')) b.setAttribute('aria-pressed', String(b.dataset.v === v));
   };
-  let v = 'grid'; try { v = localStorage.getItem('afcd-oc-view') === 'list' ? 'list' : 'grid'; } catch { /* storage off */ }
+  let v = 'list'; try { v = localStorage.getItem('afcd-oc-view') === 'grid' ? 'grid' : 'list'; } catch { /* storage off */ }
   set(v);
   for (const bar of bars) {
     bar.hidden = false;

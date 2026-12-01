@@ -86,7 +86,7 @@ const NOT_YET: Record<string, string> = {
   under_evaluation: 'Its applications are being evaluated. Mark it completed first (Edit → Mark completed).',
 };
 
-function DeleteCall({ row, restore, onClose, onDone }: { row: Row; restore: boolean; onClose: () => void; onDone: () => void }) {
+export function DeleteCall({ row, restore, onClose, onDone }: { row: Pick<Row, 'id' | 'title' | 'reference' | 'status'>; restore: boolean; onClose: () => void; onDone: () => void }) {
   const toast = useToast();
   const [busy, setBusy] = useState(false);
   const ok = restore || DELETABLE.includes(row.status);

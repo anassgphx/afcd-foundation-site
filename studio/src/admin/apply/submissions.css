@@ -36,3 +36,13 @@
 .sb-note-f { display: flex; gap: 8px; align-items: flex-end; margin-bottom: 14px; }
 .sb-note-f .textarea { flex: 1; }
 @media (max-width: 700px) { .sb-page dl > div { grid-template-columns: 1fr; gap: 2px; } }
+
+/* Applicants page: totals and one pipeline bar per call (Applicants.tsx) */
+.ap-kpis.apg-kpis { margin-bottom: 14px; }
+.apg-pipe { display: grid; gap: 4px; min-width: 180px; max-width: 280px; }
+.apg-bar { display: flex; height: 8px; border-radius: 999px; overflow: hidden; gap: 2px; background: var(--sunken); }
+.apg-bar i { display: block; min-width: 3px; }
+.apg-new { background: #1c1917; } .apg-rev { background: #3B6FD4; } .apg-sel { background: #2F9E44; } .apg-dec { background: #A8A29E; } .apg-wd { background: #E7E5E4; }
+.apg-pipe small { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: var(--fs-xs); color: var(--muted); }
+.apg-newn { color: var(--ink); font-weight: 600; }
+.apg-none { font-size: var(--fs-xs); color: var(--muted); }

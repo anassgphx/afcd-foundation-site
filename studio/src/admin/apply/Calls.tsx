@@ -233,11 +233,11 @@ export function CallEditor({ id }: { id: string }) {
     {errs.length > 0 && <div className="notice n-warn" role="alert"><div><ul style={{ margin: 0 }}>{errs.map((x) => <li key={x}>{x}</li>)}</ul></div><button className="btn btn-ghost icon-btn btn-sm" onClick={() => setErrs([])} aria-label="Dismiss"><Icon n="x" /></button></div>}
     {status === 'in_review' && <div className="notice n-info"><div>In review: read-only. {can('apply.call.manage') ? 'Use “Back to draft” (More) to edit.' : ''}</div></div>}
     {released && editable && <div className="notice n-info"><div>This call is {CALL_STATUS[status].toLowerCase()}. You can correct texts, the image and contact details; each save is kept as a revision. Its address, time zone and dates are fixed.</div></div>}
-    <div className="dt">
-      <nav className="dt-steps" aria-label="Details steps">{STEPS5.map((x, i) => <button key={x.id} type="button" className={x.id === step ? 'on' : ''} aria-current={x.id === step ? 'step' : undefined} onClick={() => go(x.id)}>
-        <span className={`dt-dot${done[x.id] ? ' ok' : ''}`}>{done[x.id] ? <Icon n="check" width={12} height={12} /> : i + 1}</span><span>{x.label}{x.optional && <small>optional</small>}</span></button>)}</nav>
-      <fieldset className="dt-main card" disabled={!editable}>
-        <header className="dt-h"><h2>{cur.label}</h2><p>{cur.desc}</p></header>
+    <div className="cdt">
+      <nav className="cdt-steps" aria-label="Details steps">{STEPS5.map((x, i) => <button key={x.id} type="button" className={x.id === step ? 'on' : ''} aria-current={x.id === step ? 'step' : undefined} onClick={() => go(x.id)}>
+        <span className={`cdt-dot${done[x.id] ? ' ok' : ''}`}>{done[x.id] ? <Icon n="check" width={12} height={12} /> : i + 1}</span><span>{x.label}{x.optional && <small>optional</small>}</span></button>)}</nav>
+      <fieldset className="cdt-main card" disabled={!editable}>
+        <header className="cdt-h"><h2>{cur.label}</h2><p>{cur.desc}</p></header>
         <div className="ed-body">
           {step === 'basics' && <>
             <Field label="Title" span={3} count={[f.title.length, 160]}><input className="input input-lg" maxLength={160} value={f.title} onChange={(x) => set('title', x.target.value)} aria-label="Title" placeholder="Leadership LAB – 3rd Cohort" /></Field>
@@ -277,7 +277,7 @@ export function CallEditor({ id }: { id: string }) {
             <Field label="Visibility"><label className="ap-check"><input type="checkbox" checked={f.unlisted} onChange={(x) => set('unlisted', x.target.checked)} />Unlisted: only people with the link</label></Field>
             <Field label="Title for search engines" span={3} count={[f.seoTitle.length, 70]}><input className="input" maxLength={70} value={f.seoTitle} onChange={(x) => set('seoTitle', x.target.value)} aria-label="SEO title" placeholder={f.title} /></Field>
             <Field label="Description for search engines" span={3} count={[f.seoDescription.length, 170]}><textarea className="textarea" rows={2} maxLength={170} value={f.seoDescription} onChange={(x) => set('seoDescription', x.target.value)} aria-label="Meta description" placeholder={f.summary} /></Field>
-            {(['fr', 'ar'] as const).map((l) => <details key={l} className="s3 dt-tr" open={!!(f.i18n[l]?.title || f.i18n[l]?.description)}><summary>{l === 'fr' ? 'French version' : 'Arabic version'} <small>empty fields show the English text</small></summary>
+            {(['fr', 'ar'] as const).map((l) => <details key={l} className="s3 cdt-tr" open={!!(f.i18n[l]?.title || f.i18n[l]?.description)}><summary>{l === 'fr' ? 'French version' : 'Arabic version'} <small>empty fields show the English text</small></summary>
               <div className="ap-tr" dir={l === 'ar' ? 'rtl' : undefined} lang={l}>
                 <input className="input" maxLength={160} value={f.i18n[l]?.title ?? ''} onChange={(x) => setTr(l, 'title', x.target.value)} aria-label={`Title (${l})`} placeholder={l === 'fr' ? 'Titre' : 'العنوان'} />
                 <textarea className="textarea" rows={2} maxLength={400} value={f.i18n[l]?.summary ?? ''} onChange={(x) => setTr(l, 'summary', x.target.value.replace(/\n/g, ' '))} aria-label={`Summary (${l})`} placeholder={l === 'fr' ? 'Résumé' : 'ملخص'} />
@@ -285,7 +285,7 @@ export function CallEditor({ id }: { id: string }) {
               </div></details>)}
           </>}
         </div>
-        <footer className="dt-foot">
+        <footer className="cdt-foot">
           {at > 0 ? <button type="button" className="btn" onClick={() => go(STEPS5[at - 1].id)}><Icon n="chev" width={14} height={14} style={{ transform: 'rotate(180deg)' }} />Back</button> : <span />}
           {at < STEPS5.length - 1 ? <button type="button" className="btn" onClick={() => go(STEPS5[at + 1].id)}>Next: {STEPS5[at + 1].label}<Icon n="chev" width={14} height={14} /></button>
             : <Link className="btn" to={`/studio/apply/calls/${id}/form`}>Next: the application form<Icon n="chev" width={14} height={14} /></Link>}

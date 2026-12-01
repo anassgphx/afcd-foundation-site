@@ -8,6 +8,7 @@ import type { DB } from '../../db/client.ts';
 import type { Config } from '../../config.ts';
 import { AppError, clientIp, type Env } from '../../http.ts';
 import * as A from './applicant.ts';
+import * as ST from './status.ts';
 import { MAX_FILE_MB } from './files.ts';
 
 export function registerApplyPublicRoutes(app: Hono<Env>, db: DB, cfg: Config) {
@@ -46,6 +47,8 @@ export function registerApplyPublicRoutes(app: Hono<Env>, db: DB, cfg: Config) {
   app.post('/apply/v1/resume', small, async (c) => c.json(await A.resumeDraft(db, await json(c))));
   // "Change my application": emails a change link to the address the application was made with (same answer either way)
   app.post('/apply/v1/calls/:slug/edit-link', small, async (c) => c.json(await A.sendEditLink(db, cfg, c.req.param('slug'), await json(c), clientIp(c))));
+  // the applicant's status page (the link in the receipt email): three steps only, the decision once its email is sent
+  app.post('/apply/v1/status', small, async (c) => c.json(await ST.statusView(db, cfg, await json(c))));
   // Final submission: one transaction, idempotent (applicant.ts submitDraft). A submitted draft can no longer be opened.
   app.post('/apply/v1/drafts/me/submit', small, async (c) => {
     const d = await A.draftFromToken(db, c.req.header('authorization'), new Date(), { allowSubmitted: true });

@@ -22,6 +22,16 @@ const UI: Record<string, Record<Lng, string>> = {
   reload: { en: 'Reload', fr: 'Recharger', ar: 'إعادة التحميل' },
   fix: { en: 'Please check these answers:', fr: 'Veuillez vérifier ces réponses :', ar: 'يرجى التحقق من هذه الإجابات:' },
   other: { en: 'Other:', fr: 'Autre :', ar: 'أخرى:' }, otherPh: { en: 'Please specify', fr: 'Précisez', ar: 'يرجى التحديد' }, otherChoice: { en: 'Other…', fr: 'Autre…', ar: 'أخرى…' },
+  loading: { en: 'Loading…', fr: 'Chargement…', ar: 'جارٍ التحميل…' },
+  trkTitle: { en: 'Your application', fr: 'Votre candidature', ar: 'طلبك' }, trkRef: { en: 'Reference', fr: 'Référence', ar: 'المرجع' },
+  trkReceived: { en: 'Received', fr: 'Reçue', ar: 'تم الاستلام' }, trkReview: { en: 'Under review', fr: 'En cours d’examen', ar: 'قيد الدراسة' }, trkDecision: { en: 'Decision', fr: 'Décision', ar: 'القرار' },
+  trkMsgReceived: { en: 'We have your application. The team reviews applications after the deadline.', fr: 'Nous avons bien reçu votre candidature. L’équipe examine les candidatures après la date limite.', ar: 'لقد توصلنا بطلبك. يدرس الفريق الطلبات بعد الموعد النهائي.' },
+  trkMsgReview: { en: 'The team is reviewing your application. You will get an email when there is a decision.', fr: 'L’équipe examine votre candidature. Vous recevrez un e-mail dès qu’une décision sera prise.', ar: 'يدرس الفريق طلبك. ستتوصل برسالة إلكترونية عند اتخاذ القرار.' },
+  trkMsgSelected: { en: 'Congratulations: you have been selected. The details are in the email we sent you.', fr: 'Félicitations : vous avez été retenu·e. Les détails figurent dans l’e-mail que nous vous avons envoyé.', ar: 'تهانينا: لقد تم اختيارك. التفاصيل في الرسالة الإلكترونية التي أرسلناها إليك.' },
+  trkMsgWaitlisted: { en: 'You are on the waiting list. We will contact you if a place becomes available.', fr: 'Vous êtes sur la liste d’attente. Nous vous contacterons si une place se libère.', ar: 'أنت في لائحة الانتظار. سنتواصل معك إذا أصبح مكان متاحًا.' },
+  trkMsgNotSelected: { en: 'Your application was not selected this time. Thank you for applying.', fr: 'Votre candidature n’a pas été retenue cette fois. Merci d’avoir postulé.', ar: 'لم يتم اختيار طلبك هذه المرة. شكرًا على مشاركتك.' },
+  trkMsgWithdrawn: { en: 'This application was withdrawn.', fr: 'Cette candidature a été retirée.', ar: 'تم سحب هذا الطلب.' },
+  trkSent: { en: 'Sent on {date}', fr: 'Envoyée le {date}', ar: 'أُرسل في {date}' }, trkAsk: { en: 'Questions? Write to {email}.', fr: 'Des questions ? Écrivez à {email}.', ar: 'أسئلة؟ راسلنا على {email}.' },
   yes: { en: 'Yes', fr: 'Oui', ar: 'نعم' }, no: { en: 'No', fr: 'Non', ar: 'لا' }, choose: { en: 'Choose…', fr: 'Choisir…', ar: 'اختر…' },
   optional: { en: 'optional', fr: 'facultatif', ar: 'اختياري' }, remove: { en: 'Remove', fr: 'Retirer', ar: 'إزالة' }, uploading: { en: 'Uploading…', fr: 'Envoi…', ar: 'جارٍ الرفع…' },
   linkTitle: { en: 'Continue on another device', fr: 'Continuer sur un autre appareil', ar: 'المتابعة على جهاز آخر' },
@@ -90,8 +100,9 @@ function boot() {
   const focusOff = () => { html.classList.remove('ap-focus'); };
   document.querySelectorAll<HTMLAnchorElement>('a[href="#apply"]').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); if (location.hash !== '#apply') history.pushState(null, '', '#apply'); focusOn(); }));
   document.querySelector('[data-ap-exit]')?.addEventListener('click', (e) => { e.preventDefault(); if (location.hash.startsWith('#apply')) history.back(); else focusOff(); setTimeout(() => window.scrollTo({ top: 0 }), 0); });
-  window.addEventListener('popstate', () => { if (location.hash.startsWith('#apply') || location.hash.startsWith('#resume=')) focusOn(); else focusOff(); });
-  if (location.hash.startsWith('#apply') || location.hash.startsWith('#resume=')) focusOn();
+  const focusHash = () => /^#(apply|resume=|status=)/.test(location.hash);
+  window.addEventListener('popstate', () => { if (focusHash()) focusOn(); else focusOff(); });
+  if (focusHash()) focusOn();
 
   // ---------------------------------------------------------------- DOM helpers (text only)
   function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, string | boolean | number | undefined | null | EventListener> = {}, ...kids: (Node | string | null | undefined | false)[]) {
@@ -143,9 +154,33 @@ function boot() {
   }
   window.addEventListener('beforeunload', (e) => { if (dirty && !frozen) { void save(); e.preventDefault(); } });
 
+  // ---------------------------------------------------------------- the applicant's status (private link)
+  async function statusPage(t: string) {
+    clear(); put(h('p', { className: 'ap-save' }, u('loading')));
+    type St = { reference: string; submittedAt: string; lang: Lng; step: 'received' | 'review' | 'decision' | 'withdrawn'; outcome: string | null; contactEmail: string; title: Record<Lng, string> };
+    let r: St;
+    try { r = await call<St>('POST', '/status', { token: t }); } catch (e) { clear(); put(banner((e as Error).message, 'warn')); return; }
+    if (['en', 'fr', 'ar'].includes(r.lang)) lang = r.lang;
+    clear();
+    const at = r.step === 'received' ? 0 : r.step === 'review' ? 1 : r.step === 'decision' ? 2 : -1;
+    const msg = r.step === 'received' ? 'trkMsgReceived' : r.step === 'review' ? 'trkMsgReview' : r.step === 'withdrawn' ? 'trkMsgWithdrawn'
+      : r.outcome === 'selected' ? 'trkMsgSelected' : r.outcome === 'waitlisted' ? 'trkMsgWaitlisted' : 'trkMsgNotSelected';
+    const tone = r.step === 'decision' ? (r.outcome === 'selected' ? ' ap-trk-good' : r.outcome === 'waitlisted' ? ' ap-trk-wait' : ' ap-trk-end') : '';
+    put(h('section', { className: 'ap-trk', 'aria-labelledby': 'ap-trk-h' },
+      h('p', { className: 'ap-trk-k' }, u('trkTitle')), h('h2', { id: 'ap-trk-h' }, r.title[lang] || r.title.en),
+      h('p', { className: 'ap-trk-ref' }, `${u('trkRef')}: `, h('b', {}, r.reference), ` · ${u('trkSent', { date: fmtDate(r.submittedAt) })}`),
+      at >= 0 ? h('ol', { className: 'ap-trk-steps' }, ...(['trkReceived', 'trkReview', 'trkDecision'] as const).map((k, i) => h('li', { className: i < at ? 'done' : i === at ? 'now' : '', 'aria-current': i === at ? 'step' : undefined },
+        h('span', { className: 'ap-trk-dot', 'aria-hidden': 'true' }, i < at ? '✓' : String(i + 1)), u(k)))) : null,
+      h('div', { className: `ap-trk-msg${tone}`, role: 'status' }, u(msg)),
+      r.contactEmail ? h('p', { className: 'ap-trk-ask' }, u('trkAsk', { email: r.contactEmail })) : null));
+  }
+
   // ---------------------------------------------------------------- start / resume
   async function start() {
     if (!api) { clear(); put(banner(u('noConnect'), 'warn')); return; }
+    // the private status link from the receipt email: where the application is (three steps), nothing to fill in
+    const st = /#status=([0-9a-f-]{36}\.[A-Za-z0-9_-]{32})/i.exec(location.hash);
+    if (st) return statusPage(st[1]);
     const hash = /#resume=([A-Za-z0-9_-]{43})/.exec(location.hash);
     if (hash) {
       history.replaceState(null, '', location.pathname + location.search + '#apply');

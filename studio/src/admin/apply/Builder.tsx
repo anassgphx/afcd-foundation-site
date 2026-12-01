@@ -22,9 +22,11 @@ export type BuilderProps = {
   autosave?: boolean;                                              // offer autosave (call forms; not templates, where each save is a version)
   onPublish?: (def: FormDef, rev: number, dirty: boolean) => void; publishLabel?: string;
   menu?: ReactNode; status?: ReactNode;
+  /** inside a call's page, under its header: no title block, sections as pills, autosave always on */
+  compact?: boolean;
 };
 
-export function Builder({ initial, rev: rev0, locked, title, subtitle, back, save, autosave = false, onPublish, publishLabel, menu, status }: BuilderProps) {
+export function Builder({ initial, rev: rev0, locked, title, subtitle, back, save, autosave = false, onPublish, publishLabel, menu, status, compact = false }: BuilderProps) {
   const [d, setD] = useState<FormDef>(() => clone(initial));
   const dRef = useRef(d); dRef.current = d;
   const [rev, setRev] = useState(rev0);
@@ -81,7 +83,7 @@ export function Builder({ initial, rev: rev0, locked, title, subtitle, back, sav
   // Autosave: two seconds after the last edit, the working form is saved (it is not published). A save that fails is not
   // retried in a loop: the error shows, and the next edit tries again. Remembered per browser.
   const [autoPref, setAutoState] = useState(() => { try { return localStorage.getItem('afcd-builder-autosave') !== 'off'; } catch { return true; } });
-  const auto = autosave && autoPref;
+  const auto = autosave && (compact || autoPref);
   const setAuto = (v: boolean) => { setAutoState(v); try { localStorage.setItem('afcd-builder-autosave', v ? 'on' : 'off'); } catch { /* private mode */ } };
   const failed = useRef<string | null>(null);
   useEffect(() => {
@@ -164,13 +166,16 @@ export function Builder({ initial, rev: rev0, locked, title, subtitle, back, sav
   const selRule = sel?.kind === 'rule' ? d.rules.find((r) => r.id === sel.id) : null;
 
   return <div className="fb">
-    <header className="fb-top">
-      <div className="fb-title">{back}<div className="min-w-0"><div className="fb-h1"><h1>{title}</h1>{status}</div>{subtitle && <small>{subtitle}</small>}</div></div>
+    <header className={`fb-top${compact ? ' fb-compact' : ''}`}>
+      {compact ? <div className="fb-secs" role="navigation" aria-label="Sections">{status}
+        {view === 'simple' && mode === 'edit' && d.pages.length > 1 && d.pages.map((p, i) => <button key={p.id} type="button" className="fb-sec" onClick={() => { setSel({ kind: 'page', id: p.id }); document.getElementById(`sf-sec-${p.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}
+          title={t(p.title) || `Section ${i + 1}`}><b>{i + 1}</b>{t(p.title) || `Section ${i + 1}`}</button>)}</div>
+        : <div className="fb-title">{back}<div className="min-w-0"><div className="fb-h1"><h1>{title}</h1>{status}</div>{subtitle && <small>{subtitle}</small>}</div></div>}
       <div className="fb-tools">
         {view === 'advanced' && <button type="button" className="btn btn-sm" onClick={() => setView('simple')}><Icon n="chev" width={14} height={14} style={{ transform: 'rotate(180deg)' }} />Back to the form</button>}
         <span className="fb-undo"><button type="button" className="btn btn-ghost icon-btn" onClick={undo} disabled={!hist.current.past.length} title="Undo (⌘Z)" aria-label="Undo"><Icon n="undo" /></button>
         <button type="button" className="btn btn-ghost icon-btn" onClick={redo} disabled={!hist.current.future.length} title="Redo (⇧⌘Z)" aria-label="Redo"><Icon n="undo" style={{ transform: 'scaleX(-1)' }} /></button></span>
-        {issues.length === 0 ? <span className="fb-ok" title="The form passes every check"><Icon n="check" width={14} height={14} />No problems</span> : <div className="fb-issues-wrap">
+        {issues.length === 0 ? (compact ? null : <span className="fb-ok" title="The form passes every check"><Icon n="check" width={14} height={14} />No problems</span>) : <div className="fb-issues-wrap">
           <button type="button" className={`btn btn-sm fb-issues${errors.length ? ' bad' : warnings.length ? ' warn' : ' ok'}`} onClick={() => setShowIssues((v) => !v)} aria-expanded={showIssues}>
             {errors.length ? `${errors.length} problem${errors.length === 1 ? '' : 's'}` : 'No problems'}{warnings.length ? ` · ${warnings.length} note${warnings.length === 1 ? '' : 's'}` : ''}</button>
           {showIssues && <div className="fb-pop" role="dialog" aria-label="Form check">
@@ -179,7 +184,7 @@ export function Builder({ initial, rev: rev0, locked, title, subtitle, back, sav
         </div>}
         {view === 'simple' && <button type="button" className={`btn btn-sm${mode === 'test' ? ' btn-primary' : ''}`} onClick={() => setMode(mode === 'test' ? 'edit' : 'test')} aria-pressed={mode === 'test'}><Icon n="eye" />{mode === 'test' ? 'Back to editing' : 'Preview'}</button>}
         {menu}
-        {autosave && <label className="fb-auto" title="Save the working form two seconds after each change. Publishing stays a separate step."><input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} />Autosave</label>}
+        {autosave && !compact && <label className="fb-auto" title="Save the working form two seconds after each change. Publishing stays a separate step."><input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} />Autosave</label>}
         {busy ? <span className="fb-saved" role="status">Saving…</span>
           : dirty ? (auto && failed.current !== JSON.stringify(d) ? <span className="fb-saved pending" role="status">Unsaved changes…</span> : <button type="button" className="btn btn-sm" onClick={() => void doSave()} title="Save (⌘S)">Save</button>)
           : <span className="fb-saved" role="status"><Icon n="check" width={13} height={13} />{auto ? 'Saved automatically' : 'Saved'}</span>}

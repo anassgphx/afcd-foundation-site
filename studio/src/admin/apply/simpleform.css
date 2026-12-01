@@ -137,3 +137,18 @@
 .sf-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px 24px; }
 .sf-grid-list { display: grid; gap: 2px; align-content: start; }
 .sf-grid-list > b { font-size: var(--fs-sm); color: var(--muted); font-weight: 600; margin-bottom: 4px; }
+
+/* end of each section: add a question (type first) or a new section */
+.sf-addbar { position: relative; display: flex; gap: 8px; align-items: center; }
+.sf-add-q { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 46px; border: 1.5px dashed var(--line-strong, #CFCBC6); border-radius: 10px; background: var(--surface); color: var(--ink-2); font: inherit; font-size: var(--fs-md); font-weight: 500; cursor: pointer; }
+.sf-add-q:hover, .sf-add-q[aria-expanded="true"] { border-color: var(--ink); color: var(--ink); background: var(--hover); }
+.sf-add-sec { display: inline-flex; align-items: center; gap: 6px; min-height: 46px; padding: 0 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.sf-add-sec:hover { color: var(--ink); background: var(--hover); }
+.sf-add-q:focus-visible, .sf-add-sec:focus-visible, .sf-add-pop button:focus-visible { outline: none; box-shadow: var(--focus); }
+.sf-add-pop { position: absolute; left: 0; right: 0; top: calc(100% + 6px); z-index: 20; padding: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 32px rgba(0,0,0,.14); }
+.sf-add-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; }
+.sf-add-pop button { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border: 0; border-radius: 8px; background: none; font: inherit; font-size: var(--fs-sm); color: var(--ink); text-align: left; cursor: pointer; }
+.sf-add-pop button:hover { background: var(--hover); }
+.sf-add-pop svg { flex: none; color: var(--ink-2); }
+.sf-add-more { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
+@media (max-width: 640px) { .sf-add-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .sf-addbar { flex-wrap: wrap; } .sf-add-sec { flex: 1; justify-content: center; } }

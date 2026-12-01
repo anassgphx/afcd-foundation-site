@@ -1,0 +1,66 @@
+/* AFCD Apply → the header every call tab shares (CallHeader.tsx). */
+.ch { margin: 0 0 18px; }
+.ch .cw-tabs { margin: 0; }
+.ch-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px 20px; flex-wrap: wrap; }
+.ch-id { min-width: 0; flex: 1 1 360px; }
+.ch-id h1 { margin: 4px 0 6px; font-size: 26px; font-weight: 650; letter-spacing: -0.02em; line-height: 1.2; overflow-wrap: anywhere; }
+.ch-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: var(--fs-sm); color: var(--muted); }
+.ch-todo { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border: 0; border-radius: 999px; background: #FEF3C7; color: #92400E; font: inherit; font-size: var(--fs-sm); font-weight: 500; cursor: pointer; }
+.ch-todo:hover { background: #FDE68A; }
+.ch-todo:focus-visible { outline: none; box-shadow: var(--focus); }
+.ch-ready { display: inline-flex; align-items: center; gap: 5px; color: #166534; font-weight: 500; }
+.ch-acts { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-top: 22px; }
+.ch-more { position: relative; }
+.ch-more > .btn svg { margin-left: 2px; }
+.ch-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; min-width: 220px; padding: 6px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--shadow-2, 0 8px 24px rgba(0,0,0,.12)); display: grid; }
+.ch-menu a, .ch-menu button { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 0; border-radius: var(--r-sm); background: none; font: inherit; font-size: var(--fs-md); color: var(--ink); text-align: left; text-decoration: none; cursor: pointer; }
+.ch-menu a:hover, .ch-menu button:hover { background: var(--hover); }
+.ch-menu a:focus-visible, .ch-menu button:focus-visible { outline: none; box-shadow: var(--focus); }
+.ch-menu .danger { color: var(--bad, #B91C1C); }
+.ch-menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 2px; }
+.ch-list { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin: 12px 0 0; padding: 10px 14px; border-radius: var(--r-sm); background: #FFFBEB; border: 1px solid #FDE68A; font-size: var(--fs-sm); color: #78350F; }
+.ch-list ul { margin: 0; padding-left: 18px; display: grid; gap: 2px; }
+.ch-note { margin: 12px 0 0; }
+.ch-phases { list-style: none; display: flex; align-items: center; gap: 0; margin: 16px 0 12px; padding: 0; font-size: var(--fs-sm); color: var(--muted); overflow-x: auto; scrollbar-width: none; }
+.ch-phases li { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
+.ch-phases li + li::before { content: ''; width: 36px; height: 2px; margin: 0 10px; border-radius: 2px; background: var(--line-strong, #D6D3D1); }
+.ch-phases li.done + li::before, .ch-phases li.done + li.now::before { background: var(--ink); }
+.ch-dot { width: 16px; height: 16px; border-radius: 50%; display: grid; place-items: center; box-sizing: border-box; border: 1.5px solid var(--line-strong, #D6D3D1); background: var(--surface); }
+.ch-phases li.done { color: var(--ink-2); }
+.ch-phases li.done .ch-dot { background: var(--ink); border-color: var(--ink); color: var(--surface); }
+.ch-phases li.now { color: var(--ink); font-weight: 600; }
+.ch-phases li.now .ch-dot { border-color: var(--ink); box-shadow: inset 0 0 0 3px var(--surface); background: var(--ink); }
+.ch-kv { margin: 0 0 14px; }
+.ch-save { display: inline-flex; align-items: center; gap: 5px; }
+.ch-save.dirty { color: #92400E; }
+@media (max-width: 700px) { .ch-acts { padding-top: 0; width: 100%; } .ch-acts .btn-primary { flex: 1; } .ch-id h1 { font-size: 22px; } .ch-phases li + li::before { width: 16px; margin: 0 6px; } }
+
+/* Details: five steps, one shown at a time (Calls.tsx → CallEditor) */
+.dt { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 20px; align-items: start; max-width: 1080px; }
+.dt-steps { position: sticky; top: 72px; display: grid; gap: 2px; }
+.dt-steps button { display: flex; align-items: center; gap: 10px; min-height: 42px; padding: 6px 10px; border: 0; border-radius: var(--r-sm); background: none; font: inherit; font-size: var(--fs-md); color: var(--ink-2); text-align: left; cursor: pointer; }
+.dt-steps button:hover { background: var(--hover); color: var(--ink); }
+.dt-steps button.on { background: var(--surface); color: var(--ink); font-weight: 600; box-shadow: inset 0 0 0 1px var(--line); }
+.dt-steps button:focus-visible { outline: none; box-shadow: var(--focus); }
+.dt-steps small { display: block; font-size: var(--fs-xs); font-weight: 400; color: var(--muted); }
+.dt-dot { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; box-sizing: border-box; border: 1.5px solid var(--line-strong, #D6D3D1); font-size: 11px; font-weight: 600; color: var(--muted); background: var(--surface); }
+.dt-dot.ok { background: #16A34A; border-color: #16A34A; color: #fff; }
+.dt-steps button.on .dt-dot:not(.ok) { border-color: var(--ink); color: var(--ink); }
+.dt > .dt-main { display: block; min-width: 0; margin: 0; padding: 22px 24px 18px; border: 1px solid var(--line); }
+.dt-main[disabled] { opacity: 1; }
+.dt-h { margin: 0 0 16px; }
+.dt-h h2 { margin: 0; font-size: 19px; font-weight: 650; letter-spacing: -0.01em; }
+.dt-h p { margin: 4px 0 0; color: var(--muted); font-size: var(--fs-md); }
+.shell .dt .dt-main .ed-body, .dt .dt-main .ed-body { padding: 0; }
+.dt-foot { display: flex; justify-content: space-between; gap: 10px; margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--line); }
+.dt-foot .btn svg { margin: 0 2px; }
+.dt-tr { border: 1px solid var(--line); border-radius: var(--r-sm); padding: 10px 14px; }
+.dt-tr summary { cursor: pointer; font-weight: 600; font-size: var(--fs-md); }
+.dt-tr summary small { font-weight: 400; color: var(--muted); margin-left: 6px; }
+.dt-tr .ap-tr { display: grid; gap: 8px; margin-top: 10px; }
+@media (max-width: 860px) {
+  .dt { grid-template-columns: minmax(0, 1fr); }
+  .dt-steps { position: static; display: flex; overflow-x: auto; gap: 4px; scrollbar-width: none; }
+  .dt-steps button { flex: none; }
+  .dt-main { padding: 16px; }
+}

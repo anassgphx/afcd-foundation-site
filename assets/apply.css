@@ -337,3 +337,19 @@ html.ap-focus .ap-banner .ap-exit { margin-inline-start: auto; }
   .ap-grid th, .ap-grid td { border: 0; padding: 4px 0; text-align: start; }
   .ap-grid-l { display: inline; }
 }
+
+/* the applicant's status page (private link from the receipt email) */
+.ap-trk { display: grid; gap: 14px; padding: 28px; border: 1px solid var(--ac-line-2); border-radius: 18px; background: #fff; }
+.ap-trk-k { margin: 0; font-size: 13px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--ac-muted); }
+.ap-trk h2 { margin: -6px 0 0; font-size: 26px; line-height: 1.2; }
+.ap-trk-ref { margin: 0; color: var(--ac-muted); }
+.ap-trk-ref b { color: inherit; font-family: ui-monospace, Menlo, monospace; font-weight: 600; }
+.ap-trk-steps { list-style: none; margin: 6px 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.ap-trk-steps li { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--ac-line-2); color: var(--ac-muted); font-weight: 600; }
+.ap-trk-steps li.done { color: var(--ac-tl-d); border-color: var(--ac-tl); background: var(--ac-tl-bg); }
+.ap-trk-steps li.now { color: #fff; background: var(--ac-tl); border-color: var(--ac-tl); }
+.ap-trk-dot { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; border: 2px solid currentColor; font-size: 13px; flex: none; }
+.ap-trk-msg { padding: 14px 16px; border-radius: 12px; background: var(--ac-soft); line-height: 1.6; }
+.ap-trk-msg.ap-trk-good { background: #DCFCE7; color: #14532D; } .ap-trk-msg.ap-trk-wait { background: #FEF3C7; color: #78350F; } .ap-trk-msg.ap-trk-end { background: #F5F5F4; color: #44403C; }
+.ap-trk-ask { margin: 0; font-size: 14px; color: var(--ac-muted); }
+@media (max-width: 560px) { .ap-trk { padding: 20px; } .ap-trk-steps { grid-template-columns: 1fr; } }

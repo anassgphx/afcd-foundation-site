@@ -10,6 +10,7 @@ import { applyCalls, applyDecisions, applyMessageBatches, applyMessages, applyMe
 import { AppError } from '../../http.ts';
 import { audit, type Actor } from '../../audit.ts';
 import { deliver, mailSettings } from '../inbox/mail.ts';
+import { STATUS_BUTTON, statusUrl } from './status.ts';
 import { compose } from '../settings/email-layout.ts';
 import { within } from './access.ts';
 
@@ -455,7 +456,10 @@ export async function processQueue(db: DB, cfg: Config, now = new Date(), limit 
     const [claimed] = await db.update(applyMessages).set({ status: 'sending', attempts: m.attempts + 1, updatedAt: now }).where(and(eq(applyMessages.id, m.id), eq(applyMessages.status, 'queued'))).returning();
     if (!claimed) continue;
     try {
-      const msg = await compose(db, { subject: m.subject, body: m.body, lang: (['en', 'fr', 'ar'] as const).find((l) => l === m.lang) ?? 'en' });
+      const lang = (['en', 'fr', 'ar'] as const).find((l) => l === m.lang) ?? 'en';
+      // the receipt carries the applicant's private status link (status.ts)
+      const [slug] = m.kind === 'receipt' ? await db.select({ slug: applyCalls.slug }).from(applyCalls).where(eq(applyCalls.id, m.callId)) : [];
+      const msg = await compose(db, { subject: m.subject, body: m.body, lang, ...(slug ? { button: { label: STATUS_BUTTON[lang], url: statusUrl(cfg, slug.slug, m.submissionId) } } : {}) });
       const r = await deliver(cfg, { to: m.toEmail, subject: m.subject, ...msg });
       const at = new Date();
       await db.update(applyMessages).set({ status: 'sent', sentAt: at, providerMessageId: r.messageId.slice(0, 300), lastError: null, updatedAt: at }).where(eq(applyMessages.id, m.id));

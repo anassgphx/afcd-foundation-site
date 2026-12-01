@@ -21,6 +21,7 @@ const UI: Record<string, Record<Lng, string>> = {
   conflict: { en: 'This application was changed in another window or device. Reload the page to continue with the latest answers.', fr: 'Cette candidature a été modifiée dans une autre fenêtre ou sur un autre appareil. Rechargez la page pour continuer.', ar: 'تم تعديل هذا الطلب في نافذة أو جهاز آخر. أعد تحميل الصفحة للمتابعة.' },
   reload: { en: 'Reload', fr: 'Recharger', ar: 'إعادة التحميل' },
   fix: { en: 'Please check these answers:', fr: 'Veuillez vérifier ces réponses :', ar: 'يرجى التحقق من هذه الإجابات:' },
+  other: { en: 'Other:', fr: 'Autre :', ar: 'أخرى:' }, otherPh: { en: 'Please specify', fr: 'Précisez', ar: 'يرجى التحديد' }, otherChoice: { en: 'Other…', fr: 'Autre…', ar: 'أخرى…' },
   yes: { en: 'Yes', fr: 'Oui', ar: 'نعم' }, no: { en: 'No', fr: 'Non', ar: 'لا' }, choose: { en: 'Choose…', fr: 'Choisir…', ar: 'اختر…' },
   optional: { en: 'optional', fr: 'facultatif', ar: 'اختياري' }, remove: { en: 'Remove', fr: 'Retirer', ar: 'إزالة' }, uploading: { en: 'Uploading…', fr: 'Envoi…', ar: 'جارٍ الرفع…' },
   linkTitle: { en: 'Continue on another device', fr: 'Continuer sur un autre appareil', ar: 'المتابعة على جهاز آخر' },
@@ -328,17 +329,46 @@ function boot() {
         paint(typeof val === 'number' ? val : null);
         break;
       }
-      case 'single_choice':
+      case 'single_choice': {
+        // "Other": the applicant writes their own answer, which is the value saved
+        const opts = c.options ?? [];
+        const own = typeof val === 'string' && !opts.some((o) => o.value === val) ? val : '';
+        const otherBox = (onType: (v: string) => void) => { const x = h('input', { type: 'text', className: 'ap-input ap-other-input', maxlength: 200, placeholder: u('otherPh'), value: own, 'aria-label': `${t(f.label, lang)}: ${u('otherPh')}` }) as HTMLInputElement;
+          x.addEventListener('input', () => onType(x.value)); return x; };
         if (a.display === 'dropdown') {
-          control = h('select', { id, className: 'ap-input', 'aria-describedby': describedby }, h('option', { value: '' }, u('choose')), ...(c.options ?? []).map((o) => h('option', { value: o.value, selected: val === o.value }, t(o.label, lang))));
-          control.addEventListener('change', (e) => set((e.target as HTMLSelectElement).value || null));
-        } else control = h('div', { className: `ap-choices${a.display === 'buttons' ? ' ap-row' : ''}`, role: 'radiogroup', 'aria-labelledby': `${id}-l`, 'aria-describedby': describedby, id },
-          ...(c.options ?? []).map((o) => { const r = h('input', { type: 'radio', name: id, value: o.value, checked: val === o.value }); r.addEventListener('change', () => set(o.value)); return h('label', { className: 'ap-choice' }, r, h('span', {}, t(o.label, lang))); }));
+          const sel = h('select', { id, className: 'ap-input', 'aria-describedby': describedby }, h('option', { value: '' }, u('choose')), ...opts.map((o) => h('option', { value: o.value, selected: val === o.value }, t(o.label, lang))),
+            ...(c.allowOther ? [h('option', { value: '__other', selected: !!own }, u('otherChoice'))] : [])) as HTMLSelectElement;
+          const box = c.allowOther ? otherBox((v) => set(v.trim() ? v : null)) : null;
+          if (box) box.hidden = !own;
+          sel.addEventListener('change', () => { if (sel.value === '__other') { box!.hidden = false; set(box!.value.trim() ? box!.value : null); box!.focus(); } else { if (box) box.hidden = true; set(sel.value || null); } });
+          control = box ? h('div', { className: 'ap-other-wrap' }, sel, box) : sel;
+        } else {
+          const radios: HTMLElement[] = opts.map((o) => { const r = h('input', { type: 'radio', name: id, value: o.value, checked: val === o.value }); r.addEventListener('change', () => set(o.value)); return h('label', { className: 'ap-choice' }, r, h('span', {}, t(o.label, lang))); });
+          if (c.allowOther) {
+            const r = h('input', { type: 'radio', name: id, value: '__other', checked: !!own }) as HTMLInputElement;
+            const box = otherBox((v) => { r.checked = true; set(v.trim() ? v : null); });
+            r.addEventListener('change', () => { set(box.value.trim() ? box.value : null); box.focus(); });
+            radios.push(h('label', { className: 'ap-choice ap-other' }, r, h('span', {}, u('other')), box));
+          }
+          control = h('div', { className: `ap-choices${a.display === 'buttons' ? ' ap-row' : ''}`, role: 'radiogroup', 'aria-labelledby': `${id}-l`, 'aria-describedby': describedby, id }, ...radios);
+        }
         break;
+      }
       case 'multi_choice': {
-        const cur = new Set(Array.isArray(val) ? (val as string[]) : []);
-        control = h('div', { className: 'ap-choices', role: 'group', 'aria-labelledby': `${id}-l`, 'aria-describedby': describedby, id },
-          ...(c.options ?? []).map((o) => { const x = h('input', { type: 'checkbox', value: o.value, checked: cur.has(o.value) }); x.addEventListener('change', (e) => { if ((e.target as HTMLInputElement).checked) cur.add(o.value); else cur.delete(o.value); set([...cur]); }); return h('label', { className: 'ap-choice' }, x, h('span', {}, t(o.label, lang))); }));
+        const opts = c.options ?? [];
+        const all = Array.isArray(val) ? (val as string[]) : [];
+        const cur = new Set(all.filter((x) => opts.some((o) => o.value === x)));
+        let own = all.find((x) => !opts.some((o) => o.value === x)) ?? '', ownOn = !!own;
+        const push = () => set([...cur, ...(ownOn && own.trim() ? [own] : [])]);
+        const boxes: HTMLElement[] = opts.map((o) => { const x = h('input', { type: 'checkbox', value: o.value, checked: cur.has(o.value) }); x.addEventListener('change', (e) => { if ((e.target as HTMLInputElement).checked) cur.add(o.value); else cur.delete(o.value); push(); }); return h('label', { className: 'ap-choice' }, x, h('span', {}, t(o.label, lang))); });
+        if (c.allowOther) {
+          const x = h('input', { type: 'checkbox', value: '__other', checked: ownOn }) as HTMLInputElement;
+          const box = h('input', { type: 'text', className: 'ap-input ap-other-input', maxlength: 200, placeholder: u('otherPh'), value: own, 'aria-label': `${t(f.label, lang)}: ${u('otherPh')}` }) as HTMLInputElement;
+          x.addEventListener('change', () => { ownOn = x.checked; push(); if (ownOn) box.focus(); });
+          box.addEventListener('input', () => { own = box.value; if (!ownOn && own.trim()) { ownOn = true; x.checked = true; } push(); });
+          boxes.push(h('label', { className: 'ap-choice ap-other' }, x, h('span', {}, u('other')), box));
+        }
+        control = h('div', { className: 'ap-choices', role: 'group', 'aria-labelledby': `${id}-l`, 'aria-describedby': describedby, id }, ...boxes);
         break;
       }
       case 'yes_no':

@@ -320,8 +320,12 @@ function Body({ f, k, locked, edit, focusOpt, setFocusOpt }: { f: Field; k: Kind
         {opts.length > 1 && <button type="button" className="sf-icon sm" aria-label={`Remove option ${i + 1}`} disabled={locked} title={locked ? 'In a published version: options cannot be removed, only renamed' : 'Remove'}
           onClick={() => edit(f.id, (g) => { g.config!.options = g.config!.options!.filter((y) => y.value !== o.value); })}><G n="x" size={16} /></button>}
       </div>)}
-      <div className="sf-opt add"><span className="sf-opt-mark">{k === 'dropdown' ? `${opts.length + 1}.` : <G n={k === 'radio' ? 'radio-off' : 'box-off'} />}</span>
-        <button type="button" className="sf-add-opt" onClick={() => add(opts.length)}>Add option</button></div>
+      {f.config?.allowOther && <div className="sf-opt sf-opt-other"><span className="sf-opt-mark">{k === 'dropdown' ? `${opts.length + 1}.` : <G n={k === 'radio' ? 'radio-off' : 'box-off'} />}</span>
+        <span className="sf-other-l">Other: <i>the applicant writes their answer</i></span>
+        <button type="button" className="sf-icon sm" aria-label="Remove “Other”" onClick={() => edit(f.id, (g) => { if (g.config) delete g.config.allowOther; })}><G n="x" size={16} /></button></div>}
+      <div className="sf-opt add"><span className="sf-opt-mark">{k === 'dropdown' ? `${opts.length + (f.config?.allowOther ? 2 : 1)}.` : <G n={k === 'radio' ? 'radio-off' : 'box-off'} />}</span>
+        <button type="button" className="sf-add-opt" onClick={() => add(opts.length)}>Add option</button>
+        {!f.config?.allowOther && <>{' '}<span className="sf-or">or</span>{' '}<button type="button" className="sf-add-opt sf-add-other" onClick={() => edit(f.id, (g) => { g.config = { ...(g.config ?? {}), allowOther: true }; })}>add “Other”</button></>}</div>
     </div>;
   }
   if (k === 'short_text' || k === 'email' || k === 'phone' || k === 'url' || k === 'number' || k === 'date') {

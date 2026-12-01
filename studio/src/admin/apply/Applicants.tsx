@@ -10,6 +10,7 @@ import { CallBadge, inZone } from './shared.tsx';
 import { ELIG, SubmissionsTable } from './Submissions.tsx';
 import { ShortlistStage, DecisionStage } from './Selection.tsx';
 import { ResponsesTable } from './Responses.tsx';
+import { DeleteCall } from './Calls.tsx';
 import './submissions.css';
 
 export const STAGES: { key: string; label: string; statuses: string[]; hint: string }[] = [
@@ -28,44 +29,67 @@ type CallRow = { id: string; reference: string; title: string; status: string; c
 type ByCall = Record<string, Counts>;
 const sum = (c: Counts | undefined, st: string[]) => (c ? st.reduce((n, s) => n + (c.status[s] ?? 0), 0) : 0);
 const TABS: [string, string, (r: CallRow) => boolean][] = [
-  ['all', 'All', () => true], ['open', 'Open', (r) => r.status === 'open' || r.status === 'paused'], ['closed', 'Closed', (r) => ['closed', 'under_evaluation', 'completed'].includes(r.status)],
+  ['all', 'All', (r) => r.status !== 'archived'], ['open', 'Open', (r) => r.status === 'open' || r.status === 'paused'],
+  ['closed', 'Closed', (r) => ['closed', 'under_evaluation', 'completed'].includes(r.status)], ['archived', 'Archived', (r) => r.status === 'archived'],
 ];
+const REVIEW = ['eligibility_review', 'under_evaluation', 'shortlisted', 'interview'], DECIDED = ['selected', 'waitlisted', 'not_selected'];
+/** Where a call's applications are, as one bar: new, being reviewed, decided (selected in green). */
+function PipeBar({ c }: { c: Counts | undefined }) {
+  const total = c?.total ?? 0;
+  if (!total) return <span className="apg-none">No application yet</span>;
+  const parts: [string, number, string][] = [['New', sum(c, ['submitted']), 'apg-new'], ['In review', sum(c, REVIEW), 'apg-rev'], ['Selected', sum(c, ['selected']), 'apg-sel'],
+    ['Waiting list or not selected', sum(c, ['waitlisted', 'not_selected']), 'apg-dec'], ['Withdrawn', sum(c, ['withdrawn']), 'apg-wd']];
+  return <span className="apg-pipe" role="img" aria-label={parts.filter((p) => p[1]).map(([l, n]) => `${l} ${n}`).join(', ')}>
+    <span className="apg-bar">{parts.map(([l, n, k]) => (n ? <i key={k} className={k} style={{ flexGrow: n }} title={`${l}: ${n}`} /> : null))}</span>
+    <small>{sum(c, ['submitted']) ? <b className="apg-newn">{sum(c, ['submitted'])} new</b> : null}{sum(c, REVIEW) ? <span>{sum(c, REVIEW)} in review</span> : null}{sum(c, DECIDED) ? <span>{sum(c, ['selected'])} selected</span> : null}</small></span>;
+}
 
 /** Applicants: one row per call with how many people applied and where they are. A row opens that call's applicants. */
 export function ApplicantsPage() {
-  const toast = useToast();
+  const toast = useToast(); const can = useCan();
   const [rows, setRows] = useState<CallRow[] | null>(null); const [by, setBy] = useState<ByCall>({});
   const [st, set] = useUrlState({ status: 'all', q: '' });
-  useEffect(() => {
-    Promise.all([api<CallRow[]>('/apply/calls'), api<ByCall>('/apply/submissions/by-call')])
-      // calls that can receive applications, and any call that already has some
-      .then(([calls, counts]) => { setBy(counts); setRows(calls.filter((c) => counts[c.id] || ['scheduled', 'open', 'paused', 'closed', 'under_evaluation', 'completed'].includes(c.status))); })
-      .catch((e) => { setRows([]); toast((e as Error).message, true); });
-  }, []);
+  const [gone, setGone] = useState<{ row: CallRow; restore: boolean } | null>(null);
+  const load = useCallback(() => Promise.all([api<CallRow[]>('/apply/calls'), api<ByCall>('/apply/submissions/by-call')])
+    // calls that can receive applications, and any call that already has some
+    .then(([calls, counts]) => { setBy(counts); setRows(calls.filter((c) => counts[c.id] || ['scheduled', 'open', 'paused', 'closed', 'under_evaluation', 'completed', 'archived'].includes(c.status))); })
+    .catch((e) => { setRows([]); toast((e as Error).message, true); }), []);
+  useEffect(() => { void load(); }, [load]);
   const base = (rows ?? []).filter((r) => !st.q || `${r.title} ${r.reference} ${r.projectName ?? ''}`.toLowerCase().includes(st.q.toLowerCase()));
   const tab = TABS.some((t) => t[0] === st.status) ? st.status : 'all';
   const shown = base.filter(TABS.find((t) => t[0] === tab)![2]);
-  const num = (n: number, strong = false) => <span className={`ac-n${n ? '' : ' zero'}${strong && n ? ' strong' : ''}`}>{n}</span>;
+  const tot = (f: (c: Counts) => number) => shown.reduce((n, r) => n + (by[r.id] ? f(by[r.id]) : 0), 0);
+  const kpis: [string, number, string][] = [
+    ['Applicants', tot((c) => c.total), `in ${shown.length} call${shown.length === 1 ? '' : 's'}`], ['New', tot((c) => sum(c, ['submitted'])), 'not looked at yet'],
+    ['In review', tot((c) => sum(c, REVIEW)), 'eligibility, reviews, shortlist'], ['Selected', tot((c) => sum(c, ['selected'])), 'decision approved'], ['Drafts', tot((c) => c.drafts), 'started, not submitted'],
+  ];
   const columns: Column<CallRow>[] = [
     { key: 'call', header: 'Call', sort: (r) => r.title, render: (r) => <div className="dt-main"><span className="min-w-0"><Link className="title" to={`/studio/apply/calls/${r.id}/applicants`}>{r.title}</Link>
       <span className="sub"><span className="mono">{r.reference}</span>{r.projectName ? ` · ${r.projectName}` : r.pillarName ? ` · ${r.pillarName}` : ''}</span></span></div> },
     { key: 'status', header: 'Status', hideBelow: 700, sort: (r) => r.status, render: (r) => <CallBadge s={r.status} /> },
     { key: 'deadline', header: 'Deadline', hideBelow: 1000, sort: (r) => r.closesAt ?? '9999', render: (r) => <span className="sub ap-nowrap">{r.closesAt ? inZone(r.closesAt, r.timeZone, false) : '—'}</span> },
     { key: 'total', header: 'Applicants', align: 'right', sort: (r) => -(by[r.id]?.total ?? 0), render: (r) => <b className="ac-total">{by[r.id]?.total ?? 0}</b> },
-    { key: 'new', header: 'New', align: 'right', sort: (r) => -sum(by[r.id], ['submitted']), render: (r) => num(sum(by[r.id], ['submitted']), true) },
-    { key: 'review', header: 'In review', align: 'right', hideBelow: 800, sort: (r) => -sum(by[r.id], ['eligibility_review', 'under_evaluation', 'shortlisted', 'interview']), render: (r) => num(sum(by[r.id], ['eligibility_review', 'under_evaluation', 'shortlisted', 'interview'])) },
-    { key: 'selected', header: 'Selected', align: 'right', hideBelow: 900, sort: (r) => -sum(by[r.id], ['selected']), render: (r) => num(sum(by[r.id], ['selected'])) },
-    { key: 'drafts', header: 'Drafts', align: 'right', hideBelow: 1100, sort: (r) => -(by[r.id]?.drafts ?? 0), render: (r) => num(by[r.id]?.drafts ?? 0) },
+    { key: 'pipeline', header: 'Where they are', hideBelow: 800, sort: (r) => -sum(by[r.id], ['submitted']), render: (r) => <PipeBar c={by[r.id]} /> },
+    { key: 'drafts', header: 'Drafts', align: 'right', hideBelow: 1200, sort: (r) => -(by[r.id]?.drafts ?? 0), render: (r) => <span className={`ac-n${by[r.id]?.drafts ? '' : ' zero'}`}>{by[r.id]?.drafts ?? 0}</span> },
+    // plain buttons on every row (no hover-only menu), like the Calls list
+    { key: 'actions', header: '', align: 'right', render: (r) => <span className="ap-rowacts" onClick={(e) => e.stopPropagation()}>
+      <Link className="btn btn-sm" to={`/studio/apply/calls/${r.id}/applicants`}>Open</Link>
+      {can('apply.call.manage') && <Link className="btn btn-sm" to={`/studio/apply/calls/${r.id}/details`}>Edit</Link>}
+      {can('apply.call.manage') && (r.status === 'archived'
+        ? <button type="button" className="btn btn-sm" onClick={() => setGone({ row: r, restore: true })}>Restore</button>
+        : <button type="button" className="btn btn-sm btn-danger" onClick={() => setGone({ row: r, restore: false })}>Delete</button>)}</span> },
   ];
   return <>
-    <div className="page-h"><div><h1>Applicants</h1><p>How many people applied to each call. Open a call to see its applicants.</p></div></div>
+    <div className="page-h"><div><h1>Applicants</h1><p>Everyone who applied, call by call. Open a call to review its applications.</p></div></div>
+    {rows && rows.length > 0 && <div className="ap-kpis apg-kpis">{kpis.map(([l, n, sub]) => <div key={l} className="ap-kpi"><span>{l}</span><b>{n.toLocaleString('en-GB')}</b><small>{sub}</small></div>)}</div>}
     <section className="card">
       <ListToolbar tabs={TABS.map(([k, l, f]) => [k, l, base.filter(f).length])} value={tab} onChange={(v) => set('status', v)} q={st.q} setQ={(v) => set('q', v)} placeholder="Search calls or projects" />
       {!rows ? <TableSkeleton /> : <DataTable id="apply-applicants" rows={shown} total={base.length} rowKey={(r) => r.id} columns={columns} initialSort={{ key: 'total', dir: 'asc' }}
         onOpen={(r) => navigate(`/studio/apply/calls/${r.id}/applicants`)}
-        empty={<EmptyState icon="users" text={rows.length ? 'No calls match' : 'No applications yet'} sub={rows.length ? undefined : 'Calls appear here once they are scheduled or open.'}
+        empty={<EmptyState icon="users" text={tab === 'archived' ? 'No archived calls' : rows.length ? 'No calls match' : 'No applications yet'} sub={rows.length ? undefined : 'Calls appear here once they are scheduled or open.'}
           onClear={st.q || tab !== 'all' ? () => { set('q', ''); set('status', 'all'); } : undefined} />} />}
     </section>
+    {gone && <DeleteCall row={gone.row} restore={gone.restore} onClose={() => setGone(null)} onDone={() => { setGone(null); void load(); }} />}
   </>;
 }
 

@@ -1,0 +1,1 @@
+ALTER TABLE "apply_calls" ADD COLUMN "monitoring" jsonb DEFAULT '{}'::jsonb NOT NULL;

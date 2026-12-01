@@ -330,6 +330,13 @@
       "when": 1796116258959,
       "tag": "0046_apply_alumni",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1796118542303,
+      "tag": "0047_apply_monitoring",
+      "breakpoints": true
     }
   ]
 }

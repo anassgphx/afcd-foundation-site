@@ -91,3 +91,66 @@
 @media (max-width: 900px) { .an-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .an-grid { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 520px) { .an-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .an-bars button { grid-template-columns: minmax(0, 40%) minmax(0, 1fr) 32px; } .an-bars small { display: none; } .an-filter { position: static; } }
 @media (prefers-reduced-motion: reduce) { .an-spin { animation: none; } .an-track span, .an-col span { transition: none; } }
+
+/* question header with the chart switch */
+.an-card header.an-qh { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.an-qh > div:first-child { display: grid; gap: 2px; min-width: 0; }
+.an-qh small b { color: var(--ink); font-weight: 600; }
+.pie-switch { display: inline-flex; flex: none; padding: 2px; gap: 2px; border: 1px solid var(--line); border-radius: 8px; background: var(--sunken); }
+.pie-switch button { display: grid; place-items: center; width: 28px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); cursor: pointer; }
+.pie-switch button svg { width: 14px; height: 14px; fill: currentColor; }
+.pie-switch button.on { background: var(--surface); color: var(--ink); box-shadow: var(--shadow-1); }
+.pie-switch button:focus-visible { outline: none; box-shadow: var(--focus); }
+
+/* pie (Pie.tsx) */
+.pie { display: grid; grid-template-columns: minmax(140px, 200px) minmax(0, 1fr); align-items: center; gap: 18px; }
+.pie-svg { width: 100%; height: auto; overflow: visible; }
+.pie-s { cursor: pointer; transition: opacity .15s; }
+.pie-s path, .pie-s circle { stroke: var(--surface); stroke-width: 1.5; }
+.pie-s.dim { opacity: .3; }
+.pie-s text { fill: #fff; font-size: 13px; font-weight: 600; pointer-events: none; paint-order: stroke; stroke: rgba(0, 0, 0, .25); stroke-width: 2px; font-variant-numeric: tabular-nums; }
+.pie-legend { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; min-width: 0; }
+.pie-legend button { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto 46px; align-items: center; gap: 8px; width: 100%; padding: 5px 6px; border: 0; border-radius: 6px; background: none; font: inherit; font-size: var(--fs-sm); color: var(--ink-2); text-align: left; cursor: pointer; transition: opacity .15s; }
+.pie-legend button:hover { background: var(--hover); }
+.pie-legend button:focus-visible { outline: none; box-shadow: var(--focus); }
+.pie-legend button.on { background: var(--selected); color: var(--ink); font-weight: 600; }
+.pie-legend button.dim { opacity: .55; }
+.pie-legend i { width: 12px; height: 12px; border-radius: 50%; }
+.pie-legend span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pie-legend b { color: var(--ink); font-variant-numeric: tabular-nums; }
+.pie-legend small { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+@media (max-width: 560px) { .pie { grid-template-columns: 1fr; } .pie-svg { max-width: 200px; justify-self: center; } }
+
+/* intake (Monitoring.tsx) */
+.mo { display: grid; gap: 14px; padding: 18px 20px; }
+.mo-top { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 18px 28px; align-items: center; }
+.mo-big { display: grid; gap: 4px; justify-items: start; }
+.mo-k { font-size: var(--fs-xs); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.mo-big b { font-size: 34px; font-weight: 650; letter-spacing: -0.02em; line-height: 1.05; font-variant-numeric: tabular-nums; }
+.mo-big b small { font-size: 18px; color: var(--muted); font-weight: 500; }
+.mo-state { font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 999px; }
+.mo-state.mo-good { background: #DCFCE7; color: #166534; } .mo-state.mo-bad { background: #FEE2E2; color: #991B1B; } .mo-state.mo-none { background: var(--sunken); color: var(--muted); border: 1px solid var(--line); }
+.mo-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0; }
+.mo-facts div { padding: 8px 12px; border-radius: var(--r-sm); background: var(--sunken); border: 1px solid var(--line); }
+.mo-facts dt { font-size: var(--fs-xs); color: var(--muted); }
+.mo-facts dd { margin: 0; font-size: var(--fs-md); font-weight: 600; font-variant-numeric: tabular-nums; }
+.mo-bar { position: relative; height: 14px; border-radius: 999px; background: var(--sunken); box-shadow: inset 0 0 0 1px var(--line); }
+.mo-bar > span { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 999px; transition: width .3s; }
+span.mo-fc, i.mo-fc { background: repeating-linear-gradient(-45deg, #CBD5E1 0 4px, #E2E8F0 4px 8px); }
+.mo-now { background: #3B6FD4; } .mo-now.mo-good { background: #2F9E44; } .mo-now.mo-bad { background: #D2492A; }
+.mo-target { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--ink); border-radius: 2px; }
+.mo-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; font-size: var(--fs-sm); }
+.mo-legend { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: var(--fs-xs); }
+.mo-legend i { display: inline-block; width: 12px; height: 8px; border-radius: 3px; margin-left: 6px; }
+.mo-legend i:first-child { margin-left: 0; }
+.mo-legend .mo-tg { width: 2px; height: 12px; background: var(--ink); }
+.mo-alerts { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-sm); }
+.mo-dlg h4 { margin: 0 0 8px; font-size: var(--fs-md); }
+.mo-dlg section { display: grid; gap: 8px; }
+.mo-num { max-width: 180px; }
+.mo-quick { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: var(--fs-sm); }
+.mo-quick .btn.on { border-color: var(--ink); background: var(--selected); }
+.mo-help { margin: 0; font-size: var(--fs-sm); }
+.mo-dlg .ap-check span { display: grid; gap: 1px; } .mo-dlg .ap-check small { color: var(--muted); font-size: var(--fs-xs); font-weight: 400; }
+.mo-people { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; max-height: 220px; overflow: auto; }
+@media (max-width: 860px) { .mo-top { grid-template-columns: 1fr; } .mo-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

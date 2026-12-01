@@ -3,9 +3,9 @@
 // Sections are the form's pages. Rules, translations and validation limits stay in the advanced view,
 // one click away from each card. Every edit goes through `change`, so undo/redo and saving work as before.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Icon } from '../ui.tsx';
+import { Icon, Modal } from '../ui.tsx';
 import type { Field, FieldType, FormDef, Issue } from '../../server/modules/apply/engine.ts';
-import { FILE_TYPES, allFields } from '../../server/modules/apply/engine.ts';
+import { FILE_TYPES, allFields, rulesUsing } from '../../server/modules/apply/engine.ts';
 import { FieldView } from './FieldView.tsx';
 import { findField, slugId, type Sel } from './Inspector.tsx';
 import './simpleform.css';
@@ -172,9 +172,14 @@ export function SimpleEditor({ d, change, locked, sel, setSel, issues, ruled, on
     change((x) => { const p = x.pages.find((pg) => pg.fields.some((y) => y.id === f.id))!; p.fields.splice(p.fields.findIndex((y) => y.id === f.id) + 1, 0, c); });
     setSel({ kind: 'field', id: c.id });
   };
-  const remove = (f: Field) => {
+  // deleting a question that rules use: ask first, and take those rules away with it (no rule left pointing to nothing)
+  const [del, setDel] = useState<{ f: Field; rules: { id: string; name: string }[] } | null>(null);
+  const remove = (f: Field, withRules = false) => {
+    const using = rulesUsing(d, f.id);
+    if (using.length && !withRules) { setDel({ f, rules: using.map((r) => ({ id: r.id, name: r.name || r.id })) }); return; }
+    const ids = using.map((r) => r.id);
     const p = pageOf(f.id)!; const i = p.fields.findIndex((y) => y.id === f.id);
-    change((x) => { for (const pg of x.pages) pg.fields = pg.fields.filter((y) => y.id !== f.id); });
+    change((x) => { for (const pg of x.pages) pg.fields = pg.fields.filter((y) => y.id !== f.id); if (ids.length) x.rules = x.rules.filter((r) => !ids.includes(r.id)); });
     const next = p.fields[i + 1] ?? p.fields[i - 1];
     setSel(next ? { kind: 'field', id: next.id } : { kind: 'page', id: p.id });
   };
@@ -279,6 +284,11 @@ export function SimpleEditor({ d, change, locked, sel, setSel, issues, ruled, on
         <AddBar onPick={(k) => addTo(p.id, k)} onSection={() => sectionAfter(p.id)} />
       </section>)}
     </div>
+    {del && <Modal size="sm" title="Delete this question and its rules?" onClose={() => setDel(null)} footer={<><button type="button" className="btn" onClick={() => setDel(null)}>Cancel</button>
+      <button type="button" className="btn btn-danger" onClick={() => { const x = del; setDel(null); remove(x.f, true); }}>Delete question and {del.rules.length === 1 ? 'rule' : `${del.rules.length} rules`}</button></>}>
+      <div className="modal-b stack"><p style={{ margin: 0 }}>“{del.f.label.en || del.f.id}” is used by {del.rules.length === 1 ? 'this rule' : 'these rules'}, which would stop working without it:</p>
+        <ul style={{ margin: 0, paddingLeft: 18 }}>{del.rules.map((r) => <li key={r.id}>{r.name}</li>)}</ul>
+        <p className="muted" style={{ margin: 0 }}>You can undo with ⌘Z.</p></div></Modal>}
   </div>;
 }
 

@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Icon } from '../ui.tsx';
 import type { Answers, Field, FieldType, FormDef, Issue, Lang } from '../../server/modules/apply/engine.ts';
-import { FIELD_TYPES, allFields, analyze, evaluate, optionLabel, t, validate } from '../../server/modules/apply/engine.ts';
+import { FIELD_TYPES, allFields, analyze, brokenRuleIds, evaluate, optionLabel, rulesUsing, t, validate } from '../../server/modules/apply/engine.ts';
 import { FieldView, type Lng } from './FieldView.tsx';
 import { FieldInspector, PageInspector, RuleInspector, SettingsInspector, findField, ruleSummary, slugId, type Sel } from './Inspector.tsx';
 import { SimpleEditor, newField } from './SimpleForm.tsx';
@@ -149,11 +149,20 @@ export function Builder({ initial, rev: rev0, locked, title, subtitle, back, sav
   });
   const deleteSel = () => {
     if (!sel || sel.kind === 'settings') return;
-    if (sel.kind === 'field') change((x) => { for (const p of x.pages) p.fields = p.fields.filter((f) => f.id !== sel.id); });
+    if (sel.kind === 'field') {
+      const using = rulesUsing(d, sel.id);
+      if (using.length && !window.confirm(`${using.length} rule${using.length === 1 ? ' uses' : 's use'} this question (${using.map((r) => r.name || r.id).join(', ')}). Delete the question and ${using.length === 1 ? 'that rule' : 'those rules'}?`)) return;
+      const ids = using.map((r) => r.id);
+      change((x) => { for (const p of x.pages) p.fields = p.fields.filter((f) => f.id !== sel.id); x.rules = x.rules.filter((r) => !ids.includes(r.id)); });
+    }
     if (sel.kind === 'page') change((x) => { x.pages = x.pages.filter((p) => p.id !== sel.id); });
     if (sel.kind === 'rule') change((x) => { x.rules = x.rules.filter((r) => r.id !== sel.id); });
     setSel({ kind: 'page', id: page?.id ?? d.pages[0]?.id });
   };
+  // rules left pointing to deleted questions, and the same message listed once
+  const broken = useMemo(() => brokenRuleIds(issues), [issues]);
+  const uniqueIssues = useMemo(() => { const seen = new Set<string>(); return [...errors, ...warnings].filter((i) => { const k = `${i.level}:${i.message}`; if (seen.has(k)) return false; seen.add(k); return true; }); }, [issues]);
+  const removeRules = (ids: string[]) => { change((x) => { x.rules = x.rules.filter((r) => !ids.includes(r.id)); }); if (sel?.kind === 'rule' && ids.includes(sel.id)) setSel({ kind: 'page', id: page?.id ?? d.pages[0]?.id }); };
   const issuesFor = (kind: string, id: string) => issues.filter((i) => i.ref?.kind === kind && i.ref.id === id);
   const shownByRule = useMemo(() => new Set(d.rules.flatMap((r) => r.then.filter((a) => a.type === 'show').map((a) => (a as { target: { id: string } }).target.id))), [d]);
   const hiddenByRule = useMemo(() => new Set(d.rules.flatMap((r) => r.then.filter((a) => a.type === 'hide').map((a) => (a as { target: { id: string } }).target.id))), [d]);
@@ -179,7 +188,12 @@ export function Builder({ initial, rev: rev0, locked, title, subtitle, back, sav
           <button type="button" className={`btn btn-sm fb-issues${errors.length ? ' bad' : warnings.length ? ' warn' : ' ok'}`} onClick={() => setShowIssues((v) => !v)} aria-expanded={showIssues}>
             {errors.length ? `${errors.length} problem${errors.length === 1 ? '' : 's'}` : 'No problems'}{warnings.length ? ` · ${warnings.length} note${warnings.length === 1 ? '' : 's'}` : ''}</button>
           {showIssues && <div className="fb-pop" role="dialog" aria-label="Form check">
-            {[...errors, ...warnings].map((i, n) => <button type="button" key={n} className={`fb-issue ${i.level}`} onClick={() => pick(i)}><b>{i.level === 'error' ? 'Must fix' : 'Check'}</b><span>{i.message}</span></button>)}
+            {broken.length > 0 && <div className="fb-fixall"><span>{broken.length} rule{broken.length === 1 ? '' : 's'} point{broken.length === 1 ? 's' : ''} to questions that were deleted.</span>
+              <button type="button" className="btn btn-sm" onClick={() => removeRules(broken)}>Remove {broken.length === 1 ? 'it' : `all ${broken.length}`}</button></div>}
+            {uniqueIssues.map((i, n) => <div key={n} className="fb-issue-row">
+              <button type="button" className={`fb-issue ${i.level}`} onClick={() => pick(i)}><b>{i.level === 'error' ? 'Must fix' : 'Check'}</b><span>{i.message}</span></button>
+              {i.ref?.kind === 'rule' && broken.includes(i.ref.id) && <button type="button" className="btn btn-sm btn-ghost fb-issue-x" onClick={() => removeRules([i.ref!.id])} title="Delete this rule (undo with ⌘Z)">Remove rule</button>}
+            </div>)}
           </div>}
         </div>}
         {view === 'simple' && <button type="button" className={`btn btn-sm${mode === 'test' ? ' btn-primary' : ''}`} onClick={() => setMode(mode === 'test' ? 'edit' : 'test')} aria-pressed={mode === 'test'}><Icon n="eye" />{mode === 'test' ? 'Back to editing' : 'Preview'}</button>}

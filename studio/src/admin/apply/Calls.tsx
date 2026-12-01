@@ -323,6 +323,10 @@ export function CallEditor({ id }: { id: string }) {
         </div>
         <footer className="cdt-foot">
           {at > 0 ? <button type="button" className="btn" onClick={() => go(STEPS5[at - 1].id)}><Icon n="chev" width={14} height={14} style={{ transform: 'rotate(180deg)' }} />Back</button> : <span />}
+          {/* calls that do not save themselves (approved or released): the Save button sits with the fields too */}
+          {editable && !auto && <span className="cdt-save">{dirty
+            ? <BusyButton className="btn btn-primary" busy={busy} busyLabel="Saving" onClick={() => void save()}><Icon n="check" width={14} height={14} />Save changes</BusyButton>
+            : <span className="ch-save"><Icon n="check" width={13} height={13} />All changes saved</span>}</span>}
           {at < STEPS5.length - 1 ? <button type="button" className="btn" onClick={() => go(STEPS5[at + 1].id)}>Next: {STEPS5[at + 1].label}<Icon n="chev" width={14} height={14} /></button>
             : <Link className="btn" to={`/studio/apply/calls/${id}/form`}>Next: the application form<Icon n="chev" width={14} height={14} /></Link>}
         </footer>

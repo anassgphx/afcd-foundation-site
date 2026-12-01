@@ -4,13 +4,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApplicationDrawer } from './Drawer.tsx';
 import { api } from '../api.ts';
-import { Link, navigate, useCan, useToast } from '../ui.tsx';
+import { Link, navigate, useCan, useMe, useToast } from '../ui.tsx';
 import { DataTable, EmptyState, ListToolbar, TableSkeleton, useUrlState, type Column } from '../DataTable.tsx';
 import { CallBadge, inZone } from './shared.tsx';
 import { ELIG, SubmissionsTable } from './Submissions.tsx';
 import { ShortlistStage, DecisionStage } from './Selection.tsx';
 import { ResponsesTable } from './Responses.tsx';
-import { DeleteCall } from './Calls.tsx';
+import { DeleteCall, PurgeCall } from './Calls.tsx';
 import './submissions.css';
 
 export const STAGES: { key: string; label: string; statuses: string[]; hint: string }[] = [
@@ -46,8 +46,9 @@ function PipeBar({ c }: { c: Counts | undefined }) {
 
 /** Applicants: one row per call with how many people applied and where they are. A row opens that call's applicants. */
 export function ApplicantsPage() {
-  const toast = useToast(); const can = useCan();
+  const toast = useToast(); const can = useCan(); const me = useMe();
   const [rows, setRows] = useState<CallRow[] | null>(null); const [by, setBy] = useState<ByCall>({});
+  const [purge, setPurge] = useState<CallRow | null>(null);
   const [st, set] = useUrlState({ status: 'all', q: '' });
   const [gone, setGone] = useState<{ row: CallRow; restore: boolean } | null>(null);
   const load = useCallback(() => Promise.all([api<CallRow[]>('/apply/calls'), api<ByCall>('/apply/submissions/by-call')])
@@ -76,7 +77,8 @@ export function ApplicantsPage() {
       <Link className="btn btn-sm" to={`/studio/apply/calls/${r.id}/applicants`}>Open</Link>
       {can('apply.call.manage') && <Link className="btn btn-sm" to={`/studio/apply/calls/${r.id}/details`}>Edit</Link>}
       {can('apply.call.manage') && (r.status === 'archived'
-        ? <button type="button" className="btn btn-sm" onClick={() => setGone({ row: r, restore: true })}>Restore</button>
+        ? <><button type="button" className="btn btn-sm" onClick={() => setGone({ row: r, restore: true })}>Restore</button>
+          {me.user.role === 'super_admin' && <button type="button" className="btn btn-sm btn-danger" onClick={() => setPurge(r)}>Delete forever</button>}</>
         : <button type="button" className="btn btn-sm btn-danger" onClick={() => setGone({ row: r, restore: false })}>Delete</button>)}</span> },
   ];
   return <>
@@ -90,6 +92,7 @@ export function ApplicantsPage() {
           onClear={st.q || tab !== 'all' ? () => { set('q', ''); set('status', 'all'); } : undefined} />} />}
     </section>
     {gone && <DeleteCall row={gone.row} restore={gone.restore} onClose={() => setGone(null)} onDone={() => { setGone(null); void load(); }} />}
+    {purge && <PurgeCall row={purge} onClose={() => setPurge(null)} onDone={() => { setPurge(null); void load(); }} />}
   </>;
 }
 

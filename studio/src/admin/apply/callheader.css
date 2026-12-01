@@ -74,3 +74,4 @@
 @keyframes btn-spin { to { transform: rotate(360deg); } }
 @keyframes btn-sheen { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 @media (prefers-reduced-motion: reduce) { .btn-spin { animation-duration: 2s; } .btn.btn-primary.is-busy::after { animation: none; } }
+.pc-list { margin: 0; padding-left: 18px; display: grid; gap: 4px; }

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, post, put, ApiError } from '../api.ts';
 import { Icon, Link, Modal, ago, fmtDate, navigate, useCan, useMe, useToast } from '../ui.tsx';
 import { Field, ListEditor } from '../Editor.tsx';
-import { CallHeader, type Act, type Ev } from './CallHeader.tsx';
+import { BusyButton, CallHeader, type Act, type Ev } from './CallHeader.tsx';
 import { RetentionPicker } from './Retention.tsx';
 import { DataTable, EmptyState, ListToolbar, TableSkeleton, useUrlState, type Column } from '../DataTable.tsx';
 import { MediaPicker, type MediaItem } from '../pages/Media.tsx';
@@ -26,7 +26,8 @@ const GROUPS: [string, string, (s: string) => boolean][] = [
 const groupOf = (k: string) => (k === 'under_evaluation' ? 'closed' : GROUPS.some((g) => g[0] === k) ? k : 'all');
 
 export function CallsList() {
-  const can = useCan(); const toast = useToast();
+  const can = useCan(); const toast = useToast(); const me = useMe();
+  const [purge, setPurge] = useState<Row | null>(null);
   const [rows, setRows] = useState<Row[] | null>(null);
   const [st, set] = useUrlState({ status: 'all', q: '', new: '' });
   const [gone, setGone] = useState<{ row: Row; restore: boolean } | null>(null);
@@ -51,7 +52,8 @@ export function CallsList() {
     { key: 'actions', header: '', align: 'right', render: (r) => <span className="ap-rowacts">
       <Link className="btn btn-sm" to={`/studio/apply/calls/${r.id}/details`}>Edit</Link>
       {can('apply.call.manage') && (r.status === 'archived'
-        ? <button type="button" className="btn btn-sm" onClick={() => setGone({ row: r, restore: true })}>Restore</button>
+        ? <><button type="button" className="btn btn-sm" onClick={() => setGone({ row: r, restore: true })}>Restore</button>
+          {me.user.role === 'super_admin' && <button type="button" className="btn btn-sm btn-danger" onClick={() => setPurge(r)}>Delete forever</button>}</>
         : <button type="button" className="btn btn-sm btn-danger" onClick={() => setGone({ row: r, restore: false })}>Delete</button>)}
     </span> },
   ];
@@ -72,7 +74,35 @@ export function CallsList() {
     </section>
     {st.new && can('apply.call.manage') && <NewCall onClose={() => set('new', '')} />}
     {gone && <DeleteCall row={gone.row} restore={gone.restore} onClose={() => setGone(null)} onDone={() => { setGone(null); void load(); }} />}
+    {purge && <PurgeCall row={purge} onClose={() => setPurge(null)} onDone={() => { setPurge(null); void load(); }} />}
   </>;
+}
+
+type Purge = { reference: string; title: string; applications: number; files: number; drafts: number; emails: number; reviews: number; decisions: number; formVersions: number };
+/** Delete an archived call for good: what goes is listed, and the reference must be typed. Cannot be undone. */
+export function PurgeCall({ row, onClose, onDone }: { row: Pick<Row, 'id' | 'title' | 'reference'>; onClose: () => void; onDone: () => void }) {
+  const toast = useToast();
+  const [p, setP] = useState<Purge | null>(null); const [typed, setTyped] = useState(''); const [busy, setBusy] = useState(false); const [err, setErr] = useState('');
+  useEffect(() => { api<Purge>(`/apply/calls/${row.id}/purge`).then(setP).catch((e) => setErr(e instanceof ApiError ? e.message : (e as Error).message)); }, [row.id]);
+  const ok = typed.trim().toUpperCase() === row.reference.toUpperCase();
+  async function go() {
+    setBusy(true); setErr('');
+    try { await post(`/apply/calls/${row.id}/purge`, { confirm: typed.trim() }); toast(`${row.reference} and everything in it were deleted for good.`); onDone(); }
+    catch (e) { setErr(e instanceof ApiError ? e.message : (e as Error).message); setBusy(false); }
+  }
+  const line = (n: number, one: string, many: string) => (n ? <li><b>{n.toLocaleString('en-GB')}</b> {n === 1 ? one : many}</li> : null);
+  return <Modal size="sm" title="Delete this call for good?" onClose={() => !busy && onClose()} footer={<><button className="btn" disabled={busy} onClick={onClose}>Cancel</button>
+    <BusyButton className="btn btn-danger" busy={busy} busyLabel="Deleting" disabled={!ok || !p} onClick={() => void go()}>Delete forever</BusyButton></>}>
+    <div className="modal-b stack">
+      <p style={{ margin: 0 }}><b>{row.title || 'Untitled call'}</b> <span className="mono">({row.reference})</span> and everything in it will be erased. <b>This cannot be undone.</b></p>
+      {err && <div className="notice n-warn" role="alert"><div>{err}</div></div>}
+      {!p ? !err && <p className="muted" style={{ margin: 0 }}>Counting what it holds…</p> : <ul className="pc-list">
+        {line(p.applications, 'application, with its answers, history, reviews and decisions', 'applications, with their answers, history, reviews and decisions')}
+        {line(p.files, 'uploaded file', 'uploaded files')}{line(p.drafts, 'unfinished application', 'unfinished applications')}{line(p.emails, 'email sent or queued', 'emails sent or queued')}
+        <li>The form{p.formVersions ? ` and its ${p.formVersions} published version${p.formVersions === 1 ? '' : 's'}` : ''}, rubric, email texts, saved views and the call’s history</li></ul>}
+      <p className="muted" style={{ margin: 0 }}>The activity log keeps one line saying who deleted it, with no names or answers. If you may need these applications later, export them first (Applicants → Table → Export).</p>
+      <label className="field"><span>Type <b className="mono">{row.reference}</b> to confirm</span><input className="input mono" value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" spellCheck={false} /></label>
+    </div></Modal>;
 }
 
 // Delete = Archive (the server's rule: drafts, approved and completed calls). Nothing is erased and Restore brings it back.

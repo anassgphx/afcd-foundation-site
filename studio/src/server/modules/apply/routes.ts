@@ -20,6 +20,7 @@ import * as P from './participants.ts';
 import * as AL from './alumni.ts';
 import * as MON from './monitor.ts';
 import * as RET from './retention.ts';
+import * as PU from './purge.ts';
 import { applyGuard, scopeOf } from './access.ts';
 import * as A from './access.ts';
 import { callAnalytics, callAnswers, callCross, overviewTrends, programAnalytics } from './analytics.ts';
@@ -113,6 +114,13 @@ export function registerApplyRoutes(api: Hono<Env>) {
   });
   api.post('/apply/calls/:id/transition', perm('apply.read'), async (c) => {
     const r = await C.transitionCall(c.var.db, actor(c), requireUser(c).role, c.req.param('id'), await c.req.json().catch(() => ({})));
+    return c.json({ ...r, site: await refreshSite(c) });
+  });
+  // delete for good (archived calls only, Super Administrator only, the reference typed to confirm)
+  const superOnly: MiddlewareHandler<Env> = async (c, next) => { if (requireUser(c).role !== 'super_admin') throw new HTTPException(403, { message: 'Only a Super Administrator can delete a call for good.' }); await next(); };
+  api.get('/apply/calls/:id/purge', perm('apply.call.manage'), superOnly, async (c) => c.json(await PU.purgePreview(c.var.db, c.req.param('id'))));
+  api.post('/apply/calls/:id/purge', perm('apply.call.manage'), superOnly, async (c) => {
+    const r = await PU.purgeCall(c.var.db, c.var.cfg, actor(c), c.req.param('id'), await c.req.json().catch(() => ({})));
     return c.json({ ...r, site: await refreshSite(c) });
   });
   api.post('/apply/calls/:id/duplicate', perm('apply.call.manage'), async (c) => c.json(await C.duplicateCall(c.var.db, actor(c), c.req.param('id')), 201));

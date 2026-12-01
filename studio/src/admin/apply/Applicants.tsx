@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApplicationDrawer } from './Drawer.tsx';
 import { api } from '../api.ts';
-import { Link, navigate, useCan, useMe, useToast } from '../ui.tsx';
+import { Icon, Link, navigate, useCan, useMe, useToast } from '../ui.tsx';
 import { DataTable, EmptyState, ListToolbar, TableSkeleton, useUrlState, type Column } from '../DataTable.tsx';
 import { CallBadge, inZone } from './shared.tsx';
 import { ELIG, SubmissionsTable } from './Submissions.tsx';
@@ -25,7 +25,7 @@ export const STAGES: { key: string; label: string; statuses: string[]; hint: str
 type Counts = { status: Record<string, number>; total: number; drafts: number; deleted?: number };
 export const stageCount = (c: Counts | null, statuses: string[]) => (!c ? null : statuses.length ? statuses.reduce((n, s) => n + (c.status[s] ?? 0), 0) : c.total);
 
-type CallRow = { id: string; reference: string; title: string; status: string; closesAt: string | null; timeZone: string; projectName: string | null; pillarName: string | null };
+type CallRow = { id: string; reference: string; title: string; status: string; closesAt: string | null; timeZone: string; projectName: string | null; pillarName: string | null; thumb: { url: string; kind: 'logo' | 'image' } | null };
 type ByCall = Record<string, Counts>;
 const sum = (c: Counts | undefined, st: string[]) => (c ? st.reduce((n, s) => n + (c.status[s] ?? 0), 0) : 0);
 const TABS: [string, string, (r: CallRow) => boolean][] = [
@@ -65,7 +65,7 @@ export function ApplicantsPage() {
     ['In review', tot((c) => sum(c, REVIEW)), 'eligibility, reviews, shortlist'], ['Selected', tot((c) => sum(c, ['selected'])), 'decision approved'], ['Drafts', tot((c) => c.drafts), 'started, not submitted'],
   ];
   const columns: Column<CallRow>[] = [
-    { key: 'call', header: 'Call', sort: (r) => r.title, render: (r) => <div className="dt-main"><span className="min-w-0"><Link className="title" to={`/studio/apply/calls/${r.id}/applicants`}>{r.title}</Link>
+    { key: 'call', header: 'Call', sort: (r) => r.title, render: (r) => <div className="dt-main"><span className={`dt-thumb${r.thumb?.kind === 'logo' ? ' cl-logo' : ''}`}>{r.thumb ? <img src={r.thumb.url} alt="" loading="lazy" /> : <Icon n="spark" />}</span><span className="min-w-0"><Link className="title" to={`/studio/apply/calls/${r.id}/applicants`}>{r.title}</Link>
       <span className="sub"><span className="mono">{r.reference}</span>{r.projectName ? ` · ${r.projectName}` : r.pillarName ? ` · ${r.pillarName}` : ''}</span></span></div> },
     { key: 'status', header: 'Status', hideBelow: 700, sort: (r) => r.status, render: (r) => <CallBadge s={r.status} /> },
     { key: 'deadline', header: 'Deadline', hideBelow: 1000, sort: (r) => r.closesAt ?? '9999', render: (r) => <span className="sub ap-nowrap">{r.closesAt ? inZone(r.closesAt, r.timeZone, false) : '—'}</span> },

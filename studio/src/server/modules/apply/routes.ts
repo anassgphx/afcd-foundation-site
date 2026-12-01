@@ -22,7 +22,7 @@ import * as MON from './monitor.ts';
 import * as RET from './retention.ts';
 import { applyGuard, scopeOf } from './access.ts';
 import * as A from './access.ts';
-import { callAnalytics, overviewTrends, programAnalytics } from './analytics.ts';
+import { callAnalytics, callAnswers, callCross, overviewTrends, programAnalytics } from './analytics.ts';
 import { filePath } from './files.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { HTTPException } from 'hono/http-exception';
@@ -240,6 +240,8 @@ export function registerApplyMessageRoutes(api: Hono<Env>) {
   });
   api.get('/apply/analytics', perm('apply.submission.read'), async (c) => c.json(await programAnalytics(c.var.db, c.req.query(), scopeOf(c))));
   api.post('/apply/calls/:id/analytics', perm('apply.submission.read'), async (c) => c.json(await callAnalytics(c.var.db, c.req.param('id'), await body(c))));
+  api.post('/apply/calls/:id/analytics/cross', perm('apply.submission.read'), async (c) => c.json(await callCross(c.var.db, c.req.param('id'), await body(c))));
+  api.post('/apply/calls/:id/analytics/answers', perm('apply.submission.read'), async (c) => c.json(await callAnswers(c.var.db, c.req.param('id'), await body(c))));
   // participants: the selected applicants (and the waiting list), to export or print; printing is recorded like an export
   api.get('/apply/calls/:id/participants', perm('apply.submission.read'), async (c) => c.json(await P.participants(c.var.db, c.req.param('id'))));
   api.post('/apply/calls/:id/participants/printed', perm('apply.submission.read'), perm('apply.export'), async (c) => c.json(await P.recordPrint(c.var.db, actor(c), c.req.param('id'), await body(c))));

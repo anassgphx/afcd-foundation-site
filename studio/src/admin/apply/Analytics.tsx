@@ -12,6 +12,8 @@ import { BAR, ELIGIBILITY_STATES, STAGES, type StageKey } from '../../server/mod
 import './analytics.css';
 import { ChartSwitch, Pie, colourOf } from './Pie.tsx';
 import { IntakePanel } from './Monitoring.tsx';
+import { AnswersDialog, CardMenu, CrossView, type CardQ } from './CardExtras.tsx';
+import './cardextras.css';
 
 type Leaf = { key: string; op: string; value?: string | number | string[]; value2?: string | number };
 type Group = { all: Leaf[] };
@@ -52,6 +54,9 @@ export function CallAnalytics({ callId }: { callId: string }) {
   const setMode = (k: string, m: 'pie' | 'bars') => setModes((x) => { const n = { ...x, [k]: m }; try { localStorage.setItem(modeStore, JSON.stringify(n)); } catch { /* private mode */ } return n; });
   /** one answer each (yes/no, one choice): a pie by default when it has few options; several answers: bars only */
   const pieable = (q: Q) => q.chart === 'bars' && !q.multi;
+  // card extras: one question split by another, and the written answers of a text question
+  const [splits, setSplits] = useState<Record<string, string | null>>({});
+  const [reading, setReading] = useState<CardQ | null>(null);
   const modeOf = (q: Q): 'pie' | 'bars' => (!pieable(q) ? 'bars' : modes[q.key] ?? (q.chart === 'bars' && q.buckets.length <= 8 ? 'pie' : 'bars'));
   useEffect(() => {
     const n = ++seq.current; setBusy(true);
@@ -144,7 +149,12 @@ export function CallAnalytics({ callId }: { callId: string }) {
       {d.questions.map((q) => <section key={q.key} className={`card an-card${q.chart === 'histogram' || q.chart === 'months' ? ' an-wide' : ''}`}>
         <header className="an-qh"><div><h3>{q.label}{q.removed && <small className="an-tag">removed from the form</small>}</h3>
           <small><b>{q.answered.toLocaleString('en-GB')}</b> answer{q.answered === 1 ? '' : 's'}{q.missing ? ` · ${q.missing} without an answer` : ''}{q.page ? ` · ${q.page}` : ''}</small></div>
-          {pieable(q) && <ChartSwitch mode={modeOf(q)} set={(m) => setMode(q.key, m)} label={q.label} />}</header>
+          <span className="cx-tools">{pieable(q) && !splits[q.key] && <ChartSwitch mode={modeOf(q)} set={(m) => setMode(q.key, m)} label={q.label} />}
+            <CardMenu q={q as CardQ} mode={modeOf(q)} subtitle={filtered ? `filtered: ${filter.all.map(chipText).join(', ')}` : ''}
+              splitOptions={q.chart === 'bars' ? d.questions.filter((x) => x.chart === 'bars' && x.key !== q.key).map((x) => ({ key: x.key, label: x.label })) : []}
+              split={splits[q.key] ?? null} onSplit={(k) => setSplits((x) => ({ ...x, [q.key]: k }))}
+              onRead={q.chart === 'count' && q.kind === 'text' ? () => setReading(q as CardQ) : undefined} /></span></header>
+        {splits[q.key] ? <CrossView callId={callId} filter={filter as never} a={q.key} b={splits[q.key]!} /> : <>
         {q.chart === 'bars' && (() => {
           const pick = (v: string) => (q.kind === 'bool' ? setLeaf(q.key, isOn(q.key, v) ? null : { key: q.key, op: v === 'true' ? 'is_true' : 'is_false' }) : toggleValue(q.key, q.multi ? 'includes_any' : 'is_any', v));
           return modeOf(q) === 'pie' ? <Pie rows={q.buckets} of={q.answered} on={(v) => isOn(q.key, v)} pick={pick} title={q.label} />
@@ -161,10 +171,12 @@ export function CallAnalytics({ callId }: { callId: string }) {
         {q.chart === 'months' && <Months q={q} picked={String(leafOf(q.key)?.value ?? '').slice(0, 7)} pick={(m) => { const l = leafOf(q.key); setLeaf(q.key, l && String(l.value).startsWith(m) ? null : { key: q.key, op: 'between', value: `${m}-01`, value2: `${m}-31` }); }} />}
         {q.chart === 'count' && <div className="an-countq"><Meter n={q.answered} of={q.answered + q.missing} />
           <button type="button" className="an-link" onClick={() => setLeaf(q.key, leafOf(q.key) ? null : { key: q.key, op: 'not_empty' })}>{leafOf(q.key) ? 'Stop filtering on this' : 'Only applications that answered'}</button>
-          <small className="muted">{q.type === 'file' ? 'Files open from each application.' : 'Written answers are read in the applications themselves.'}</small></div>}
+          <small className="muted">{q.type === 'file' ? 'Files open from each application.' : q.kind === 'text' ? <button type="button" className="an-link" onClick={() => setReading(q as CardQ)}>Read the answers here</button> : 'Written answers are read in the applications themselves.'}</small></div>}
+        </>}
       </section>)}
       {!d.questions.length && <section className="card an-card an-wide"><p className="muted">This call’s form has no published questions yet.</p></section>}
     </div>
+    {reading && <AnswersDialog callId={callId} filter={filter as never} q={reading} onClose={() => setReading(null)} />}
   </div>;
 }
 

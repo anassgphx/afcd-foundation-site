@@ -79,3 +79,5 @@
 /* a program's logo in the call lists: whole, on white, never cropped */
 .dt-thumb.cl-logo { background: #fff; padding: 4px; }
 .dt-thumb.cl-logo img { object-fit: contain; }
+
+.cdt-save { display: inline-flex; align-items: center; margin-left: auto; margin-right: 8px; color: var(--muted); font-size: var(--fs-sm); }

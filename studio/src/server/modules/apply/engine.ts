@@ -369,11 +369,15 @@ export function checkAnswer(f: Field, v: Answer | undefined, required: boolean):
       return null;
     }
     case 'single_choice': {
+      // with "Other", the applicant's own words are the answer (one line, 200 characters at most)
+      if (typeof v === 'string' && c.allowOther && !(c.options ?? []).some((o) => o.value === v)) return v.trim() && v.length <= OTHER_MAX && !/[\r\n]/.test(v) ? null : L(`Write your answer for “Other” (${OTHER_MAX} characters at most).`, `Écrivez votre réponse pour « Autre » (${OTHER_MAX} caractères au plus).`, `اكتب إجابتك لخيار «أخرى» (${OTHER_MAX} حرفًا على الأكثر).`);
       if (typeof v !== 'string' || !(c.options ?? []).some((o) => o.value === v)) return L('Choose one of the options.', 'Choisissez une des options.', 'اختر أحد الخيارات.');
       return null;
     }
     case 'multi_choice': {
-      if (!Array.isArray(v) || v.some((x) => typeof x !== 'string' || !(c.options ?? []).some((o) => o.value === x)) || new Set(v as string[]).size !== v.length) return L('Choose from the options.', 'Choisissez parmi les options.', 'اختر من الخيارات.');
+      const own = Array.isArray(v) ? v.filter((x) => typeof x === 'string' && !(c.options ?? []).some((o) => o.value === x)) as string[] : [];
+      if (c.allowOther && own.length === 1 && !(own[0].trim() && own[0].length <= OTHER_MAX && !/[\r\n]/.test(own[0]))) return L(`Write your answer for “Other” (${OTHER_MAX} characters at most).`, `Écrivez votre réponse pour « Autre » (${OTHER_MAX} caractères au plus).`, `اكتب إجابتك لخيار «أخرى» (${OTHER_MAX} حرفًا على الأكثر).`);
+      if (!Array.isArray(v) || v.some((x) => typeof x !== 'string') || own.length > (c.allowOther ? 1 : 0) || new Set(v as string[]).size !== v.length) return L('Choose from the options.', 'Choisissez parmi les options.', 'اختر من الخيارات.');
       if (c.minSelected && v.length < c.minSelected) return L(`Choose at least ${c.minSelected}.`, `Choisissez-en au moins ${c.minSelected}.`, `اختر ${c.minSelected} على الأقل.`);
       if (c.maxSelected && v.length > c.maxSelected) return L(`Choose at most ${c.maxSelected}.`, `Choisissez-en au plus ${c.maxSelected}.`, `اختر ${c.maxSelected} على الأكثر.`);
       return null;
@@ -432,6 +436,8 @@ function condFields(c: Cond, out: string[] = [], depth = 0): string[] {
   else out.push(c.field);
   return out;
 }
+/** "Other, please specify": the applicant's own words, one line. */
+export const OTHER_MAX = 200;
 /** The rules that check or change this question (or page): deleting it would leave them pointing to nothing. */
 export function rulesUsing(def: FormDef, id: string): Rule[] {
   return def.rules.filter((r) => condFields(r.when).includes(id) || r.then.some((a) => ('target' in a && a.target.id === id) || ('field' in a && a.field === id) || (a.type === 'skip_to' && (a.from === id || a.to === id))));

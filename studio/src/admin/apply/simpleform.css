@@ -152,3 +152,9 @@
 .sf-add-pop svg { flex: none; color: var(--ink-2); }
 .sf-add-more { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
 @media (max-width: 640px) { .sf-add-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .sf-addbar { flex-wrap: wrap; } .sf-add-sec { flex: 1; justify-content: center; } }
+
+/* "Other": the applicant writes their own answer */
+.sf-or { color: var(--muted); font-size: var(--fs-sm); }
+.sf-add-other { color: #1A73E8; }
+.sf-other-l { flex: 1; color: var(--ink-2); font-size: var(--fs-md); padding: 6px 0; border-bottom: 1px dotted var(--line-strong, #CFCBC6); }
+.sf-other-l i { color: var(--muted); font-style: normal; font-size: var(--fs-sm); }

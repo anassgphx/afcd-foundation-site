@@ -6,6 +6,8 @@ import { FILE_TYPES, gridPair, scaleRange, t } from '../../server/modules/apply/
 export type Lng = 'en' | 'fr' | 'ar';
 const YES: Record<Lng, [string, string]> = { en: ['Yes', 'No'], fr: ['Oui', 'Non'], ar: ['نعم', 'لا'] };
 const SELECT: Record<Lng, string> = { en: 'Choose…', fr: 'Choisir…', ar: 'اختر…' };
+const OTHER: Record<Lng, string> = { en: 'Other', fr: 'Autre', ar: 'أخرى' };
+const SPECIFY: Record<Lng, string> = { en: 'Please specify', fr: 'Précisez', ar: 'يرجى التحديد' };
 const OPTIONAL: Record<Lng, string> = { en: 'optional', fr: 'facultatif', ar: 'اختياري' };
 
 export function FieldView({ f, value, set, lang, error, required, value2, onLabel, selected }: {
@@ -60,16 +62,22 @@ export function FieldView({ f, value, set, lang, error, required, value2, onLabe
     case 'single_choice': {
       const opts = c.options ?? [];
       if (a.display === 'dropdown') control = <select className="select" {...common} value={typeof value === 'string' ? value : ''} onChange={(e) => set?.(e.target.value || null)}>
-        <option value="">{SELECT[lang]}</option>{opts.map((o) => <option key={o.value} value={o.value}>{t(o.label, lang)}</option>)}</select>;
-      else control = <div className={`fv-choices${a.display === 'buttons' ? ' fv-buttons' : ''}`} role="radiogroup" aria-labelledby={`${id}-l`} aria-describedby={desc}>
-        {opts.map((o) => <label key={o.value} className={value === o.value ? 'on' : ''}><input type="radio" name={id} disabled={ro} checked={value === o.value} onChange={() => set?.(o.value)} /><span>{t(o.label, lang)}</span></label>)}</div>;
+        <option value="">{SELECT[lang]}</option>{opts.map((o) => <option key={o.value} value={o.value}>{t(o.label, lang)}</option>)}{c.allowOther && <option value="" disabled>{OTHER[lang]}…</option>}</select>;
+      else { const own = typeof value === 'string' && !opts.some((o) => o.value === value) ? value : null;
+        control = <div className={`fv-choices${a.display === 'buttons' ? ' fv-buttons' : ''}`} role="radiogroup" aria-labelledby={`${id}-l`} aria-describedby={desc}>
+        {opts.map((o) => <label key={o.value} className={value === o.value ? 'on' : ''}><input type="radio" name={id} disabled={ro} checked={value === o.value} onChange={() => set?.(o.value)} /><span>{t(o.label, lang)}</span></label>)}
+        {c.allowOther && <label className={`fv-other${own !== null ? ' on' : ''}`}><input type="radio" name={id} disabled={ro} checked={own !== null} onChange={() => set?.(own ?? ' ')} /><span>{OTHER[lang]}:</span>
+          <input className="input" type="text" maxLength={200} disabled={ro} placeholder={SPECIFY[lang]} value={own?.trim() ? own : ''} onChange={(e) => set?.(e.target.value || ' ')} /></label>}</div>; }
       break;
     }
     case 'multi_choice': {
       const cur = Array.isArray(value) ? (value as string[]) : [];
       control = <div className="fv-choices" role="group" aria-describedby={desc}>
         {(c.options ?? []).map((o) => <label key={o.value} className={cur.includes(o.value) ? 'on' : ''}><input type="checkbox" disabled={ro} checked={cur.includes(o.value)}
-          onChange={(e) => set?.(e.target.checked ? [...cur, o.value] : cur.filter((x) => x !== o.value))} /><span>{t(o.label, lang)}</span></label>)}</div>;
+          onChange={(e) => set?.(e.target.checked ? [...cur, o.value] : cur.filter((x) => x !== o.value))} /><span>{t(o.label, lang)}</span></label>)}
+        {c.allowOther && (() => { const opts = c.options ?? []; const own = cur.find((x) => !opts.some((o) => o.value === x)); const rest = cur.filter((x) => x !== own);
+          return <label className={`fv-other${own !== undefined ? ' on' : ''}`}><input type="checkbox" disabled={ro} checked={own !== undefined} onChange={(e) => set?.(e.target.checked ? [...rest, ' '] : rest)} /><span>{OTHER[lang]}:</span>
+            <input className="input" type="text" maxLength={200} disabled={ro} placeholder={SPECIFY[lang]} value={own?.trim() ? own : ''} onChange={(e) => set?.([...rest, e.target.value || ' '])} /></label>; })()}</div>;
       break;
     }
     case 'yes_no':

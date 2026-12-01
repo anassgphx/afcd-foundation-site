@@ -64,3 +64,13 @@
   .cdt-steps button { flex: none; }
   .cdt-main { padding: 16px; }
 }
+
+/* a button at work (BusyButton): its own colour, a spinner, what is happening; no double clicks */
+.btn.is-busy { cursor: progress; opacity: 1; pointer-events: none; gap: 8px; }
+.btn.btn-primary.is-busy { background: var(--ink); color: var(--surface); }
+.btn.btn-primary.is-busy::after { content: ''; position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(90deg, transparent, rgba(255,255,255,.14), transparent); background-size: 200% 100%; animation: btn-sheen 1.2s linear infinite; }
+.btn.is-busy { position: relative; overflow: hidden; }
+.btn-spin { flex: none; width: 14px; height: 14px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; opacity: .9; animation: btn-spin .7s linear infinite; }
+@keyframes btn-spin { to { transform: rotate(360deg); } }
+@keyframes btn-sheen { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .btn-spin { animation-duration: 2s; } .btn.btn-primary.is-busy::after { animation: none; } }

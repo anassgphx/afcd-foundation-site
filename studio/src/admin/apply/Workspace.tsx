@@ -14,6 +14,7 @@ import { CallEmails } from './Communications.tsx';
 import './workspace.css';
 
 import { CallHeader, CallTabs, type CallHead, type CallTab } from './CallHeader.tsx';
+import { RetentionCard } from './Retention.tsx';
 export { CallTabs, type CallTab };
 type Summary = CallHead & { receiptEnabled?: boolean; maxApplications: number | null; onePerEmail: boolean; allowEdits: boolean };
 type Counts = { status: Record<string, number>; total: number; drafts: number };
@@ -95,6 +96,7 @@ function CallOverview({ c }: { c: Summary }) {
           <span className="cw-bar" aria-hidden="true"><span style={{ width: `${Math.round((n / max) * 100)}%` }} /></span><b>{n}</b></li>; })}</ul>}
     </section>}
     <SubmissionSettings c={c} received={counts?.total ?? null} />
+    <RetentionCard callId={c.id} />
   </div>;
 }
 

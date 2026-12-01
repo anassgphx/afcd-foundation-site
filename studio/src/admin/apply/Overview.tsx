@@ -7,6 +7,7 @@ import { Loading } from '../pages/Dashboard.tsx';
 import { CallBadge, CALL_STATUS, inZone, relative } from './shared.tsx';
 import { BAR, ELIGIBILITY_STATES, STAGES, STAGE_KEYS } from '../../server/modules/apply/stages.ts';
 import { StatusBadge } from './badges.tsx';
+import { RetentionDue } from './Retention.tsx';
 const ELIG: Record<string, string> = Object.fromEntries(Object.entries(ELIGIBILITY_STATES).map(([k, d]) => [k, d.label]));
 
 type Mini = { id: string; reference: string; title: string; status: string; opensAt: string | null; closesAt: string | null; timeZone: string };
@@ -17,6 +18,7 @@ type Data = {
   trends: { days: { day: string; n: number }[]; last30: number; prev30: number; timeZone: string;
     byCall: { id: string; reference: string; title: string; status: string; project: string | null; total: number; selected: number; pending: number }[] };
   outbox: null | { queued: number; failed: number; sent: number; ready: boolean };
+  retention?: Parameters<typeof RetentionDue>[0]['rows'];
   recent: null | { id: string; reference: string; applicantName: string; callTitle: string; status: string; eligibility: string; overridden: boolean; submittedAt: string }[];
   activity: { id: string; callId: string; reference: string; title: string; kind: string; fromStatus: string | null; toStatus: string | null; createdAt: string; actorName: string | null }[];
 };
@@ -72,6 +74,7 @@ export function ApplyOverview() {
         {d.recent && d.recent.length > 0 && <section className="card"><header className="ap-h"><h2>Recent applications</h2><Link to="/studio/apply/applicants" className="btn btn-ghost btn-sm">All</Link></header>
           <table className="ap-t"><tbody>{d.recent.map((r) => <tr key={r.id}><td><Link to={`/studio/apply/applicants/${r.id}`}>{r.applicantName || r.reference}</Link><small>{r.reference} · {r.callTitle}</small></td>
             <td className="r"><small>{ELIG[r.eligibility]}{r.overridden ? ' (corrected)' : ''}</small><small>{ago(r.submittedAt)}</small></td></tr>)}</tbody></table></section>}
+        {d.retention && <RetentionDue rows={d.retention} />}
         {d.deadlines.length > 0 && <section className="card"><header className="ap-h"><h2>Deadlines</h2></header>
           <table className="ap-t"><tbody>{d.deadlines.map((c) => <tr key={c.id}><td><Link to={`/studio/apply/calls/${c.id}`}>{c.title}</Link><small className="mono">{c.reference}</small></td>
             <td><CallBadge s={c.status} /></td><td className="r"><b>{relative(c.closesAt, now)}</b><small>{inZone(c.closesAt, c.timeZone, false)}</small></td></tr>)}</tbody></table></section>}

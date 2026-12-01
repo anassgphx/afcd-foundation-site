@@ -5,6 +5,7 @@ import { api, post, put, ApiError } from '../api.ts';
 import { Icon, Link, Modal, ago, fmtDate, navigate, useCan, useMe, useToast } from '../ui.tsx';
 import { Field, ListEditor } from '../Editor.tsx';
 import { CallHeader, type Act, type Ev } from './CallHeader.tsx';
+import { RetentionPicker } from './Retention.tsx';
 import { DataTable, EmptyState, ListToolbar, TableSkeleton, useUrlState, type Column } from '../DataTable.tsx';
 import { MediaPicker, type MediaItem } from '../pages/Media.tsx';
 import { Loading } from '../pages/Dashboard.tsx';
@@ -268,6 +269,7 @@ export function CallEditor({ id }: { id: string }) {
           {step === 'privacy' && <>
             <Field label="Contact email" span={3} hint="Shown to applicants for questions."><input className="input mono" maxLength={160} value={f.contactEmail} onChange={(x) => set('contactEmail', x.target.value.trim())} aria-label="Contact email" placeholder="apply@afcdteam.com" /></Field>
             <Field label="Privacy notice" span={3} hint="What personal data is collected, why, who sees it and how long it is kept."><textarea className="textarea" rows={6} maxLength={20000} value={f.privacyNotice} onChange={(x) => set('privacyNotice', x.target.value)} aria-label="Privacy notice" /></Field>
+            <RetentionPicker callId={id} editable={can('apply.call.manage') && status !== 'archived'} />
             <Field label="Terms" span={3} hint="Optional: conditions of participation."><textarea className="textarea" rows={4} maxLength={20000} value={f.terms} onChange={(x) => set('terms', x.target.value)} aria-label="Terms" /></Field>
           </>}
           {step === 'extras' && <>

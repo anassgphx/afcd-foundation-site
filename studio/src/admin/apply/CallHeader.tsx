@@ -7,6 +7,7 @@ import { api, post, ApiError } from '../api.ts';
 import { Icon, Link, Modal, fmtDate, navigate, useCan, useMe, useToast } from '../ui.tsx';
 import { CALL_STATUS, CallBadge, inZone, relative } from './shared.tsx';
 import './callheader.css';
+import { type Tone } from './kit.tsx';
 
 export type CallTab = 'overview' | 'details' | 'form' | 'applicants' | 'analytics' | 'participants' | 'reviews' | 'emails';
 export type Act = { action: string; label: string; reason: 'required' | 'optional' | null; deadline: boolean };
@@ -53,14 +54,20 @@ export const EVENT_LABEL = (e: Ev) => e.kind === 'form_published' ? `Form versio
 export function CallTabs({ id, tab }: { id: string; tab: CallTab }) {
   const can = useCan();
   const [n, setN] = useState<number | null>(null);
+  // on narrow screens the bar scrolls sideways: keep the open tab in view (without scrolling the page)
+  const nav = useRef<HTMLElement>(null);
+  useEffect(() => { const el = nav.current, on = el?.querySelector<HTMLElement>('a.on'); if (el && on && (on.offsetLeft + on.offsetWidth > el.scrollLeft + el.clientWidth || on.offsetLeft < el.scrollLeft)) el.scrollLeft = on.offsetLeft - 16; }, [tab, n]);
   useEffect(() => { if (can('apply.submission.read')) api<{ total: number }>(`/apply/submissions/counts?call=${id}`).then((c) => setN(c.total)).catch(() => {}); }, [id]);
-  const tabs: [CallTab, string, string, boolean][] = [
-    ['overview', 'Overview', '', true], ['details', 'Details', '/details', true], ['form', 'Form', '/form', true],
-    ['applicants', 'Applicants', '/applicants', can('apply.submission.read')], ['analytics', 'Analytics', '/analytics', can('apply.submission.read')], ['participants', 'Participants', '/participants', can('apply.submission.read')],
-    ['reviews', 'Reviews', '/reviews', can('apply.evaluation.manage')], ['emails', 'Emails', '/emails', can('apply.message')],
+  // each tab has an icon and a colour family (kit.css): the open tab shows its colour as a tinted chip and underline
+  const tabs: [CallTab, string, string, boolean, string, Tone][] = [
+    ['overview', 'Overview', '', true, 'home', 'info'], ['details', 'Details', '/details', true, 'edit', 'neutral'], ['form', 'Form', '/form', true, 'layers', 'violet'],
+    ['applicants', 'Applicants', '/applicants', can('apply.submission.read'), 'users', 'info'], ['analytics', 'Analytics', '/analytics', can('apply.submission.read'), 'dash', 'teal'],
+    ['participants', 'Participants', '/participants', can('apply.submission.read'), 'checkcircle', 'ok'],
+    ['reviews', 'Reviews', '/reviews', can('apply.evaluation.manage'), 'eye', 'warn'], ['emails', 'Emails', '/emails', can('apply.message'), 'mail', 'violet'],
   ];
-  return <nav className="cw-tabs" aria-label="Call sections">{tabs.filter((t) => t[3]).map(([k, l, p]) =>
-    <Link key={k} to={`${base(id)}${p}`} className={k === tab ? 'on' : ''} aria-current={k === tab ? 'page' : undefined}>{l}{k === 'applicants' && n !== null && n > 0 && <em>{n}</em>}</Link>)}</nav>;
+  return <nav ref={nav} className="cw-tabs apk-tabs" aria-label="Call sections">{tabs.filter((t) => t[3]).map(([k, l, p, , icon, tone]) =>
+    <Link key={k} to={`${base(id)}${p}`} className={`apo-t-${tone}${k === tab ? ' on' : ''}`} aria-current={k === tab ? 'page' : undefined}>
+      <span className="apk-tab-ico" aria-hidden="true"><Icon n={icon} /></span>{l}{k === 'applicants' && n !== null && n > 0 && <em>{n}</em>}</Link>)}</nav>;
 }
 
 function useOutside(open: boolean, close: () => void) {

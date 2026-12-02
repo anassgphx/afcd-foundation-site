@@ -3470,3 +3470,18 @@ html[lang="en"] .nav-lang-cur::before { content: "EN"; } html[lang="fr"] .nav-la
 .m-latest-k { margin-top: 4px; font-size: 11px; font-weight: 500; letter-spacing: .12em; text-transform: uppercase; color: #737373; }
 .m-latest { font-weight: 600; color: #0A0A0A; }
 @media (prefers-reduced-motion: reduce) { .mm-latest-pic img { transition: none; } .mm-latest:hover .mm-latest-pic img { transform: none; } }
+
+/* Project cards, a little smaller: tighter body, smaller title, partner line and button */
+.pj-card-pic { border-radius: 14px; }
+.pjc-body { padding: 16px 2px 0; }
+.pjc-pillar { gap: 8px; font-size: 11px; }
+.pjc-pillar i { width: 8px; height: 8px; }
+.pjc-title { margin-top: 10px; font-size: 20px; line-height: 1.2; }
+.pjc-foot { padding-top: 14px; }
+.pjc-partner { gap: 8px; padding: 10px 0; font-size: 13px; }
+.pjc-k { font-size: 10px; }
+.pjc-act { margin-top: 4px; }
+.pjc-btn { gap: 8px; height: 38px; padding: 0 6px 0 16px; font-size: 13px; }
+.pjc-arr { width: 26px; height: 26px; font-size: 12px; }
+.pjc-act .pjg-badge { height: 26px; padding: 0 10px 0 8px; font-size: 11px; }
+@media (max-width: 639px) { .pjc-title { font-size: 19px; } .pjc-body { padding-top: 14px; } }

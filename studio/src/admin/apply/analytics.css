@@ -42,12 +42,12 @@
 .an-bars button:hover { background: var(--hover); }
 .an-bars button:focus-visible, .an-hist button:focus-visible, .an-trend button:focus-visible, .an-seg:focus-visible, .an-legend button:focus-visible { outline: none; box-shadow: var(--focus); }
 .an-bl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.an-track { display: block; height: 10px; border-radius: 999px; background: var(--sunken); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; }
-.an-track span { display: block; height: 100%; min-width: 2px; border-radius: 999px; background: #A8A29E; transition: width .25s; }
+.an-track { display: block; height: 10px; border-radius: 999px; background: var(--info-bg); box-shadow: inset 0 0 0 1px #BFDBFE; overflow: hidden; }
+.an-track span { display: block; height: 100%; min-width: 2px; border-radius: 999px; background: #60A5FA; transition: width .25s; }
 .an-bars b { text-align: right; color: var(--ink); font-variant-numeric: tabular-nums; }
 .an-bars small { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
 .an-bars button.on { background: var(--selected); color: var(--ink); font-weight: 600; }
-.an-bars button.on .an-track span, .an-meter .an-track span { background: var(--ink); }
+.an-bars button.on .an-track span, .an-meter .an-track span { background: #1D4ED8; }
 .an-meter { display: grid; grid-template-columns: minmax(0, 1fr) 44px; align-items: center; gap: 10px; }
 .an-meter b { text-align: right; font-variant-numeric: tabular-nums; }
 .an-countq { display: grid; gap: 8px; justify-items: start; }
@@ -61,19 +61,19 @@
 .an-hist { display: flex; align-items: stretch; gap: 3px; height: 150px; }
 .an-hist button { flex: 1; min-width: 0; display: grid; grid-template-rows: 1fr auto; gap: 4px; padding: 0; border: 0; background: none; font: inherit; cursor: pointer; }
 .an-col { display: flex; align-items: flex-end; height: 100%; border-radius: 4px 4px 0 0; }
-.an-col span { display: block; width: 100%; min-height: 2px; border-radius: 4px 4px 0 0; background: #A8A29E; transition: height .25s, background .15s; }
-.an-hist button:hover:not(:disabled) .an-col span { background: #78716C; }
+.an-col span { display: block; width: 100%; min-height: 2px; border-radius: 4px 4px 0 0; background: #93C5FD; transition: height .25s, background .15s; }
+.an-hist button:hover:not(:disabled) .an-col span { background: #2563EB; }
 .an-hist button:disabled { cursor: default; }
-.an-hist button.on .an-col span { background: var(--ink); }
+.an-hist button.on .an-col span { background: #1D4ED8; }
 .an-hist small { font-size: 10.5px; color: var(--muted); text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 /* applications per day */
 .an-trend { display: flex; align-items: flex-end; gap: 1px; height: 120px; padding-bottom: 2px; border-bottom: 1px solid var(--line); }
 .an-trend button { flex: 1; min-width: 0; height: 100%; display: flex; align-items: flex-end; padding: 0; border: 0; background: none; cursor: pointer; }
 .an-trend button:disabled { cursor: default; }
-.an-trend button span { display: block; width: 100%; min-height: 0; border-radius: 2px 2px 0 0; background: #A8A29E; }
-.an-trend button:not(:disabled):hover span { background: #78716C; }
-.an-trend button.on span { background: var(--ink); }
+.an-trend button span { display: block; width: 100%; min-height: 0; border-radius: 2px 2px 0 0; background: #93C5FD; }
+.an-trend button:not(:disabled):hover span { background: #2563EB; }
+.an-trend button.on span { background: #1D4ED8; }
 .an-axis { display: flex; justify-content: space-between; gap: 10px; font-size: var(--fs-xs); color: var(--muted); }
 
 /* stages: one stacked bar and a legend */

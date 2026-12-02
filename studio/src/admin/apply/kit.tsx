@@ -46,5 +46,14 @@ export function Empty({ icon, tone = 'neutral', title, children, action }: { ico
   return <section className="card apk-empty"><span className={`apo-ico apo-t-${tone}`}><Icon n={icon} /></span><div><b>{title}</b>{children && <p>{children}</p>}</div>{action}</section>;
 }
 
+/** A status badge's colour (stages.ts) as a kit tone. */
+const BADGE_TONE: Record<string, Tone> = { blue: 'info', amber: 'warn', green: 'ok', red: 'bad', teal: 'teal', violet: 'violet', neutral: 'neutral', dark: 'neutral' };
+export const toneOf = (badgeTone: string | undefined): Tone => BADGE_TONE[badgeTone ?? ''] ?? 'neutral';
+
+/** A card title with a tinted icon chip in front. */
+export function ChipTitle({ icon, tone, children, as: H = 'h3' }: { icon: string; tone: Tone; children: ReactNode; as?: 'h2' | 'h3' }) {
+  return <H className="apk-ct"><span className={`apo-ico sm apo-t-${tone}`}><Icon n={icon} /></span>{children}</H>;
+}
+
 /** The small square in front of a call's title when it has no picture: tinted by the call's status. */
 export const thumbTone = (status: string) => `apk-thumb apo-t-${CALL_TONE[status] ?? 'neutral'}`;

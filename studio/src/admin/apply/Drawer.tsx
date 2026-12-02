@@ -13,8 +13,9 @@ import { FIELD_TYPES, applicantField, evaluate, optionLabel, t } from '../../ser
 import { StatusBadge, stageLabel } from './badges.tsx';
 import { MessagesTable } from './Communications.tsx';
 import { Composer } from './Composer.tsx';
+import { ChipTitle, toneOf, type Tone } from './kit.tsx';
 import './drawer.css';
-import { OUTCOMES } from '../../server/modules/apply/stages.ts';
+import { DECISIONS, ELIGIBILITY_STATES, OUTCOMES, STAGES } from '../../server/modules/apply/stages.ts';
 import { printApplication } from './printApplication.ts';
 
 type Decision = { id: string; outcome: string; status: string; reason: string; decisionNote: string; createdAt: string; decidedAt: string | null; notifiedAt: string | null; proposedBy: string | null; proposer: string | null; decider: string | null };
@@ -39,6 +40,17 @@ const MOVE_LABEL: Record<string, string> = { eligibility_review: 'Send to eligib
 const LIFECYCLE: [string, string][] = [['submitted', 'New'], ['eligibility_review', 'Eligibility'], ['under_evaluation', 'In review'], ['shortlisted', 'Shortlist'], ['decision', 'Decision']];
 const errText = (e: unknown) => (e instanceof ApiError && e.details?.length ? `${e.message} ${e.details.map((d) => d.message).join(' ')}` : (e as Error).message);
 const pts = (bp: number | null | undefined) => (bp === null || bp === undefined ? '—' : (bp / 100).toFixed(1));
+// the colour of a stage, eligibility or decision, as on its badge
+const toneIn = (set: Record<string, { tone: string }>) => (k: string) => toneOf(set[k]?.tone);
+const stageTone = toneIn(STAGES), eligTone = toneIn(ELIGIBILITY_STATES), decTone = toneIn(DECISIONS);
+/** Each tab's icon and colour (the call page tabs use the same pairs). */
+const TAB_LOOK: Record<Tab, [string, Tone]> = { Overview: ['home', 'info'], Answers: ['layers', 'violet'], Documents: ['folder', 'teal'], Eligibility: ['checkcircle', 'ok'],
+  Evaluation: ['eye', 'warn'], Decision: ['check', 'violet'], Emails: ['mail', 'info'], Activity: ['history', 'neutral'] };
+const initials = (name: string) => name.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? '').join('') || '?';
+/** One fact in the header: an icon chip in the fact's colour, a small label and its badge or number. */
+function Fact({ label, tone, icon, children }: { label: string; tone: Tone; icon: string; children: ReactNode }) {
+  return <span className={`adr-fact apo-t-${tone}`}><span className="apo-ico sm"><Icon n={icon} /></span><span><small>{label}</small>{children}</span></span>;
+}
 
 /** The decision shown in the header: the outcome once approved, "waiting" while proposed, otherwise none yet. */
 export const decisionOf = (d: Pick<Detail, 'status' | 'decisions'>) => (OUTCOME[d.status] ? d.status : d.decisions.some((x) => x.status === 'proposed') ? 'proposed' : 'pending');
@@ -48,7 +60,7 @@ export function ApplicationDrawer({ id, ids, onClose, onNav, onChanged }: { id: 
   const [d, setD] = useState<Detail | null>(null); const [err, setErr] = useState('');
   const [tab, setTab] = useState<Tab>('Overview'); const [full, setFull] = useState(false);
   const [dlg, setDlg] = useState<null | { kind: 'move'; to: string } | { kind: 'email'; preset: 'custom' | 'decision'; decisionId?: string }>(null);
-  const panel = useRef<HTMLDivElement>(null); const opener = useRef<Element | null>(null); const emailed = useRef(false);
+  const panel = useRef<HTMLDivElement>(null); const tabs = useRef<HTMLElement>(null); const opener = useRef<Element | null>(null); const emailed = useRef(false);
   // decisions whose email is already in the outbox (queued, sending or accepted), so "Send" is not offered twice
   const [outbox, setOutbox] = useState<Set<string>>(new Set());
   const load = useCallback(async () => {
@@ -56,6 +68,8 @@ export function ApplicationDrawer({ id, ids, onClose, onNav, onChanged }: { id: 
     if (can('apply.message')) api<{ decisionId: string | null; status: string }[]>(`/apply/messages?submission=${id}`).then((m) => setOutbox(new Set(m.filter((x) => x.decisionId && x.status !== 'cancelled').map((x) => x.decisionId!)))).catch(() => {});
   }, [id]);
   useEffect(() => { setD(null); void load(); }, [load]);
+  // on narrow screens the open tab may sit past the edge of the tab bar: bring it into view
+  useEffect(() => { const el = tabs.current, on = el?.querySelector<HTMLElement>('button.on'); if (el && on && (on.offsetLeft + on.offsetWidth > el.scrollLeft + el.clientWidth || on.offsetLeft < el.scrollLeft)) el.scrollLeft = on.offsetLeft - 16; }, [tab]);
   useEffect(() => { opener.current = document.activeElement; panel.current?.focus(); return () => { (opener.current as HTMLElement | null)?.focus?.(); }; }, []);
   const at = ids.indexOf(id);
   // keyboard: Escape closes (not while a dialog is open), [ and ] move between applications
@@ -88,17 +102,22 @@ export function ApplicationDrawer({ id, ids, onClose, onNav, onChanged }: { id: 
 
   return createPortal(<div className="adr-back" onMouseDown={(e) => { if (e.target === e.currentTarget && !dlg) onClose(); }}>
     <div className={`adr${full ? ' full' : ''}`} role="dialog" aria-modal="true" aria-label={d ? `Application ${d.reference}` : 'Application'} ref={panel} tabIndex={-1}>
-      <header className="adr-head">
+      <header className={`adr-head apo-t-${d ? stageTone(d.status) : 'neutral'}`}>
         <div className="adr-id">
           {!d ? <div className="skeleton" style={{ width: 260, height: 22 }} /> : <>
-            <div className="adr-ref"><span className="mono">{d.reference}</span><button type="button" className="adr-mini" onClick={() => { void navigator.clipboard?.writeText(d.reference).then(() => toast('Reference copied')); }} aria-label="Copy the reference" title="Copy the reference"><Icon n="layers" width={13} height={13} /></button></div>
-            <h2>{d.applicantName || 'Applicant without a name'}</h2>
-            <p className="adr-sub">{d.call.title} · submitted {fmtDate(d.submittedAt)}</p>
+            <div className="adr-who">
+              <span className="adr-av" aria-hidden="true">{initials(d.applicantName)}</span>
+              <div className="adr-who-t">
+                <div className="adr-ref"><span className="mono">{d.reference}</span><button type="button" className="adr-mini" onClick={() => { void navigator.clipboard?.writeText(d.reference).then(() => toast('Reference copied')); }} aria-label="Copy the reference" title="Copy the reference"><Icon n="layers" width={13} height={13} /></button></div>
+                <h2>{d.applicantName || 'Applicant without a name'}</h2>
+                <p className="adr-sub">{d.call.title} · submitted {fmtDate(d.submittedAt)}</p>
+              </div>
+            </div>
             <div className="adr-badges" aria-live="polite">
-              <span><small>Stage</small><StatusBadge category="stage" status={d.status} /></span>
-              <span><small>Eligibility</small><StatusBadge category="eligibility" status={d.eligibility} /></span>
-              <span><small>Decision</small><StatusBadge category="decision" status={decision} /></span>
-              {d.scoreReviews > 0 && <span><small>Score</small><b className="adr-score">{pts(d.scoreBp)}<small> / 100 · {d.scoreReviews} review{d.scoreReviews === 1 ? '' : 's'}</small></b></span>}
+              <Fact label="Stage" tone={stageTone(d.status)} icon="layers"><StatusBadge category="stage" status={d.status} /></Fact>
+              <Fact label="Eligibility" tone={eligTone(d.eligibility)} icon="checkcircle"><StatusBadge category="eligibility" status={d.eligibility} /></Fact>
+              <Fact label="Decision" tone={decTone(decision)} icon="check"><StatusBadge category="decision" status={decision} /></Fact>
+              {d.scoreReviews > 0 && <Fact label="Score" tone="warn" icon="spark"><b className="adr-score">{pts(d.scoreBp)}<small> / 100 · {d.scoreReviews} review{d.scoreReviews === 1 ? '' : 's'}</small></b></Fact>}
             </div></>}
         </div>
         <div className="adr-tools">
@@ -116,8 +135,8 @@ export function ApplicationDrawer({ id, ids, onClose, onNav, onChanged }: { id: 
         {can('apply.message') && <button type="button" className="btn" onClick={() => setDlg({ kind: 'email', preset: 'custom' })}><Icon n="mail" />Email</button>}
         <span className="adr-hint">{d.eligibility === 'ineligible' ? 'Marked ineligible: moving it forward needs a reason.' : d.eligibility === 'not_assessed' || d.eligibility === 'needs_review' ? 'Eligibility is not confirmed yet.' : ''}</span>
       </div>}
-      <nav className="adr-tabs" role="tablist" aria-label="Application sections">{TABS.filter((x) => (x !== 'Evaluation' || can('apply.evaluation.manage')) && (x !== 'Emails' || can('apply.message'))).map((x, i) =>
-        <button key={x} type="button" role="tab" aria-selected={tab === x} className={tab === x ? 'on' : ''} onClick={() => setTab(x)}><small>{String(i + 1).padStart(2, '0')}</small>{x}{x === 'Documents' && d ? <em>{d.files.length}</em> : null}{x === 'Decision' && proposed ? <i className="adr-ping" aria-label="waiting" /> : null}</button>)}</nav>
+      <nav ref={tabs} className="adr-tabs" role="tablist" aria-label="Application sections">{TABS.filter((x) => (x !== 'Evaluation' || can('apply.evaluation.manage')) && (x !== 'Emails' || can('apply.message'))).map((x) =>
+        <button key={x} type="button" role="tab" aria-selected={tab === x} className={`apo-t-${TAB_LOOK[x][1]}${tab === x ? ' on' : ''}`} onClick={() => setTab(x)}><span className="adr-tab-ico" aria-hidden="true"><Icon n={TAB_LOOK[x][0]} /></span>{x}{x === 'Documents' && d ? <em>{d.files.length}</em> : null}{x === 'Decision' && proposed ? <i className="adr-ping" aria-label="waiting" /> : null}</button>)}</nav>
       <div className="adr-body">
         {err ? <div className="notice n-warn"><div>{err}</div></div> : !d ? <Loading /> : <>
           {tab === 'Overview' && <Overview d={d} decision={decision} manage={manage && !(d as { deletedAt?: string | null }).deletedAt} onDone={changed} />}
@@ -126,7 +145,7 @@ export function ApplicationDrawer({ id, ids, onClose, onNav, onChanged }: { id: 
           {tab === 'Eligibility' && <Eligibility d={d} manage={manage} onDone={changed} />}
           {tab === 'Evaluation' && <Evaluation d={d} onDone={changed} />}
           {tab === 'Decision' && <DecisionTab d={d} outbox={outbox} me={me.user.id} role={me.user.role} onDone={changed} onEmail={(decisionId) => setDlg({ kind: 'email', preset: 'decision', decisionId })} />}
-          {tab === 'Emails' && <section className="adr-card"><div className="adr-card-h"><h3>Emails to this applicant</h3>{can('apply.message') && <button type="button" className="btn btn-sm" onClick={() => setDlg({ kind: 'email', preset: 'custom' })}><Icon n="mail" />Write an email</button>}</div>
+          {tab === 'Emails' && <section className="adr-card"><div className="adr-card-h"><ChipTitle icon="mail" tone="info">Emails to this applicant</ChipTitle>{can('apply.message') && <button type="button" className="btn btn-sm" onClick={() => setDlg({ kind: 'email', preset: 'custom' })}><Icon n="mail" />Write an email</button>}</div>
             <MessagesTable key={d.events.length} submissionId={d.id} /><p className="adr-note">“Accepted by the email server” means the server took the email; we do not receive delivery receipts, so nothing here claims it was delivered.</p></section>}
           {tab === 'Activity' && <Activity d={d} manage={manage} onDone={changed} />}
         </>}
@@ -178,29 +197,32 @@ function Overview({ d, decision, manage, onDone }: { d: Detail; decision: string
   const last = d.events[0];
   return <div className="adr-grid">
     <section className="adr-card adr-span">
-      <ol className="adr-life" aria-label="Lifecycle">{LIFECYCLE.map(([k, l], i) => <li key={k} className={i < stageAt ? 'done' : i === stageAt ? 'on' : ''}><span>{i < stageAt ? '✓' : i + 1}</span>{l}</li>)}</ol>
+      <ol className="adr-life" aria-label="Lifecycle">{LIFECYCLE.map(([k, l], i) => <li key={k} className={i < stageAt ? 'done' : i === stageAt ? `on apo-t-${OUTCOME[d.status] ? decTone(d.status) : stageTone(d.status)}` : ''} aria-current={i === stageAt ? 'step' : undefined}>
+        <span>{i < stageAt ? '✓' : i + 1}</span>{i === stageAt && OUTCOME[d.status] ? OUTCOME[d.status] : l}</li>)}</ol>
       {d.status === 'withdrawn' && <p className="adr-note">This application was withdrawn.</p>}
     </section>
-    <section className="adr-card"><h3>Application</h3><dl className="adr-kv">
+    <section className="adr-card"><ChipTitle icon="inbox" tone="info">Application</ChipTitle><dl className="adr-kv">
       <dt>Reference</dt><dd className="mono">{d.reference}</dd>
       <dt>Call</dt><dd><Link to={`/studio/apply/calls/${d.call.id}`}>{d.call.title}</Link></dd>
       <dt>Submitted</dt><dd>{fmtDate(d.submittedAt)}</dd>
       <dt>Form</dt><dd>Version {d.version.number} · {({ en: 'English', fr: 'French', ar: 'Arabic' } as Record<string, string>)[d.lang] ?? d.lang}</dd>
       <dt>Last activity</dt><dd>{last ? `${fmtDate(last.createdAt)} · ${last.actorName ?? 'Applicant'}` : '—'}</dd>
     </dl></section>
-    <section className="adr-card"><div className="adr-card-h"><h3>Applicant</h3>{manage && <button type="button" className="btn btn-sm btn-ghost" onClick={() => setFix(true)}>Correct details</button>}</div><dl className="adr-kv">
+    <section className="adr-card"><div className="adr-card-h"><ChipTitle icon="user" tone="violet">Applicant</ChipTitle>{manage && <button type="button" className="btn btn-sm btn-ghost" onClick={() => setFix(true)}>Correct details</button>}</div><dl className="adr-kv">
       <dt>Name</dt><dd>{d.applicantName || <span className="muted">Not given</span>}</dd>
       <dt>Email</dt><dd>{d.applicantEmail ? <a href={`mailto:${d.applicantEmail}`}>{d.applicantEmail}</a> : <span className="muted">Not given</span>}</dd>
       {phoneF && <><dt>Phone</dt><dd>{phone ? <a href={`tel:${phone.replace(/[^+0-9]/g, '')}`}>{phone}</a> : <span className="muted">Not given</span>}</dd></>}
       <dt>Consent</dt><dd>{d.consent.length ? `${d.consent.length} given, ${fmtDate(d.consent[0].at)}` : <span className="muted">None recorded</span>}</dd>
     </dl></section>
-    <section className="adr-card"><h3>Where it stands</h3><dl className="adr-kv">
+    <section className="adr-card"><ChipTitle icon="pin" tone="teal">Where it stands</ChipTitle><dl className="adr-kv">
       <dt>Stage</dt><dd><StatusBadge category="stage" status={d.status} /></dd>
       <dt>Eligibility</dt><dd><StatusBadge category="eligibility" status={d.eligibility} />{d.eligibilityOverride ? <small className="muted"> confirmed by {d.eligibilityOverride.byName}</small> : <small className="muted"> automatic</small>}</dd>
       <dt>Reviews</dt><dd>{d.scoreReviews ? `${d.scoreReviews} final · ${pts(d.scoreBp)} / 100${d.disagreement ? ' · reviewers disagree' : ''}` : <span className="muted">No final review yet</span>}</dd>
       <dt>Decision</dt><dd><StatusBadge category="decision" status={decision} /></dd>
     </dl></section>
-    {d.call.places ? <section className="adr-card"><h3>Places</h3><p className="adr-big">{d.call.selected} <small>of {d.call.places} selected</small></p></section> : null}
+    {d.call.places ? <section className="adr-card apo-t-ok"><ChipTitle icon="users" tone="ok">Places</ChipTitle><p className="adr-big">{d.call.selected} <small>of {d.call.places} selected</small></p>
+      <span className="apo-meter adr-meter" aria-hidden="true"><i style={{ width: `${Math.min(100, Math.round((d.call.selected / d.call.places) * 100))}%` }} /></span>
+      <small className="adr-meter-l">{d.call.selected >= d.call.places ? 'All places are taken' : `${d.call.places - d.call.selected} place${d.call.places - d.call.selected === 1 ? '' : 's'} left`}</small></section> : null}
     <OtherApplications d={d} />
   {fix && <CorrectDialog d={d} phone={phone} hasPhone={!!phoneF} onClose={() => setFix(false)} onDone={async (m) => { setFix(false); await onDone(m); }} />}
   </div>;
@@ -212,7 +234,7 @@ function OtherApplications({ d }: { d: Detail }) {
   const [r, setR] = useState<Related | null>(null);
   useEffect(() => { setR(null); api<Related>(`/apply/submissions/${d.id}/related`).then(setR).catch(() => setR({ items: [], selected: 0 })); }, [d.id, d.applicantEmail]);
   if (!r || !d.applicantEmail) return null;
-  return <section className="adr-card adr-span adr-other"><div className="adr-card-h"><h3>Other applications{r.selected > 0 && <span className="adr-alum" title="Selected in another call">Past participant</span>}</h3>
+  return <section className="adr-card adr-span adr-other"><div className="adr-card-h"><ChipTitle icon="history" tone="neutral">Other applications{r.selected > 0 && <span className="apo-pill apo-t-ok" title="Selected in another call">Past participant</span>}</ChipTitle>
     <small className="muted">Same email address</small></div>
     {!r.items.length ? <p className="muted adr-other-none">No other application from {d.applicantEmail}.</p>
       : <ul className="adr-other-l">{r.items.map((x) => <li key={x.id}>
@@ -261,10 +283,10 @@ function Documents({ d }: { d: Detail }) {
   const field = (fid: string) => t(d.version.definition.pages.flatMap((p) => p.fields).find((x) => x.id === fid)?.label) || fid;
   const viewable = (m: string) => m === 'application/pdf' || /^image\/(jpeg|png|webp)$/.test(m);
   const cur = d.files.find((f) => f.id === open);
-  if (!d.files.length) return <section className="adr-card"><p className="muted" style={{ margin: 0 }}>This application has no documents.</p></section>;
+  if (!d.files.length) return <section className="card apk-empty"><span className="apo-ico apo-t-teal"><Icon n="folder" /></span><div><b>No documents</b><p>This application has no uploaded files.</p></div></section>;
   return <div className={`adr-docs${cur ? ' viewing' : ''}`}>
     <ul className="adr-doc-list">{d.files.map((f) => <li key={f.id} className={open === f.id ? 'on' : ''}>
-      <span className="adr-doc-ico">{f.kind.toUpperCase().slice(0, 4)}</span>
+      <span className={`adr-doc-ico apo-t-${f.mime === 'application/pdf' ? 'bad' : f.mime.startsWith('image/') ? 'violet' : 'info'}`}>{f.kind.toUpperCase().slice(0, 4)}</span>
       <span className="adr-doc-t"><b>{f.name}</b><small>{field(f.fieldId)} · {Math.max(1, Math.round(f.bytes / 1024))} KB</small></span>
       <span className="adr-doc-a">{viewable(f.mime) && <button type="button" className="btn btn-sm" onClick={() => setOpen(open === f.id ? null : f.id)}>{open === f.id ? 'Close' : 'Preview'}</button>}<a className="btn btn-sm btn-ghost" href={url(f)}>Download</a></span></li>)}</ul>
     {cur && <div className="adr-viewer">{cur.mime === 'application/pdf' ? <iframe title={cur.name} src={url(cur, true)} /> : <img src={url(cur, true)} alt={cur.name} />}</div>}
@@ -276,16 +298,16 @@ function Eligibility({ d, manage, onDone }: { d: Detail; manage: boolean; onDone
   const [result, setResult] = useState(d.eligibilityOverride?.result ?? d.eligibility); const [reason, setReason] = useState(''); const [busy, setBusy] = useState(false); const toast = useToast();
   async function save(body: unknown, msg: string) { setBusy(true); try { await post(`/apply/submissions/${d.id}/eligibility`, body); setReason(''); onDone(msg); } catch (e) { toast(errText(e), true); } finally { setBusy(false); } }
   return <div className="adr-grid">
-    <section className="adr-card adr-span"><h3>Who can apply to this call</h3>
+    <section className="adr-card adr-span"><ChipTitle icon="book" tone="info">Who can apply to this call</ChipTitle>
       {d.call.eligibility.length ? <ul className="adr-crit">{d.call.eligibility.map((c) => <li key={c}>{c}</li>)}</ul> : <p className="muted">The call lists no conditions.</p>}</section>
-    <section className="adr-card"><h3>Automatic check</h3>
+    <section className="adr-card"><ChipTitle icon="spark" tone="teal">Automatic check</ChipTitle>
       <p><StatusBadge category="eligibility" status={d.eligibilityAuto.result} /> <small className="muted">from the form’s rules, version {d.eligibilityAuto.formVersion}</small></p>
       {d.eligibilityAuto.reasons.length ? <ul className="adr-reasons">{d.eligibilityAuto.reasons.map((r, i) => <li key={i}>{r.en}</li>)}</ul> : <p className="muted">No rule flagged anything.</p>}
       <p className="adr-note">Nobody is rejected automatically: staff confirm.</p></section>
-    <section className="adr-card"><h3>Staff assessment</h3>
+    <section className="adr-card"><ChipTitle icon="user" tone="ok">Staff assessment</ChipTitle>
       {d.eligibilityOverride ? <p><StatusBadge category="eligibility" status={d.eligibilityOverride.result} /> by {d.eligibilityOverride.byName}, {fmtDate(d.eligibilityOverride.at)}<q className="adr-q">{d.eligibilityOverride.reason}</q></p> : <p className="muted">Not confirmed by staff yet.</p>}
       {manage && <div className="stack">
-        <div className="adr-seg" role="radiogroup" aria-label="Assessment">{(['eligible', 'needs_review', 'ineligible'] as const).map((k) => <label key={k} className={result === k ? 'on' : ''}><input type="radio" name="elig" checked={result === k} onChange={() => setResult(k)} /><StatusBadge category="eligibility" status={k} size="sm" /></label>)}</div>
+        <div className="adr-seg" role="radiogroup" aria-label="Assessment">{(['eligible', 'needs_review', 'ineligible'] as const).map((k) => <label key={k} className={`apo-t-${eligTone(k)}${result === k ? ' on' : ''}`}><input type="radio" name="elig" checked={result === k} onChange={() => setResult(k)} /><StatusBadge category="eligibility" status={k} size="sm" /></label>)}</div>
         <label className="field"><span>Reason (required, kept with the assessment)</span><textarea className="textarea" rows={2} maxLength={1000} value={reason} onChange={(e) => setReason(e.target.value)} /></label>
         <div className="ap-row"><button type="button" className="btn btn-primary btn-sm" disabled={busy || reason.trim().length < 3} onClick={() => save({ result, reason: reason.trim() }, 'Eligibility confirmed')}>Confirm eligibility</button>
           {d.eligibilityOverride && <button type="button" className="btn btn-sm btn-ghost" disabled={busy} onClick={() => save({ clear: true }, 'Back to the automatic result')}>Back to automatic</button>}</div>
@@ -305,7 +327,7 @@ function Evaluation({ d, onDone }: { d: Detail; onDone: (m: string) => void }) {
   if (!rows) return <Loading />;
   const finals = rows.filter((r) => r.reviewStatus === 'final');
   return <div className="adr-grid">
-    <section className="adr-card adr-span"><div className="adr-card-h"><h3>Reviewers</h3><span className="muted">{finals.length} of {rows.length} final</span></div>
+    <section className="adr-card adr-span"><div className="adr-card-h"><ChipTitle icon="eye" tone="warn">Reviewers</ChipTitle><span className="apo-pill apo-t-warn">{finals.length} of {rows.length} final</span></div>
       {rubric === false && <div className="notice n-info"><div>Publish this call’s scoring rubric before assigning reviewers: <Link to={`/studio/apply/calls/${d.call.id}/reviews?tab=rubric`}>open the rubric</Link>.</div></div>}
       {rows.length ? <ul className="adr-revs">{rows.map((r) => <li key={r.assignmentId}><b>{r.reviewer}</b>
         <span>{r.status === 'conflict' ? <span className="stb stb-red stb-sm"><span>Conflict of interest</span></span> : r.reviewStatus === 'final' ? <span className="stb stb-green stb-sm"><span>Final · {pts(r.totalBp)} / 100</span></span> : r.reviewStatus === 'draft' ? <span className="stb stb-violet stb-sm"><span>Draft</span></span> : <span className="stb stb-neutral stb-sm"><span>Not started</span></span>}</span>
@@ -313,8 +335,9 @@ function Evaluation({ d, onDone }: { d: Detail; onDone: (m: string) => void }) {
       {rubric !== false && <div className="ap-row"><select className="select" value={pick} onChange={(e) => setPick(e.target.value)} aria-label="Reviewer"><option value="">Choose a reviewer…</option>{pool.filter((p) => !assigned.has(p.name)).map((p) => <option key={p.id} value={p.id}>{p.name} · {p.email}</option>)}</select>
         <button type="button" className="btn btn-sm" disabled={!pick || busy} onClick={assign}>Assign</button></div>}
     </section>
-    {finals.map((r) => <section key={r.assignmentId} className="adr-card"><div className="adr-card-h"><h3>{r.reviewer}</h3><b>{pts(r.totalBp)} / 100</b></div>
-      <dl className="adr-kv">{r.criteria.map((c) => <div key={c.id} style={{ display: 'contents' }}><dt>{c.label}</dt><dd>{r.scores?.[c.id] ?? '—'} / {c.max}{r.comments?.[c.id] ? <q className="adr-q">{r.comments[c.id]}</q> : null}</dd></div>)}
+    {finals.map((r) => <section key={r.assignmentId} className="adr-card apo-t-warn"><div className="adr-card-h"><ChipTitle icon="user" tone="warn">{r.reviewer}</ChipTitle><b className="adr-pts">{pts(r.totalBp)}<small> / 100</small></b></div>
+      <dl className="adr-kv">{r.criteria.map((c) => { const v = r.scores?.[c.id]; return <div key={c.id} style={{ display: 'contents' }}><dt>{c.label}</dt><dd><span className="adr-crit-s">{v ?? '—'} / {c.max}
+        {v !== undefined && c.max > c.min && <span className="apo-meter" aria-hidden="true"><i style={{ width: `${Math.max(0, Math.min(100, ((v - c.min) / (c.max - c.min)) * 100))}%` }} /></span>}</span>{r.comments?.[c.id] ? <q className="adr-q">{r.comments[c.id]}</q> : null}</dd></div>; })}
         <dt>Recommendation</dt><dd>{({ yes: 'Recommend', maybe: 'Maybe', no: 'Do not recommend' } as Record<string, string>)[r.recommendation ?? ''] ?? '—'}{r.overallComment ? <q className="adr-q">{r.overallComment}</q> : null}</dd></dl></section>)}
     <p className="adr-note adr-span">Scores come only from final reviews, computed on the server from the rubric version each reviewer used.</p>
   </div>;
@@ -355,19 +378,19 @@ function DecisionTab({ d, outbox, me, role, onDone, onEmail }: { d: Detail; outb
   async function back() { setBusy(true); try { await post(`/apply/submissions/${d.id}/status`, { to: 'under_evaluation', reason: reason.trim() || 'Returned for further review' }); onDone('Returned to In review'); } catch (e) { toast(errText(e), true); } finally { setBusy(false); } }
   return <div className="adr-grid">
     <section className="adr-card adr-span adr-dec-sum">
-      <div><small>Eligibility</small><StatusBadge category="eligibility" status={d.eligibility} /></div>
-      <div><small>Evaluation</small><b>{d.scoreReviews ? `${pts(d.scoreBp)} / 100` : '—'}</b><small>{d.scoreReviews ? `${d.scoreReviews} final review${d.scoreReviews === 1 ? '' : 's'}${d.disagreement ? ' · disagreement' : ''}` : 'no final review'}</small></div>
-      <div><small>Stage</small><StatusBadge category="stage" status={d.status} /></div>
-      {d.call.places ? <div><small>Places</small><b>{d.call.selected} / {d.call.places}</b><small>{full ? 'full' : `${d.call.places - d.call.selected} left`}</small></div> : null}
+      <div className={`apo-t-${eligTone(d.eligibility)}`}><small>Eligibility</small><StatusBadge category="eligibility" status={d.eligibility} /></div>
+      <div className="apo-t-warn"><small>Evaluation</small><b>{d.scoreReviews ? `${pts(d.scoreBp)} / 100` : '—'}</b><small>{d.scoreReviews ? `${d.scoreReviews} final review${d.scoreReviews === 1 ? '' : 's'}${d.disagreement ? ' · disagreement' : ''}` : 'no final review'}</small></div>
+      <div className={`apo-t-${stageTone(d.status)}`}><small>Stage</small><StatusBadge category="stage" status={d.status} /></div>
+      {d.call.places ? <div className={full ? 'apo-t-bad' : 'apo-t-ok'}><small>Places</small><b>{d.call.selected} / {d.call.places}</b><small>{full ? 'full' : `${d.call.places - d.call.selected} left`}</small></div> : null}
     </section>
-    {decided && <section className="adr-card adr-span adr-decided">
+    {decided && <section className={`adr-card adr-span adr-decided apo-t-${decTone(decided.outcome)}`}>
       <StatusBadge category="decision" status={decided.outcome} /><p>Approved by {decided.decider ?? '—'} on {decided.decidedAt ? fmtDate(decided.decidedAt) : '—'}. Proposed by {decided.proposer ?? '—'}: “{decided.reason}”</p>
       {decided.notifiedAt ? <p className="muted">The applicant was emailed on {fmtDate(decided.notifiedAt)}.</p>
         : outbox.has(decided.id) ? <p className="muted">The {OUTCOME[decided.outcome].toLowerCase()} email is in the outbox: follow it in Emails.</p>
         : can('apply.message') ? <button type="button" className="btn btn-primary" onClick={() => onEmail(decided.id)}><Icon n="mail" />Preview and send the {OUTCOME[decided.outcome].toLowerCase()} email</button> : <p className="muted">Not emailed yet.</p>}
     </section>}
-    {proposed && <section className="adr-card adr-span adr-proposed">
-      <h3>Waiting for approval: <StatusBadge category="decision" status={proposed.outcome} /></h3>
+    {proposed && <section className="adr-card adr-span adr-proposed apo-t-warn">
+      <h3 className="apk-ct"><span className="apo-ico sm"><Icon n="history" /></span>Waiting for approval: <StatusBadge category="decision" status={proposed.outcome} /></h3>
       <p>Proposed by {proposed.proposer ?? '—'} on {fmtDate(proposed.createdAt)}: “{proposed.reason}”</p>
       {canDecide && (proposed.proposedBy !== me || selfOk) ? <div className="stack">
         {proposed.outcome === 'selected' && full && <label className="ap-check"><input type="checkbox" checked={over} onChange={(e) => setOver(e.target.checked)} />Select beyond the {d.call.places} places (needs a note)</label>}
@@ -376,8 +399,8 @@ function DecisionTab({ d, outbox, me, role, onDone, onEmail }: { d: Detail; outb
           <button type="button" className="btn" disabled={busy || note.trim().length < 3} onClick={() => act(false)}>Reject</button></div>
       </div> : <p className="muted">{proposed.proposedBy === me ? 'You proposed it: someone else with the right to decide approves or rejects it.' : 'You cannot approve decisions.'}</p>}
     </section>}
-    {canPropose && <section className="adr-card adr-span"><h3>Decide</h3>
-      <div className="adr-outcomes" role="radiogroup" aria-label="Decision">{(['selected', 'waitlisted', 'not_selected'] as const).map((k) => <label key={k} className={`adr-outcome o-${k}${outcome === k ? ' on' : ''}`}>
+    {canPropose && <section className="adr-card adr-span"><ChipTitle icon="check" tone="violet">Decide</ChipTitle>
+      <div className="adr-outcomes" role="radiogroup" aria-label="Decision">{(['selected', 'waitlisted', 'not_selected'] as const).map((k) => <label key={k} className={`adr-outcome apo-t-${decTone(k)}${outcome === k ? ' on' : ''}`}>
         <input type="radio" name="outcome" checked={outcome === k} onChange={() => { setOutcome(k); setSure(false); }} /><StatusBadge category="decision" status={k} /><small>{k === 'selected' ? 'Approve: the applicant is selected' : k === 'waitlisted' ? 'On the waiting list' : 'Not selected this time'}</small></label>)}</div>
       {outcome === 'selected' && full && <div className="notice n-warn"><div>All {d.call.places} places are taken. Approving needs an explicit override with a note.</div></div>}
       {outcome === 'selected' && full && selfOk && canDecide && <label className="ap-check"><input type="checkbox" checked={over} onChange={(e) => setOver(e.target.checked)} />Select beyond the places</label>}
@@ -392,11 +415,12 @@ function DecisionTab({ d, outbox, me, role, onDone, onEmail }: { d: Detail; outb
       <p className="adr-note">{selfOk ? 'As Super Administrator you can approve your own decision; it is recorded as proposed and approved by you.' : 'Someone else with the right to decide must approve it.'} Nothing is emailed until you choose to send it.</p>
     </section>}
     {!decided && !proposed && !canPropose && <section className="adr-card adr-span"><p className="muted" style={{ margin: 0 }}>{d.status === 'withdrawn' ? 'This application was withdrawn.' : 'A decision can be taken once the application is In review, Shortlisted or at Interview.'}</p></section>}
-    {d.decisions.length > 0 && <section className="adr-card adr-span"><h3>Decision history</h3><ol className="timeline">{d.decisions.map((x) => <li key={x.id}><b>{OUTCOME[x.outcome]} · {({ proposed: 'waiting for approval', approved: 'approved', rejected: 'rejected', withdrawn: 'withdrawn' } as Record<string, string>)[x.status] ?? x.status}</b>
+    {d.decisions.length > 0 && <section className="adr-card adr-span"><ChipTitle icon="history" tone="neutral">Decision history</ChipTitle><ol className="timeline adr-tl">{d.decisions.map((x) => <li key={x.id} className={`apo-t-${x.status === 'approved' ? decTone(x.outcome) : x.status === 'proposed' ? 'warn' : 'neutral'}`}><b>{OUTCOME[x.outcome]} · {({ proposed: 'waiting for approval', approved: 'approved', rejected: 'rejected', withdrawn: 'withdrawn' } as Record<string, string>)[x.status] ?? x.status}</b>
       <q>{x.reason}</q>{x.decisionNote && <q>{x.decisionNote}</q>}<small>{x.proposer ?? '—'} · {fmtDate(x.createdAt)}{x.decidedAt ? ` → ${x.decider ?? '—'} · ${fmtDate(x.decidedAt)}` : ''}{x.notifiedAt ? ` · emailed ${fmtDate(x.notifiedAt)}` : ''}</small></li>)}</ol></section>}
   </div>;
 }
 
+const EV_TONE: Record<string, Tone> = { submitted: 'info', edited: 'info', status: 'violet', decision: 'ok', eligibility: 'teal', email: 'info', note: 'warn', corrected: 'warn', download: 'neutral' };
 function Activity({ d, manage, onDone }: { d: Detail; manage: boolean; onDone: (m: string) => void }) {
   const [note, setNote] = useState(''); const [busy, setBusy] = useState(false); const toast = useToast();
   const EV: Record<string, string> = { email: 'Email', decision: 'Decision', submitted: 'Submitted by the applicant', status: 'Stage changed', eligibility: 'Eligibility', note: 'Note', download: 'Document opened', edited: 'Changed by the applicant', corrected: 'Details corrected' };
@@ -405,7 +429,7 @@ function Activity({ d, manage, onDone }: { d: Detail; manage: boolean; onDone: (
   return <section className="adr-card">
     {manage && <div className="adr-note-f"><textarea className="textarea" rows={2} maxLength={5000} placeholder="Internal note (never shown to the applicant)" value={note} onChange={(e) => setNote(e.target.value)} />
       <button type="button" className="btn btn-sm" disabled={!note.trim() || busy} onClick={async () => { setBusy(true); try { await post(`/apply/submissions/${d.id}/notes`, { body: note.trim() }); setNote(''); onDone('Note added'); } catch (e) { toast(errText(e), true); } finally { setBusy(false); } }}>Add note</button></div>}
-    <ol className="timeline">{d.events.map((e) => <li key={e.id}><b>{EV[e.kind] ?? e.kind}{what(e) ? `: ${what(e)}` : ''}</b>{e.body && <q>{e.body}</q>}<small>{e.actorName ?? (e.kind === 'submitted' || e.kind === 'edited' ? 'Applicant' : 'System')} · {fmtDate(e.createdAt)}</small></li>)}</ol>
+    <ol className="timeline adr-tl">{d.events.map((e) => <li key={e.id} className={`apo-t-${EV_TONE[e.kind] ?? 'neutral'}`}><b>{EV[e.kind] ?? e.kind}{what(e) ? `: ${what(e)}` : ''}</b>{e.body && <q>{e.body}</q>}<small>{e.actorName ?? (e.kind === 'submitted' || e.kind === 'edited' ? 'Applicant' : 'System')} · {fmtDate(e.createdAt)}</small></li>)}</ol>
   </section>;
 }
 

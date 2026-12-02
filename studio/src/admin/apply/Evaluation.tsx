@@ -10,7 +10,7 @@ import { FIELD_TYPES, evaluate, optionLabel, t } from '../../server/modules/appl
 import { APP_STATUS, EligBadge } from './Submissions.tsx';
 import './evaluation.css';
 import { StatusBadge } from './badges.tsx';
-import { Empty, Stats } from './kit.tsx';
+import { ChipTitle, Empty, Stats, type Tone } from './kit.tsx';
 
 type Criterion = { id: string; label: string; description?: string; weight: number; min: number; max: number; commentRequired?: boolean };
 type Settings = { mode: 'single' | 'double' | 'committee' | 'panel' | 'consensus'; reviewersPerApplication: number; blind: boolean; disagreementPoints: number };
@@ -193,34 +193,48 @@ export function ReviewScreen({ id }: { id: string }) {
     try { const r = await save(); if (r === null) return; const x = await post<{ totalBp: number }>(`/apply/reviews/${id}/final`, { rev: r }); setConfirm(false); toast(`Review submitted: ${pts(x.totalBp)} / 100. It is now locked.`); await load(); }
     catch (e) { setConfirm(false); setErrs(e instanceof ApiError && e.details?.length ? e.details.map((d) => d.message) : [(e as Error).message]); } finally { setBusy(false); }
   }
+  // where this review stands, in the colours of the rest of Applications
+  const scored = v.rubric.criteria.filter((c) => f.scores[c.id] !== undefined).length, total = v.rubric.criteria.length;
+  const stage: [string, Tone, string] = v.assignment.status === 'final' ? ['Final', 'ok', 'checkcircle'] : v.assignment.coi?.hasConflict ? ['Conflict declared', 'warn', 'lock']
+    : !v.assignment.coi ? ['Not started', 'neutral', 'history'] : scored || f.overallComment || f.recommendation ? ['Draft', 'info', 'edit'] : ['Not started', 'neutral', 'history'];
   const head = <div className="ed-head"><div className="min-w-0"><Link to="/studio/apply/reviews" className="ed-back"><Icon n="chev" width={14} height={14} style={{ transform: 'rotate(180deg)' }} />My reviews</Link>
-    <h1 className="sb-h1">{v.application?.reference ?? 'Application'}</h1><div className="sb-meta"><span>{v.call.title}</span><span>Rubric v{v.rubric.number}</span>{v.rubric.settings.blind && <span className="badge">Blind review</span>}</div></div></div>;
-  if (!v.assignment.coi) return <>{head}<section className="card ev-pad ev-coi"><h2>Conflict of interest</h2>
+    <div className="evr-title"><span className={`apo-ico apo-t-${stage[1]}`}><Icon n="eye" /></span><h1 className="sb-h1">{v.application?.reference ?? 'Application'}</h1></div>
+    <div className="sb-meta"><span>{v.call.title}</span><span className="apo-pill apo-t-teal">Rubric v{v.rubric.number}</span>{v.rubric.settings.blind && <span className="apo-pill apo-t-violet"><Icon n="eyeoff" />Blind review</span>}
+      <span className={`apo-pill apo-t-${stage[1]}`}>{stage[0]}</span></div></div></div>;
+  if (!v.assignment.coi) return <>{head}<section className="card ev-pad ev-coi apo-t-warn"><ChipTitle icon="lock" tone="warn" as="h2">Conflict of interest</ChipTitle>
     <p>Before you see this application: do you know the applicant personally, work or study with them, or have any interest in the outcome?</p>
     <label className="field"><span>If yes, say how (kept with the assignment, visible to the evaluation managers)</span><textarea className="textarea" rows={2} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} /></label>
     <div className="ap-row"><button className="btn btn-primary" disabled={busy} onClick={() => declare(false)}>No conflict: show the application</button><button className="btn" disabled={busy || note.trim().length < 3} onClick={() => declare(true)}>I have a conflict</button></div></section></>;
-  if (v.assignment.coi.hasConflict) return <>{head}<div className="notice n-info"><div>You declared a conflict of interest, so this application is not shown to you. The evaluation managers will reassign it.</div></div></>;
+  if (v.assignment.coi.hasConflict) return <>{head}<Empty icon="lock" tone="warn" title="You declared a conflict of interest">This application is not shown to you. The evaluation managers will reassign it.</Empty></>;
   const a = v.application!;
   const show = (fd: Field, x: unknown) => x === undefined || x === null || x === '' ? <span className="muted">No answer</span> : typeof x === 'boolean' ? (x ? 'Yes' : 'No')
     : Array.isArray(x) ? (fd.type === 'file' ? (a.files ? (x as { id: string; name: string }[]).map((y) => <a key={y.id} href={`/studio/api/apply/reviews/${id}/files/${y.id}`}>{y.name} </a>) : 'File (hidden in blind review)') : (x as string[]).map((y) => optionLabel(fd, y)).join(', '))
     : <span className="sb-pre">{typeof x === 'string' && fd.config?.options ? t(fd.config.options.find((o) => o.value === x)?.label) || x : String(x)}</span>;
   const live = locked ? v.review?.totalBp : null;
+  const RECO: Record<string, [string, Tone]> = { yes: ['Recommend', 'ok'], maybe: ['Maybe', 'warn'], no: ['Do not recommend', 'bad'] };
+  const reco = f.recommendation ? RECO[f.recommendation] : null;
   return <>{head}
+    <Stats label="This review" items={[
+      { key: 'scored', label: 'Criteria scored', n: `${scored} / ${total}`, tone: scored === total && total ? 'ok' : 'info', icon: 'checkcircle', meter: total ? (scored / total) * 100 : 0, sub: scored === total ? 'Every criterion has a score' : `${total - scored} left to score` },
+      { key: 'reco', label: 'Recommendation', n: reco ? reco[0] : '—', tone: reco ? reco[1] : 'neutral', icon: 'spark', sub: reco ? 'Your overall view' : 'Not chosen yet' },
+      { key: 'state', label: 'Status', n: locked ? `${pts(v.review?.totalBp)} / 100` : stage[0], tone: stage[1], icon: stage[2], sub: locked ? 'Final and locked' : state || 'Saved as a draft while you type' },
+    ]} />
     <div className="ev-grid">
-      <section className="card sb-card">{v.rubric.settings.blind && <p className="muted ev-blind">Blind review: {a.hidden.length} answer{a.hidden.length === 1 ? '' : 's'} (names, contact details, sensitive answers) and files are hidden.</p>}
-        {ev && ev.path.map((pid) => { const pg = a.definition.pages.find((x) => x.id === pid)!; const fs = pg.fields.filter((fd) => (FIELD_TYPES[fd.type].input || fd.type === 'calculated') && ev.visibleFields.has(fd.id) && !a.hidden.includes(fd.id));
-          return fs.length ? <div key={pid} className="sb-page"><h2>{t(pg.title)}</h2><dl>{fs.map((fd) => <div key={fd.id}><dt>{t(fd.label)}</dt><dd>{show(fd, fd.type === 'calculated' ? ev.values[fd.id] : a.answers[fd.id])}</dd></div>)}</dl></div> : null; })}</section>
+      <section className="card sb-card evr-sheet">{v.rubric.settings.blind && <p className="apo-pill apo-t-violet ev-blind"><Icon n="eyeoff" />Blind review: {a.hidden.length} answer{a.hidden.length === 1 ? '' : 's'} (names, contact details, sensitive answers) and files are hidden.</p>}
+        {ev && ev.path.map((pid, pi) => { const pg = a.definition.pages.find((x) => x.id === pid)!; const fs = pg.fields.filter((fd) => (FIELD_TYPES[fd.type].input || fd.type === 'calculated') && ev.visibleFields.has(fd.id) && !a.hidden.includes(fd.id));
+          return fs.length ? <div key={pid} className="sb-page"><h2><span className="evr-num">{String(pi + 1).padStart(2, '0')}</span>{t(pg.title)}</h2><dl>{fs.map((fd) => <div key={fd.id}><dt>{t(fd.label)}</dt><dd>{show(fd, fd.type === 'calculated' ? ev.values[fd.id] : a.answers[fd.id])}</dd></div>)}</dl></div> : null; })}</section>
       <aside className="card ev-pad ev-score">
-        <h2>Your review {locked && <span className="badge ev-r-final">Final · {pts(live)} / 100</span>}</h2>
+        <ChipTitle icon="spark" tone="warn" as="h2">Your review {locked && <span className="apo-pill apo-t-ok">Final · {pts(live)} / 100</span>}</ChipTitle>
         {errs.length > 0 && <div className="notice n-warn" role="alert"><div><ul style={{ margin: 0 }}>{errs.map((x) => <li key={x}>{x}</li>)}</ul></div></div>}
         <fieldset disabled={!!locked} className="ev-fs">
-          {v.rubric.criteria.map((c) => <div key={c.id} className="ev-crit-row"><b>{c.label}</b><small className="muted">Weight {c.weight} · {c.min}–{c.max}</small>{c.description && <p className="muted">{c.description}</p>}
-            <div className="ev-scale-btns" role="radiogroup" aria-label={c.label}>{Array.from({ length: c.max - c.min + 1 }, (_, k) => c.min + k).map((n) => <label key={n} className={f.scores[c.id] === n ? 'on' : ''}><input type="radio" name={`s-${c.id}`} checked={f.scores[c.id] === n} onChange={() => change((x) => { x.scores[c.id] = n; })} />{n}</label>)}</div>
-            <textarea className="textarea" rows={2} maxLength={3000} placeholder={c.commentRequired ? 'Comment (required)' : 'Comment (optional)'} value={f.comments[c.id] ?? ''} onChange={(e) => change((x) => { x.comments[c.id] = e.target.value; })} aria-label={`Comment on ${c.label}`} /></div>)}
+          {v.rubric.criteria.map((c, ci) => { const done = f.scores[c.id] !== undefined; return <div key={c.id} className={`ev-crit-row ${done ? 'apo-t-ok is-done' : 'apo-t-warn'}`}>
+            <div className="evr-crit-h"><span className="evr-step" aria-hidden="true">{done ? <Icon n="check" /> : ci + 1}</span><b>{c.label}</b><span className="apo-pill apo-t-neutral">Weight {c.weight}</span><small className="muted">{c.min}–{c.max}</small></div>{c.description && <p className="muted">{c.description}</p>}
+            <div className="ev-scale-btns apo-t-warn" role="radiogroup" aria-label={c.label}>{Array.from({ length: c.max - c.min + 1 }, (_, k) => c.min + k).map((n) => <label key={n} className={f.scores[c.id] === n ? 'on' : ''}><input type="radio" name={`s-${c.id}`} checked={f.scores[c.id] === n} onChange={() => change((x) => { x.scores[c.id] = n; })} />{n}</label>)}</div>
+            <textarea className="textarea" rows={2} maxLength={3000} placeholder={c.commentRequired ? 'Comment (required)' : 'Comment (optional)'} value={f.comments[c.id] ?? ''} onChange={(e) => change((x) => { x.comments[c.id] = e.target.value; })} aria-label={`Comment on ${c.label}`} /></div>; })}
           <label className="field"><span>Overall comment</span><textarea className="textarea" rows={3} maxLength={5000} value={f.overallComment} onChange={(e) => change((x) => { x.overallComment = e.target.value; })} /></label>
-          <div className="ev-reco" role="radiogroup" aria-label="Recommendation"><span>Recommendation</span>{[['yes', 'Recommend'], ['maybe', 'Maybe'], ['no', 'Do not recommend']].map(([k, l]) => <label key={k} className={f.recommendation === k ? 'on' : ''}><input type="radio" name="reco" checked={f.recommendation === k} onChange={() => change((x) => { x.recommendation = k; })} />{l}</label>)}</div>
+          <div className="ev-reco" role="radiogroup" aria-label="Recommendation"><span>Recommendation</span>{Object.entries(RECO).map(([k, [l, tone]]) => <label key={k} className={`apo-t-${tone}${f.recommendation === k ? ' on' : ''}`}><input type="radio" name="reco" checked={f.recommendation === k} onChange={() => change((x) => { x.recommendation = k; })} />{l}</label>)}</div>
         </fieldset>
-        {!locked && <div className="ap-row"><span className="muted">{state}</span><span style={{ flex: 1 }} /><button className="btn" disabled={busy} onClick={() => void save()}>Save draft</button><button className="btn btn-primary" disabled={busy} onClick={() => setConfirm(true)}>Submit final review</button></div>}
+        {!locked && <div className="ap-row"><span className="muted evr-state">{state === 'Draft saved' && <Icon n="check" />}{state}</span><span style={{ flex: 1 }} /><button className="btn" disabled={busy} onClick={() => void save()}>Save draft</button><button className="btn btn-primary" disabled={busy} onClick={() => setConfirm(true)}>Submit final review</button></div>}
         <small className="muted">Other reviewers’ scores are not shown to you, and nobody can change your final review.</small>
       </aside>
     </div>

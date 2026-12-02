@@ -8,6 +8,8 @@ import type { Field, FieldType, FormDef, Issue } from '../../server/modules/appl
 import { FILE_TYPES, allFields, rulesUsing } from '../../server/modules/apply/engine.ts';
 import { FieldView } from './FieldView.tsx';
 import { findField, slugId, type Sel } from './Inspector.tsx';
+import type { Tone } from './kit.tsx';
+import './kit.css';
 import './simpleform.css';
 
 type Change = (fn: (d: FormDef) => void, key?: string) => void;
@@ -72,6 +74,16 @@ const KINDS: { k: Kind; label: string }[][] = [
   [{ k: 'yes_no', label: 'Yes / No' }, { k: 'consent', label: 'Agreement (tick to accept)' }],
 ];
 const ALL_KINDS = KINDS.flat();
+/** Each family of question types has a colour, so a form reads at a glance: text blue, choices violet, files green,
+ *  scales amber, dates and numbers teal. */
+const KIND_TONE: Record<string, Tone> = {
+  short_text: 'info', long_text: 'info', email: 'info', phone: 'info', url: 'info',
+  radio: 'violet', multi_choice: 'violet', dropdown: 'violet', yes_no: 'violet', grid: 'violet',
+  file: 'ok', consent: 'ok', linear_scale: 'warn', rating: 'warn', date: 'teal', time: 'teal', number: 'teal', statement: 'neutral', text: 'neutral',
+};
+const toneOfKind = (k: string | null) => KIND_TONE[k ?? 'statement'] ?? 'neutral';
+/** A question type's icon in its family's colour. */
+const KChip = ({ k, size = 18 }: { k: string; size?: number }) => <span className={`sf-kchip apo-t-${toneOfKind(k)}`} aria-hidden="true"><G n={k} size={size} /></span>;
 const kindOfField = (f: Field): Kind | null => f.type === 'single_choice' ? (f.appearance?.display === 'dropdown' ? 'dropdown' : 'radio')
   : f.type === 'statement' || f.type === 'calculated' ? null : f.type as Kind;
 const isChoice = (k: Kind | null) => k === 'radio' || k === 'multi_choice' || k === 'dropdown';
@@ -113,9 +125,9 @@ function TypeMenu({ value, disabled, onPick }: { value: Kind; disabled?: boolean
   const cur = ALL_KINDS.find((x) => x.k === value)!;
   return <div className="sf-type" ref={ref}>
     <button type="button" className="sf-type-btn" disabled={disabled} aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen((v) => !v)}
-      title={disabled ? 'This question is in a published version, so its type is fixed.' : undefined}><G n={value} /><span>{cur.label}</span><Icon n="chev" width={14} height={14} style={{ transform: 'rotate(90deg)' }} /></button>
+      title={disabled ? 'This question is in a published version, so its type is fixed.' : undefined}><KChip k={value} /><span>{cur.label}</span><Icon n="chev" width={14} height={14} style={{ transform: 'rotate(90deg)' }} /></button>
     {open && <div className="sf-type-pop" role="listbox" aria-label="Question type">{KINDS.map((g, i) => <div key={i} className="sf-type-g">{g.map((x) =>
-      <button key={x.k} type="button" role="option" aria-selected={x.k === value} className={x.k === value ? 'on' : ''} onClick={() => { setOpen(false); if (x.k !== value) onPick(x.k); }}><G n={x.k} /><span>{x.label}</span></button>)}</div>)}</div>}
+      <button key={x.k} type="button" role="option" aria-selected={x.k === value} className={`apo-t-${toneOfKind(x.k)}${x.k === value ? ' on' : ''}`} onClick={() => { setOpen(false); if (x.k !== value) onPick(x.k); }}><KChip k={x.k} /><span>{x.label}</span></button>)}</div>)}</div>}
   </div>;
 }
 
@@ -218,8 +230,8 @@ export function SimpleEditor({ d, change, locked, sel, setSel, issues, ruled, on
   return <div className="sf" onMouseDown={(e) => { if (e.target === e.currentTarget) setSel(null); }}>
     <div className="sf-col">
       {d.pages.map((p, pi) => <section key={p.id} id={`sf-sec-${p.id}`} className="sf-section" aria-label={`Section ${pi + 1}`}>
-        {d.pages.length > 1 && <div className="sf-tab">Section {pi + 1} of {d.pages.length}</div>}
-        <div className={`sf-card sf-head${selPage === p.id ? ' on' : ''}${pi === 0 ? ' first' : ''}${over === `page:${p.id}` ? ' over' : ''}`} onMouseDown={() => setSel({ kind: 'page', id: p.id })} {...dropProps(`page:${p.id}`, { page: p.id })}>
+        {d.pages.length > 1 && <div className="sf-tab"><b>{pi + 1}</b>Section {pi + 1} of {d.pages.length}</div>}
+        <div className={`sf-card sf-head apo-t-info${selPage === p.id ? ' on' : ''}${pi === 0 ? ' first' : ''}${over === `page:${p.id}` ? ' over' : ''}`} onMouseDown={() => setSel({ kind: 'page', id: p.id })} {...dropProps(`page:${p.id}`, { page: p.id })}>
           <input className="sf-h-title" value={p.title.en ?? ''} placeholder={pi === 0 ? 'Form title' : 'Untitled section'} aria-label={`Section ${pi + 1} title`}
             onChange={(e) => change((x) => { x.pages[pi].title = { ...x.pages[pi].title, en: e.target.value }; }, `${p.id}:title`)} />
           <textarea className="sf-h-desc" rows={1} value={p.description?.en ?? ''} placeholder={pi === 0 ? 'Form description' : 'Description (optional)'} aria-label={`Section ${pi + 1} description`}
@@ -238,11 +250,11 @@ export function SimpleEditor({ d, change, locked, sel, setSel, issues, ruled, on
           const on = f.id === selId, k = kindOfField(f), isLocked = locked.has(f.id);
           const helpOpen = showHelp.has(f.id) || !!f.help?.en;
           const probs = problems('field', f.id);
-          return <div key={f.id} className={`sf-card sf-q${on ? ' on' : ''}${over === `field:${f.id}` ? ' over' : ''}${probs.some((i) => i.level === 'error') ? ' bad' : ''}`}
+          return <div key={f.id} className={`sf-card sf-q apo-t-${f.type === 'calculated' ? 'teal' : toneOfKind(k)}${on ? ' on' : ''}${over === `field:${f.id}` ? ' over' : ''}${probs.some((i) => i.level === 'error') ? ' bad' : ''}`}
             onMouseDown={() => { if (!on) setSel({ kind: 'field', id: f.id }); }} {...dropProps(`field:${f.id}`, { field: f.id })}>
             <div className="sf-grip" draggable aria-hidden="true" onDragStart={(e) => { drag.current = f.id; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', f.id); }} onDragEnd={() => { drag.current = null; setOver(''); }} title="Drag to move (or Alt+↑/↓)"><G n="grip" size={18} /></div>
             {!on ? <div className="sf-preview">
-              {ruled.has(f.id) && <span className="sf-chip">Logic</span>}
+              <span className="sf-tags">{ruled.has(f.id) && <span className="sf-chip">Logic</span>}{k && <span title={ALL_KINDS.find((x) => x.k === k)?.label}><KChip k={k} size={16} /></span>}</span>
               {f.type === 'statement' ? <div className="sf-stmt"><b>{f.label.en || 'Title'}</b>{f.config?.text?.en && <p>{f.config.text.en}</p>}</div>
                 : <FieldView f={f} value={undefined} lang="en" required={!!f.required} />}
               {probs.map((i, n) => <p key={n} className={`sf-issue ${i.level}`}>{i.message}</p>)}
@@ -299,8 +311,8 @@ function AddBar({ onPick, onSection }: { onPick: (k: Kind | 'text') => void; onS
     <button type="button" className="sf-add-q" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)}><G n="add" size={18} />Add question</button>
     <button type="button" className="sf-add-sec" onClick={onSection}><G n="section" size={16} />New section</button>
     {open && <div className="sf-add-pop" role="menu" aria-label="Question type">
-      <div className="sf-add-grid">{ALL_KINDS.map((x) => <button key={x.k} type="button" role="menuitem" onClick={() => { setOpen(false); onPick(x.k); }}><G n={x.k} /><span>{x.label}</span></button>)}</div>
-      <div className="sf-add-more"><button type="button" role="menuitem" onClick={() => { setOpen(false); onPick('text'); }}><G n="statement" />Title and text (no answer)</button></div>
+      <div className="sf-add-grid">{ALL_KINDS.map((x) => <button key={x.k} type="button" role="menuitem" className={`apo-t-${toneOfKind(x.k)}`} onClick={() => { setOpen(false); onPick(x.k); }}><KChip k={x.k} /><span>{x.label}</span></button>)}</div>
+      <div className="sf-add-more"><button type="button" role="menuitem" onClick={() => { setOpen(false); onPick('text'); }}><KChip k="statement" />Title and text (no answer)</button></div>
     </div>}
   </div>;
 }

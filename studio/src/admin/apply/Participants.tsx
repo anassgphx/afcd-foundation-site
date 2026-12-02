@@ -59,6 +59,7 @@ export function CallParticipants({ callId }: { callId: string }) {
 
   return <div className="pt">
     <section className="card pt-head">
+      <span className="apo-ico apo-t-ok"><Icon n="checkcircle" /></span>
       <div className="pt-count">
         <span><b>{d.selected.length}</b>{places ? ` of ${places} places` : ''} selected</span>
         {places ? <span className="pt-meter" aria-hidden="true"><i style={{ width: `${Math.min(100, (d.selected.length / places) * 100)}%` }} /></span> : null}

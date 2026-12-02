@@ -10,6 +10,7 @@ import { CallBadge, CALL_STATUS, inZone, relative } from './shared.tsx';
 import { BAR, ELIGIBILITY_STATES, STAGES, STAGE_KEYS } from '../../server/modules/apply/stages.ts';
 import { StatusBadge } from './badges.tsx';
 import { RetentionDue } from './Retention.tsx';
+import { CALL_TONE, Stats, type Tone } from './kit.tsx';
 import './overview.css';
 const ELIG: Record<string, string> = Object.fromEntries(Object.entries(ELIGIBILITY_STATES).map(([k, d]) => [k, d.label]));
 
@@ -26,12 +27,6 @@ type Data = {
   activity: { id: string; callId: string; reference: string; title: string; kind: string; fromStatus: string | null; toStatus: string | null; createdAt: string; actorName: string | null }[];
 };
 
-/** Colour families (overview.css): tinted background + same-hue text, all AA on their tint and on white. */
-type Tone = 'info' | 'warn' | 'violet' | 'ok' | 'bad' | 'teal' | 'neutral';
-const CALL_TONE: Record<string, Tone> = {
-  draft: 'neutral', in_review: 'info', changes_requested: 'warn', approved: 'violet', scheduled: 'violet', open: 'ok', paused: 'warn',
-  closed: 'teal', under_evaluation: 'teal', completed: 'neutral', archived: 'neutral',
-};
 const DAY = 86400_000;
 
 export function ApplyOverview() {
@@ -100,15 +95,11 @@ export function ApplyOverview() {
     {k.total === 0 ? <section className="card ap-empty"><Icon n="spark" /><div><b>No calls yet</b><p>Create a call, send it for review, then schedule its opening. Application forms come next.</p></div>
       {can('apply.call.manage') && <Link className="btn btn-sm btn-primary" to="/studio/apply/calls?new=1">New call</Link>}</section> : <>
       <section className="apo-sec" aria-labelledby="apo-apps"><h2 id="apo-apps" className="apo-sec-h">Applications</h2>
-        <ul className="apo-hero">{hero.map((h) => {
+        <Stats label="Applications" items={hero.map((h) => {
           const pct = a.total ? Math.round((h.n / a.total) * 100) : 0;
-          return <li key={h.label}><Link to={APPS} className={`apo-kpi apo-t-${h.tone}`}>
-            <span className="apo-kpi-top"><span className="apo-ico"><Icon n={h.icon} /></span><span className="apo-kpi-l">{h.label}</span></span>
-            <b>{h.n}</b>
-            <span className="apo-meter" aria-hidden="true"><i style={{ width: `${h.share ? pct : a.total ? 100 : 0}%` }} /></span>
-            <small title={h.sub}>{h.share && a.total ? <><em>{pct}%</em> of received · </> : null}{h.sub}</small>
-          </Link></li>;
-        })}</ul>
+          return { label: h.label, n: h.n, tone: h.tone, icon: h.icon, to: APPS, meter: h.share ? pct : a.total ? 100 : 0,
+            sub: <span title={h.sub}>{h.share && a.total ? <><em>{pct}%</em> of received · </> : null}{h.sub}</span> };
+        })} />
         <div className="apo-row">
           <section className="apo-panel apo-rate"><header className="apo-ph"><h2>Acceptance rate</h2></header>
             <div className="apo-rate-b">

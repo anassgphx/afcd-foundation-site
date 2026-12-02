@@ -9,6 +9,7 @@ import { useUrlState } from '../DataTable.tsx';
 import './analytics.css';
 import './program-analytics.css';
 import './alumni.css';
+import { Stats } from './kit.tsx';
 
 type Cohort = { submissionId: string; reference: string; callId: string; callReference: string; callTitle: string; programKey: string; program: string; year: number };
 type Person = { email: string; name: string; lang: string; cohorts: Cohort[]; applications: number; latest: string };
@@ -50,10 +51,11 @@ export function AlumniPage() {
       {filtered && <button type="button" className="btn btn-sm btn-ghost" onClick={() => { setQ(''); set('program', ''); set('year', ''); set('q', ''); }}>Clear</button>}
     </section>
 
-    <div className="an-kpis al-kpis">
-      <div className="an-kpi"><span>Alumni</span><b>{d.total}</b><small>{filtered ? 'matching these filters' : 'people selected at least once'}</small></div>
-      <div className="an-kpi"><span>Places taken</span><b>{cohorts}</b><small>selections in all</small></div>
-      <div className="an-kpi"><span>Selected more than once</span><b>{d.repeat}</b><small>{d.total ? `${Math.round((d.repeat / d.total) * 100)}% of alumni` : '—'}</small></div>
+    <div className="al-kpis"><Stats label="Alumni" items={[
+      { label: 'Alumni', n: d.total, sub: filtered ? 'matching these filters' : 'people selected at least once', tone: 'ok', icon: 'users' },
+      { label: 'Places taken', n: cohorts, sub: 'selections in all', tone: 'info', icon: 'checkcircle' },
+      { label: 'Selected more than once', n: d.repeat, sub: d.total ? `${Math.round((d.repeat / d.total) * 100)}% of alumni` : '—', tone: 'violet', icon: 'history', meter: d.total ? (d.repeat / d.total) * 100 : 0 },
+    ]} />
     </div>
 
     <section className="card al-list">

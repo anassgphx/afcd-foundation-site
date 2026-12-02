@@ -8,6 +8,7 @@ import { media, pillars, projects, projectRevisions } from '../../db/schema.ts';
 import { publicRef } from '../media/service.ts';
 import { esc, renderBlocks, validateDoc, type Doc, type MediaRef, type ProjectCard, type RenderCtx } from './blocks.ts';
 import { loadSources, type Pending } from './dynamic.ts';
+import { fillSiteTopbar } from '../../topbar.ts';
 
 export type PageSnapshot = { slug: string; title: string; description: string; navSection: string; noindex: boolean; doc: Doc };
 
@@ -75,7 +76,7 @@ export function canvasHtml(cfg: Config, s: PageSnapshot, ctx: Omit<RenderCtx, 'p
 .rv-ready [data-reveal],.js .reveal.pre{opacity:1!important;transform:none!important}
 </style>\n</head>`);
   const body = renderBlocks(validateDoc(s.doc).doc, { ...ctx, pageTitle: s.title, editor: true });
-  return [head.trimEnd(), '<body class="font-sans">', mark(part('header')).trimEnd(),
+  return [head.trimEnd(), '<body class="font-sans">', fillSiteTopbar(cfg, mark(part('header'))).trimEnd(),
     `<main id="main" data-page="${active}">${body || '<div class="wrap py-24 text-center text-ink-mid">Add a block from the library to start this page.</div>'}</main>`,
     mark(part('footer')).trimEnd(), '</body></html>'].join('\n').replace(/^[\s\S]*$/, siteUrls);
 }

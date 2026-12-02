@@ -285,10 +285,14 @@ def tag(text, dark=False):
     return f'<span class="label inline-flex rounded-full border {border} px-3 py-1.5">{text}</span>'
 
 
-def cta_band(title, text, primary, secondary):
-    ways = [('Volunteer', 'Give time to activities in Ait Ourir and beyond.', 'get-involved.html#volunteer'),
+CTA_WAYS = [('Volunteer', 'Give time to activities in Ait Ourir and beyond.', 'get-involved.html#volunteer'),
             ('Join a programme', 'Apply when calls open for youth and women’s programmes.', 'get-involved.html#programs'),
             ('Partner with us', 'Co-design and fund community initiatives.', 'get-involved.html#partner')]
+
+
+def cta_band(title, text, primary, secondary, kicker='Get involved', ways=None):
+    """Closing band. primary / secondary: (label, href), or None to leave the button out. ways: (title, text, href) rows (HTML)."""
+    ways = CTA_WAYS if ways is None else ways
     rows = ''.join(f'''<li><a href="{h}" class="cta-way"><span class="cta-way-n">{i:02d}</span><span class="min-w-0 flex-1"><span class="block text-[16px] font-semibold tracking-[-0.015em]">{t}</span><span class="mt-0.5 block text-[13.5px] leading-snug text-ink-mid">{d}</span></span><span class="cta-way-arr" aria-hidden="true">↗</span></a></li>''' for i, (t, d, h) in enumerate(ways, 1))
     return f'''
 <section class="cta-wrap py-10 lg:py-14">
@@ -297,15 +301,15 @@ def cta_band(title, text, primary, secondary):
       <div class="cta-glow" aria-hidden="true"></div>
       <div class="grid gap-10 lg:grid-cols-12 lg:items-center lg:gap-14">
         <div class="lg:col-span-7">
-          <span class="cta-kicker"><span class="tb-dot" aria-hidden="true"></span>Get involved</span>
+          <span class="cta-kicker"><span class="tb-dot" aria-hidden="true"></span>{kicker}</span>
           <h2 class="mt-6 text-[38px] font-semibold leading-[1.02] tracking-[-0.045em] md:text-[56px] lg:text-[64px]" style="text-wrap:balance">{title}</h2>
           <p class="mt-5 max-w-[52ch] text-[16px] leading-relaxed text-ink-dark md:text-[17px]">{text}</p>
           <div class="mt-8 flex flex-wrap items-center gap-x-7 gap-y-4">
-            <a href="{primary[1]}" class="btn-dark btn-cta min-h-[50px] px-7">{primary[0]} {ARR}</a>
-            <a href="{secondary[1]}" class="link-arrow">{secondary[0]} {ARR}</a>
+            {f'<a href="{primary[1]}" class="btn-dark btn-cta min-h-[50px] px-7">{primary[0]} {ARR}</a>' if primary else ''}
+            {f'<a href="{secondary[1]}" class="link-arrow">{secondary[0]} {ARR}</a>' if secondary else ''}
           </div>
         </div>
-        <ul class="grid gap-2 lg:col-span-5">{rows}</ul>
+        {f'<ul class="grid gap-2 lg:col-span-5">{rows}</ul>' if rows else ''}
       </div>
     </div>
   </div>
@@ -410,6 +414,30 @@ ABOUT_DEFAULTS = {
         'closing': {'title': 'Let’s build something together.', 'text': 'Tell us about your organization and what you would like to support.'},
     },
 }
+# Built-in texts of the About pages' fixed parts (closing band, Mission & Vision's header label, overview and Strategy
+# card). Studio shows them in the editor; a value left empty there keeps the text below. Plain text: escaped on output.
+ABOUT_TEXTS = {
+    'closing': {'kicker': 'Get involved', 'primary': {'label': 'Get Involved', 'href': 'get-involved.html'},
+                'secondary': {'label': 'Partner With Us', 'href': 'get-involved.html#partner'},
+                'ways': [{'title': _U(t), 'text': _U(d), 'href': h} for t, d, h in CTA_WAYS]},
+    'mission-vision': {
+        'label': 'About · Mission & Vision',
+        'overview': {'big': 'M·V', 'primary': {'label': 'Read the path', 'href': ''}, 'secondary': {'label': 'Our strategy', 'href': 'strategy.html'},
+                     'share': {'label': 'Share this page'}},
+        'next': {'title': 'Strategy & Objectives', 'text': f'{len(OBJECTIVES)} objectives, the people we serve and where we work.', 'href': 'strategy.html'},
+    },
+}
+
+
+def about_button(own, default, arrow=False):
+    """(label, href) of a Studio button (label/href/show), else its built-in text; None when hidden. Escaped here."""
+    own = own or {}
+    if own.get('show') is False:
+        return None
+    label, href = _esc(own.get('label') or default['label']), _esc(own.get('href') or default['href'])
+    return (f'{label} <span aria-hidden="true">{"↓" if href.startswith("#") else "↗"}</span>' if arrow else label), href
+
+
 # Team groups, in the order the page shows them (Studio offers the same list).
 TEAM_GROUPS = [('board', 'Board'), ('executive', 'Executive team'), ('staff', 'Staff'), ('volunteers', 'Volunteers & ambassadors')]
 # Since Studio 0034 the people are Team records (AFCD Studio > Team): src/data/team.json (or env STUDIO_TEAM_JSON) holds the
@@ -473,7 +501,7 @@ def abx_nav(current):
         for i, (f, t, _d) in enumerate(ABOUT_PAGES, 1)) + '</nav>'
 
 
-def abx_overview(file, big, lead, facts, ctas, side='', share_title=''):
+def abx_overview(file, big, lead, facts, ctas, side='', share_title='', share_label='Share this page', nav=True):
     facts_html = ''.join(f'<div class="plx-fact"><dt>{k}</dt><dd>{v}</dd></div>' for k, v in facts)
     links = ''.join((f'<a href="{h}" class="plx-btn">{t}</a>' if i == 0 else f'<a href="{h}" class="plx-link">{t}</a>') for i, (t, h) in enumerate(ctas))
     return f'''
@@ -483,12 +511,12 @@ def abx_overview(file, big, lead, facts, ctas, side='', share_title=''):
       <div class="plx-hero-main">
         <div class="plx-hero-top">
           <span class="plx-big abx-big" aria-hidden="true">{big}</span>
-          <div class="plx-hero-meta">{abx_nav(file) if any(f == file for f, _t, _d in ABOUT_PAGES) else ''}</div>
+          <div class="plx-hero-meta">{abx_nav(file) if nav and any(f == file for f, _t, _d in ABOUT_PAGES) else ''}</div>
         </div>
         <p class="plx-lead abx-lead">{lead}</p>
         {f'<dl class="plx-facts">{facts_html}</dl>' if facts else ''}
         <div class="plx-cta">{links}</div>
-        {share_bar(file, share_title, 'Share this page', 'plx-share')}
+        {share_bar(file, share_title, share_label, 'plx-share') if share_label else ''}
       </div>
       {side}
     </div>
@@ -505,8 +533,12 @@ def abx_tabs(tabs):
 
 def abx_cta(c):
     cl = c.get('closing') or {}
+    d = ABOUT_TEXTS['closing']
+    ways = None if cl.get('ways') is None else [(_esc(w.get('title') or ''), _esc(w.get('text') or ''), _esc(w.get('href') or '#'))
+                                               for w in cl['ways'] if (w.get('title') or '').strip()]
     return cta_band(_esc(cl.get('title') or 'Let’s create change together.'), _esc(cl.get('text') or ''),
-                    ('Get Involved', 'get-involved.html'), ('Partner With Us', 'get-involved.html#partner'))
+                    about_button(cl.get('primary'), d['primary']), about_button(cl.get('secondary'), d['secondary']),
+                    _esc(cl.get('kicker') or d['kicker']), ways)
 
 
 def abx_rows(items, cls='abx-rows'):
@@ -679,13 +711,18 @@ def about():
             used.add(pick['src']); pics[slot] = pick
     fig = lambda slot, sizes: (f'<figure class="abx-mv-pic">{media_img(pics[slot], "h-full w-full", sizes)}</figure>' if slot in pics else '')
     check = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 10.5 3.2 3L15 6.5"/></svg>'
+    mv = ABOUT_TEXTS['mission-vision']
+    ov, nx = c.get('overview') or {}, c.get('next') or {}
+    nx_title, nx_href = _esc(nx.get('title') or mv['next']['title']), _esc(nx.get('href') or mv['next']['href'])
+    nx_text = _esc(nx['text']) if nx.get('text') else f'{len(OBJECTIVES)} objectives, the people we serve and where we work.'
+    nx_text = f'<span class="plx-other-d">{nx_text}</span>'
     vrows = ''.join(f'<li class="abx-mv-val"><span class="abx-mv-ico">{check}</span><span class="min-w-0"><span class="abx-mv-val-t">{_esc(v["title"])}</span>'
                     + (f'<span class="abx-mv-val-d">{_esc(v["text"])}</span>' if (v.get('text') or '').strip() else '') + '</span></li>' for v in vals)
     stage_body = {
         'mission': f'<p class="abx-mv-q">{_esc(c.get("mission") or "")}</p>' if c.get('mission') else '',
         'values': f'<ul class="abx-mv-vals">{vrows}</ul>' if vals else '',
         'vision': f'<p class="abx-mv-q">{_esc(c.get("vision") or "")}</p>' if c.get('vision') else '',
-        'next': f'<a href="strategy.html" class="plx-other abx-next"><span class="min-w-0"><span class="plx-other-t">Strategy &amp; Objectives</span><span class="plx-other-d">{len(OBJECTIVES)} objectives, the people we serve and where we work.</span></span><span class="plx-arr" aria-hidden="true">↗</span></a>',
+        'next': f'<a href="{nx_href}" class="plx-other abx-next"><span class="min-w-0"><span class="plx-other-t">{nx_title}</span>{nx_text}</span><span class="plx-arr" aria-hidden="true">↗</span></a>',
     }
     def stage(sid):
         pic = fig(sid, '(min-width: 1024px) 40vw, 100vw') if sid in ('mission', 'vision') else ''
@@ -696,11 +733,14 @@ def about():
     path, tabs = abx_build('mission-vision', c, {sid: stage(sid) for sid in stage_body})
     ph = about_section('mission-vision', c, 'path')
     ph_title = _esc(ph.get('title') or '') + (f' <span class="sh-soft">{_esc(ph["soft"])}</span>' if ph.get('soft') else '')
-    body = page_header([ABOUT, ('Mission &amp; Vision', 'mission-vision.html')], 'About · Mission &amp; Vision', _title(c['hero']), _esc(c['hero'].get('lead') or '')) + f'''
+    ov_ctas = [b for b in (about_button(ov.get('primary'), dict(mv['overview']['primary'], href=f'#{tabs[0][0]}' if tabs else '#overview'), True),
+                           about_button(ov.get('secondary'), mv['overview']['secondary'], True)) if b]
+    ov_share = ov.get('share') or {}
+    body = page_header([ABOUT, ('Mission &amp; Vision', 'mission-vision.html')], _esc(c.get('label') or mv['label']), _title(c['hero']), _esc(c['hero'].get('lead') or '')) + f'''
 <div class="plx abx"{_rev(c)}>
-{abx_overview('mission-vision.html', 'M·V', _esc(c.get('mission') or ''), [],
-              [('Read the path <span aria-hidden="true">↓</span>', f'#{tabs[0][0]}' if tabs else '#overview'), ('Our strategy <span aria-hidden="true">↗</span>', 'strategy.html')],
-              f'<figure class="plx-photo">{media_img(pics["overview"], "h-full w-full", "(min-width: 1024px) 40vw, 100vw", eager=True)}</figure>' if 'overview' in pics else '', 'Mission &amp; Vision')}
+{abx_overview('mission-vision.html', _esc(ov.get('big') or mv['overview']['big']), _esc(ov.get('lead') or c.get('mission') or ''), [], ov_ctas,
+              f'<figure class="plx-photo">{media_img(pics["overview"], "h-full w-full", "(min-width: 1024px) 40vw, 100vw", eager=True)}</figure>' if 'overview' in pics else '', 'Mission &amp; Vision',
+              '' if ov_share.get('show') is False else _esc(ov_share.get('label') or mv['overview']['share']['label']), ov.get('pills', True))}
 {abx_tabs(tabs) if tabs else ''}
 <section id="path" class="plx-sec py-14 lg:py-20">
   <div class="wrap">{sec_head(_esc(ph.get("label") or ""), ph_title, _esc(ph.get('meta') or ''))}

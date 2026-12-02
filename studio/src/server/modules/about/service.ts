@@ -44,7 +44,15 @@ const plain = (max: number) => z.string().trim().max(max, `Up to ${max} characte
 const opt = (max: number) => plain(max).default('');
 const mediaId = z.string().uuid().nullable().default(null);
 const hero = z.object({ title: opt(90), soft: opt(90), lead: opt(280) }).strict();
-const closing = z.object({ title: opt(90), text: opt(300) }).strict();
+/** A link: #section, a page of the site (strategy.html, get-involved.html#partner) or a full https:// address. */
+const HREF = z.string().trim().max(200).regex(/^(?:#[a-z][a-z0-9-]*|[a-z0-9][a-z0-9/-]*(?:\.html)?(?:\?[a-z0-9=&%+._-]*)?(?:#[a-z0-9-]+)?|https:\/\/[^\s"<>]+)?$/i, 'Use #section, a page such as strategy.html, or a full https:// address.');
+/** A button: label and link (empty: the built-in ones, ABOUT_TEXTS in src/content.py), or hidden. */
+const button = z.object({ label: plain(40).optional(), href: HREF.optional(), show: z.boolean().default(true) }).strict().prefault({});
+/** The closing band: heading, text, small label, two buttons and the list of links (left out: the built-in ones). */
+const closing = z.object({
+  title: opt(90), text: opt(300), kicker: plain(40).optional(), primary: button, secondary: button,
+  ways: z.array(z.object({ title: opt(60), text: opt(160), href: HREF.default('') }).strict()).max(4).optional(),
+}).strict().prefault({});
 const item = (t: number, x: number) => z.object({ title: opt(t), text: opt(x) }).strict();
 /** Per-section settings: shown or hidden, and any heading text that replaces the built-in one (see ABOUT_SECTIONS in
  *  src/content.py). A field left out keeps the built-in text; an empty field shows nothing there. */
@@ -71,7 +79,18 @@ export const SCHEMAS = {
     mediaId,
     closing, ...layout,
   }).strict(),
-  'mission-vision': z.object({ hero, mission: opt(600), vision: opt(600), values: z.array(item(40, 320)).max(8).default([]), mediaId, missionMediaId: mediaId, visionMediaId: mediaId, closing, ...layout }).strict(),
+  'mission-vision': z.object({
+    hero, mission: opt(600), vision: opt(600), values: z.array(item(40, 320)).max(8).default([]), mediaId, missionMediaId: mediaId, visionMediaId: mediaId,
+    // texts that are built in unless set here (see ABOUT_TEXTS in src/content.py): the header's small label, the overview
+    // (big mark, large text, page pills, two buttons, share row) and the card that leads to Strategy
+    label: plain(80).optional(),
+    overview: z.object({
+      big: plain(8).optional(), lead: plain(600).optional(), pills: z.boolean().default(true), primary: button, secondary: button,
+      share: z.object({ label: plain(40).optional(), show: z.boolean().default(true) }).strict().prefault({}),
+    }).strict().prefault({}),
+    next: z.object({ title: plain(80).optional(), text: plain(200).optional(), href: HREF.optional() }).strict().prefault({}),
+    closing, ...layout,
+  }).strict(),
   strategy: z.object({
     hero, objectivesIntro: opt(420),
     objectives: z.array(z.object({ ref: z.string().regex(/^SO-\d{2}$/), title: opt(180), text: opt(600) }).strict()).max(20).default([]),
@@ -316,6 +335,21 @@ export function sectionDefaults(cfg: Config): SectionDefaults {
     data = JSON.parse(execFileSync('python3', ['-I', '-c', py], { cwd: cfg.siteRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }));
   } catch { /* site without the generator (tests): the editor shows no section settings */ }
   sectionsCache = { root: cfg.siteRoot, data };
+  return data;
+}
+
+export type TextDefaults = Record<string, unknown>;
+let textsCache: { root: string; data: TextDefaults } | null = null;
+/** The built-in texts of the fixed parts (closing band, Mission & Vision header label, overview, Strategy card), so the
+ *  editor can show today's wording and reset to it. */
+export function textDefaults(cfg: Config): TextDefaults {
+  if (textsCache?.root === cfg.siteRoot) return textsCache.data;
+  let data: TextDefaults = {};
+  try {
+    const py = `import sys, json, os; os.environ['STUDIO_ABOUT_JSON'] = '/nonexistent'; sys.path.insert(0, 'src'); import content as c\nprint(json.dumps(getattr(c, 'ABOUT_TEXTS', {})))`;
+    data = JSON.parse(execFileSync('python3', ['-I', '-c', py], { cwd: cfg.siteRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }));
+  } catch { /* site without the generator (tests): the editor shows empty fields, the page keeps its built-in texts */ }
+  textsCache = { root: cfg.siteRoot, data };
   return data;
 }
 

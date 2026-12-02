@@ -14,6 +14,7 @@ import { publicRef } from '../media/service.ts';
 import { pageBody, partId } from './fields.ts';
 import { valueMediaIds } from './service.ts';
 import { layoutBlocks, type LayoutEntry } from './layout.ts';
+import { fillSiteTopbar } from '../../topbar.ts';
 
 /** Layout as build.mjs reads it: sections by id, blocks as HTML from the registry (hidden blocks left out). */
 export async function exportLayout(db: DB, layout: LayoutEntry[] | null, opts: { mediaPrefix?: string; projectOverride?: { projectId: string; revisionId: string | null }; pending?: import('../pages/dynamic.ts').Pending } = {}) {
@@ -91,7 +92,7 @@ export async function homeCanvas(db: DB, cfg: Config, file: string, values: Reco
   if (!layout) { const { parts, tail } = splitSections(marked); body = parts.map((p, i) => wrapOne(partId(p, i), p.html)).join('') + tail; }
   else body = await composeLayout(db, marked, layout, wrapOne);
   // every image loads at once: lazy loading inside a scaled, scrolled iframe can leave sections empty
-  return [head.trimEnd(), '<body class="font-sans">', mark(part('header')).trimEnd(), `<main id="main" data-page="${esc(active)}">${body}</main>`, mark(part('footer')).trimEnd(), '</body></html>'].join('\n')
+  return [head.trimEnd(), '<body class="font-sans">', fillSiteTopbar(cfg, mark(part('header'))).trimEnd(), `<main id="main" data-page="${esc(active)}">${body}</main>`, mark(part('footer')).trimEnd(), '</body></html>'].join('\n')
     .replace(/\sloading="lazy"/g, ' loading="eager"').replace(/^[\s\S]*$/, siteUrls);
 }
 

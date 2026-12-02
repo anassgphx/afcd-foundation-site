@@ -18,7 +18,7 @@ import '../about.css';
 type Content = Record<string, any>;
 type Loaded = { id: string; route: string; key: string; status: string; publishedRevisionId: string | null; publishedAt: string | null; verifiedAt: string | null; provenance: string; content: Content | null;
   meta: { title: string; file: string; desc: string }; media: MediaItem[]; problems: string[];
-  context: { pillars: { key: string; name: string }[]; objectives: { ref: string; pillarKeys: string[] }[]; groups: { value: string; label: string }[]; publicEmails: string[]; sections: Record<string, Record<string, string | boolean>> };
+  context: { pillars: { key: string; name: string }[]; objectives: { ref: string; pillarKeys: string[] }[]; groups: { value: string; label: string }[]; publicEmails: string[]; sections: Record<string, Record<string, string | boolean>>; texts?: Content };
   history: { revisions: { id: string; number: number; reason: string; createdAt: string }[]; comments: { id: string; kind: string; body: string; createdAt: string }[] } };
 
 // ---------------------------------------------------------------- small form helpers (paths into the content object)
@@ -94,6 +94,49 @@ function Photo({ c, path, media, pick, label, small }: { c: Ctx; path: (string |
   </div>;
 }
 
+// ---------------------------------------------------------------- built-in texts (src/content.py ABOUT_TEXTS) unless edited
+/** A text the page has built in: the field shows today's wording until it is edited. Emptied, the page shows the
+ *  built-in wording again (greyed in the field). */
+function BText({ c, path, def, label, max, rows, hint, span = 3 }: { c: Ctx; path: (string | number)[]; def: string; label: string; max: number; rows?: number; hint?: ReactNode; span?: 1 | 2 | 3 }) {
+  const own = getAt(c.f, path) as string | undefined; const v = own ?? def;
+  return <Field label={label} span={span} count={[v.length, max]} hint={hint}>
+    {rows ? <textarea className="textarea" rows={rows} maxLength={max} value={v} placeholder={def} onChange={(e) => c.set(path, e.target.value)} aria-label={label} />
+      : <input className="input" maxLength={max} value={v} placeholder={def} onChange={(e) => c.set(path, e.target.value)} aria-label={label} />}
+  </Field>;
+}
+/** "Reset to built-in text" for a group of BText fields (only while one of them is edited). */
+function ResetTexts({ c, paths }: { c: Ctx; paths: (string | number)[][] }) {
+  if (!paths.some((x) => getAt(c.f, x) !== undefined)) return null;
+  return <button type="button" className="btn btn-sm btn-ghost" style={{ justifySelf: 'start' }} onClick={() => paths.forEach((x) => c.set(x, undefined))}><Icon n="undo" />Reset to built-in text</button>;
+}
+type ButtonDef = { label?: string; href?: string };
+/** A button of the page: shown or not, its label and its link (built-in unless edited). */
+function ButtonF({ c, path, def, label, hrefHint }: { c: Ctx; path: (string | number)[]; def?: ButtonDef; label: string; hrefHint: string }) {
+  const show = getAt(c.f, [...path, 'show']) !== false;
+  return <div className="field ed-f s3"><span className="ed-lbl">{label}</span>
+    <label className="check"><input type="checkbox" checked={show} onChange={(e) => c.set([...path, 'show'], e.target.checked)} /><span>Show this button</span></label>
+    {show && <div className="ed-grid" style={{ display: 'grid', gap: 8 }}>
+      <BText c={c} path={[...path, 'label']} def={def?.label ?? ''} label={`${label}: label`} max={40} />
+      <BText c={c} path={[...path, 'href']} def={def?.href ?? ''} label={`${label}: link`} max={200} hint={hrefHint} /></div>}
+  </div>;
+}
+type Way = { title: string; text: string; href: string };
+/** The closing band's links: the built-in ones until the page has its own list. */
+function WaysF({ c, def }: { c: Ctx; def: Way[] }) {
+  const own = getAt(c.f, ['closing', 'ways']) as Way[] | undefined;
+  if (own === undefined) return <div className="field ed-f s3"><span className="ed-lbl">Links beside the text</span>
+    <ol className="pl-steps ab-rows">{def.map((w, i) => <li key={i}><span className="pl-step-n">{String(i + 1).padStart(2, '0')}</span>
+      <div className="pl-step-f"><b>{w.title}</b><small className="muted">{w.text} · <span className="mono">{w.href}</span></small></div></li>)}</ol>
+    <button type="button" className="btn btn-sm" style={{ justifySelf: 'start' }} onClick={() => c.set(['closing', 'ways'], structuredClone(def))}><Icon n="edit" />Edit these links</button>
+  </div>;
+  return <>
+    <Repeat c={c} path={['closing', 'ways']} label="Links beside the text" noun="Link" max={4} fields={[{ k: 'title', label: 'Title', max: 60, required: true },
+      { k: 'text', label: 'Text', max: 160, rows: 2 }, { k: 'href', label: 'Link', max: 200, placeholder: 'Link: get-involved.html#volunteer or https://…' }]} />
+    <button type="button" className="btn btn-sm btn-ghost" style={{ justifySelf: 'start' }} onClick={() => c.set(['closing', 'ways'], undefined)}><Icon n="undo" />Reset to the built-in links</button>
+  </>;
+}
+const LINK_HINT = 'A section (#mission), a page of the site (strategy.html) or a full https:// address. Empty: the built-in link.';
+
 // ---------------------------------------------------------------- section headings (built-in text unless edited)
 const SECTION_FIELDS: [string, string, number, string][] = [
   ['title', 'Title', 120, 'Written in black.'], ['soft', 'Title, second part', 120, 'Written in grey. Leave empty for none.'],
@@ -128,7 +171,7 @@ const ICONS: Record<string, string> = { statement: 'users', journey: 'calendar',
   mission: 'send', values: 'check', vision: 'eye', next: 'ext', objectives: 'check', 'who-we-serve': 'users', 'where-we-work': 'pin', directory: 'partner', models: 'layers', how: 'send',
   board: 'users', executive: 'users', staff: 'users', volunteers: 'heart' };
 /** Where a click on the canvas lands: the page header, the overview, a section (by its id) or the closing band. */
-const CANVAS_TARGETS = '.page-head, #overview, section[id], li.abx-path-i[id], .cta-wrap';
+const CANVAS_TARGETS = '.page-head, #overview, section[id], li.abx-path-i[id], li.abx-mv-i[id], .cta-wrap';
 
 export function AboutEditor({ refKey }: { refKey: string; onChanged?: () => void }) {
   const can = useCan(); const me = useMe(); const toast = useToast();
@@ -219,7 +262,15 @@ export function AboutEditor({ refKey }: { refKey: string; onChanged?: () => void
     { id: 'closing', label: nameOf('closing'), icon: 'send', kind: 'page' }];
   const move = (from: number, to: number) => { if (to < 0 || to >= order.length) return; const n = [...order]; const [x] = n.splice(from, 1); n.splice(to, 0, x); c.set(['order'], n); };
   const pname = (k: string) => p.context.pillars.find((x) => x.key === k)?.name ?? k;
-  const closingFields = <><TextF c={c} path={['closing', 'title']} label="Heading" max={90} /><TextF c={c} path={['closing', 'text']} label="Text" max={300} rows={3} /></>;
+  const texts = p.context.texts ?? {}; const cd = texts.closing ?? {}; const mv = texts['mission-vision'] ?? {};
+  const closingFields = <><TextF c={c} path={['closing', 'title']} label="Heading" max={90} /><TextF c={c} path={['closing', 'text']} label="Text" max={300} rows={3} />
+    {p.key !== 'partners' && <>
+      <BText c={c} path={['closing', 'kicker']} def={cd.kicker ?? ''} label="Small label above the heading" max={40} />
+      <ButtonF c={c} path={['closing', 'primary']} def={cd.primary} label="Black button" hrefHint={LINK_HINT} />
+      <ButtonF c={c} path={['closing', 'secondary']} def={cd.secondary} label="Second link" hrefHint={LINK_HINT} />
+      <ResetTexts c={c} paths={[['closing', 'kicker'], ['closing', 'primary', 'label'], ['closing', 'primary', 'href'], ['closing', 'secondary', 'label'], ['closing', 'secondary', 'href']]} />
+      <WaysF c={c} def={cd.ways ?? []} />
+    </>}</>;
   const heroFields = <><TextF c={c} path={['hero', 'title']} label="Title" max={90} big /><TextF c={c} path={['hero', 'soft']} label="Title, second part" max={90} hint="Optional, written in grey." />
     <p className="pl-title-prev" aria-label="Title preview" style={{ margin: 0 }}>{f.hero?.title} <span>{f.hero?.soft}</span></p>
     <TextF c={c} path={['hero', 'lead']} label="Line under the title" max={280} rows={3} /></>;
@@ -243,7 +294,18 @@ export function AboutEditor({ refKey }: { refKey: string; onChanged?: () => void
       <small className="muted">Only figures AFCD can stand behind. End a value with + to show it as “more than”. The years counter follows the founding year (Overview).</small></>,
   });
   if (p.key === 'mission-vision') Object.assign(panels, {
-    overview: <><p className="muted" style={{ margin: 0 }}>The overview shows the mission. Edit the mission in its own step.</p>
+    hero: <>{heroFields}
+      <BText c={c} path={['label']} def={mv.label ?? ''} label="Small label at the top right" max={80} hint="Beside the breadcrumb." />
+      <ResetTexts c={c} paths={[['label']]} /></>,
+    overview: <>
+      <BText c={c} path={['overview', 'big']} def={mv.overview?.big ?? ''} label="Big mark" max={8} hint="The large letters at the top left." />
+      <BText c={c} path={['overview', 'lead']} def={f.mission ?? ''} label="Large text" max={600} rows={4} hint="Until edited, the mission sentence (from Mission)." />
+      <label className="check"><input type="checkbox" checked={f.overview?.pills !== false} onChange={(e) => c.set(['overview', 'pills'], e.target.checked)} /><span>Show the numbered links to the About pages (01–04)</span></label>
+      <ButtonF c={c} path={['overview', 'primary']} def={{ ...mv.overview?.primary, href: '' }} label="Black button" hrefHint="Empty: the first step of the path." />
+      <ButtonF c={c} path={['overview', 'secondary']} def={mv.overview?.secondary} label="Second link" hrefHint={LINK_HINT} />
+      <label className="check"><input type="checkbox" checked={f.overview?.share?.show !== false} onChange={(e) => c.set(['overview', 'share', 'show'], e.target.checked)} /><span>Show the share row</span></label>
+      {f.overview?.share?.show !== false && <BText c={c} path={['overview', 'share', 'label']} def={mv.overview?.share?.label ?? ''} label="Share row label" max={40} />}
+      <ResetTexts c={c} paths={[['overview', 'big'], ['overview', 'lead'], ['overview', 'primary', 'label'], ['overview', 'primary', 'href'], ['overview', 'secondary', 'label'], ['overview', 'secondary', 'href'], ['overview', 'share', 'label']]} />
       <Field label="Photo beside the overview" hint="Optional. Without one, the page uses the cover photo of a live project."><Photo c={c} path={['mediaId']} media={media} pick={setPicking} label="Choose a photo" /></Field></>,
     path: <p className="muted" style={{ margin: 0 }}>The heading above mission, values and vision.</p>,
     mission: <><TextF c={c} path={['mission']} label="Mission" max={600} rows={4} />
@@ -251,7 +313,11 @@ export function AboutEditor({ refKey }: { refKey: string; onChanged?: () => void
     values: <Repeat c={c} path={['values']} label="Values" noun="Value" max={8} fields={[{ k: 'title', label: 'Name', max: 40, required: true }, { k: 'text', label: 'What it means', max: 320, rows: 2 }]} />,
     vision: <><TextF c={c} path={['vision']} label="Vision" max={600} rows={4} />
       <Field label="Photo beside the vision" hint="Optional. Without one, the page uses the cover photo of a live project."><Photo c={c} path={['visionMediaId']} media={media} pick={setPicking} label="Choose a photo" /></Field></>,
-    next: <p className="muted" style={{ margin: 0 }}>Links to the Strategy &amp; Objectives page.</p>,
+    next: <><p className="muted" style={{ margin: 0 }}>The card that leads to the Strategy &amp; Objectives page.</p>
+      <BText c={c} path={['next', 'title']} def={mv.next?.title ?? ''} label="Card title" max={80} />
+      <BText c={c} path={['next', 'text']} def={mv.next?.text ?? ''} label="Card text" max={200} rows={2} hint="Empty: the number of objectives, the people we serve and where we work." />
+      <BText c={c} path={['next', 'href']} def={mv.next?.href ?? ''} label="Card link" max={200} hint={LINK_HINT} />
+      <ResetTexts c={c} paths={[['next', 'title'], ['next', 'text'], ['next', 'href']]} /></>,
   });
   if (p.key === 'strategy') Object.assign(panels, {
     overview: <TextF c={c} path={['objectivesIntro']} label="Introduction" max={420} rows={4} hint="The large text in the black overview." />,

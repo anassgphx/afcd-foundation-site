@@ -3462,3 +3462,8 @@ html[lang="en"] .nav-lang-cur::before { content: "EN"; } html[lang="fr"] .nav-la
 .pjg-logo .pj-logo:not(.shape-original) .pj-logo-img { width: 100%; max-width: none; object-position: center; padding: 10px !important; box-sizing: border-box; }
 .pjg-logo .pj-logo.shape-circle .pj-logo-img { padding: 16% !important; }
 .pjg-logo .pj-logo.cover:not(.shape-original) .pj-logo-img { object-fit: cover !important; padding: 0 !important; }
+
+/* Events without a poster: no grey placeholder box; the row, the featured event and the overview close up instead. */
+@media (min-width: 768px) { .ev-row.no-pic { grid-template-columns: 96px minmax(0, 1fr) auto; } }
+@media (min-width: 1024px) { .ev-feat.no-pic { grid-template-columns: 220px minmax(0, 1fr); } }
+@media (min-width: 768px) { .evd-ov.no-pic { grid-template-columns: minmax(0, 1fr); } }

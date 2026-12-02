@@ -206,15 +206,17 @@ describe('about pages in the real generator (src/content.py)', () => {
     execFileSync('python3', ['-I', '-c', 'import sys; sys.path.insert(0, "src"); import content as c; c.home_pillars()'], { cwd: REPO, env: { ...process.env, STUDIO_PILLARS_JSON: file, STUDIO_OUT: dir }, stdio: 'pipe' });
     const html = readFileSync(join(dir, 'index.html'), 'utf8');
     const box = html.slice(html.indexOf('id="pillar-explorer"'), html.indexOf('<!-- ============ 6.'));
-    expect(box).toContain('<span class="pl-title">Women &amp; Girls (test)</span>');
-    expect(box).toContain('Test summary.');
+    expect(box).toContain('<span class="pla-title">Women &amp; Girls (test)</span>');
+    expect(box).toContain('<p class="pla-line">Test summary.</p>');
     // programme tags are not edited in Studio: the website keeps its own, whatever pillars.json says
-    // the open card is kept simple (name, one sentence, one button, square photo): no programme list on the homepage
+    // each row is kept simple (number, name, one sentence, project count, one button): no programme list on the homepage
     expect(box).not.toContain('Test programme (fake)'); expect(box).not.toContain('Related projects');
-    expect(box).toMatch(/pl-panel pl-tone-3" data-i="1"/);                                 // the colour chosen in Studio (green)
-    expect(box).toContain('<p class="pl-big lg:mt-auto">Women &amp; Girls (test)</p>');
+    // a pillar without a photo gets a plain tile in the colour chosen in Studio (green), never a placeholder caption
+    expect(box).toContain('<span class="pla-tile" style="--pc:#82E591">');
+    expect(box).not.toContain('Photo</b> ·');
     expect(box).toContain('Explore this pillar');
-    expect((box.match(/class="pl-panel /g) ?? []).length).toBe(pillars.length);
+    expect((box.match(/class="pla-row/g) ?? []).length).toBe(pillars.length);
+    expect(box).toMatch(/<button type="button" class="pla-head" id="pla-head-0" aria-expanded="true" aria-current="true" aria-controls="pla-body-0">/);
   });
 
   it('renders Studio content, escaped, and falls back to the built-in text without about.json', () => {

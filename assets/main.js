@@ -467,57 +467,59 @@
     go(0);
   })();
 
-  /* ---------- Pillars: expanding panel explorer ---------- */
+  /* ---------- Pillars: numbered list beside one photo (#pillar-explorer) ---------- */
+  // Desktop: hovering (after a short intent delay), focusing or clicking a row shows its line, count and link, and its
+  // photo. Phones: every pillar is a card with everything shown, so the rows are not buttons there. No autoplay.
   (function () {
     var root = $('#pillar-explorer'); if (!root) return;
-    var panels = $$('.pl-panel', root), heads = $$('.pl-head', root), hoverT, cur = 0;
-    var fine = window.matchMedia('(hover: hover) and (pointer: fine)');
-    function open(i, focus) {
+    var rows = $$('.pla-row', root), heads = $$('.pla-head', root), pics = $$('.pla-media .pla-pic', root), hoverT, cur = 0;
+    var wide = window.matchMedia('(min-width: 1024px)'), fine = window.matchMedia('(hover: hover) and (pointer: fine)');
+    function show(i, focus) {
       cur = i;
-      panels.forEach(function (p, k) {
-        var on = k === i;
-        p.classList.toggle('is-open', on);
-        heads[k].setAttribute('aria-expanded', String(on));
-        $('.pl-body', p).inert = !on;
+      var on = wide.matches;
+      rows.forEach(function (r, k) {
+        var h = heads[k], act = k === i;
+        r.classList.toggle('is-on', act);
+        if (pics[k]) pics[k].classList.toggle('is-on', act);
+        if (on) {
+          h.removeAttribute('role'); h.removeAttribute('tabindex');
+          h.setAttribute('aria-expanded', String(act)); h.setAttribute('aria-controls', 'pla-body-' + k);
+          if (act) h.setAttribute('aria-current', 'true'); else h.removeAttribute('aria-current');
+          $('.pla-body', r).inert = !act;
+        } else {   // phone: plain headings, every card open
+          h.setAttribute('role', 'none'); h.setAttribute('tabindex', '-1');
+          h.removeAttribute('aria-expanded'); h.removeAttribute('aria-controls'); h.removeAttribute('aria-current');
+          $('.pla-body', r).inert = false;
+        }
       });
       if (focus) heads[i].focus();
     }
     heads.forEach(function (h, i) {
-      h.addEventListener('click', function () { open(i); });
+      h.addEventListener('click', function () { if (wide.matches) show(i); });
+      h.addEventListener('focus', function () { if (wide.matches && cur !== i) show(i); });
       h.addEventListener('keydown', function (e) {
-        var step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
-        if (step) {
-          e.preventDefault();
-          if (doc.dir === 'rtl' && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) step = -step;
-          open((i + step + panels.length) % panels.length, true);
-        }
-        if (e.key === 'Home') { e.preventDefault(); open(0, true); }
-        if (e.key === 'End') { e.preventDefault(); open(panels.length - 1, true); }
+        if (!wide.matches) return;
+        var step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+        if (step) { e.preventDefault(); show((i + step + rows.length) % rows.length, true); }
+        if (e.key === 'Home') { e.preventDefault(); show(0, true); }
+        if (e.key === 'End') { e.preventDefault(); show(rows.length - 1, true); }
       });
     });
-    // Desktop: hovering a panel opens it after a short intent delay
-    panels.forEach(function (p, i) {
-      p.addEventListener('mouseenter', function () {
-        if (!fine.matches || window.innerWidth < 1024) return;
+    // Hover opens a row only when the pointer really moves over its title: opening a row moves the rows below it, and
+    // a row sliding under a still pointer must not open by itself
+    heads.forEach(function (h, i) {
+      h.addEventListener('mousemove', function () {
+        if (!fine.matches || !wide.matches || cur === i) return;
         clearTimeout(hoverT);
-        hoverT = setTimeout(function () { open(i); }, 140);
+        hoverT = setTimeout(function () { show(i); }, 120);
       });
-      p.addEventListener('mouseleave', function () { clearTimeout(hoverT); });
+      h.addEventListener('mouseleave', function () { clearTimeout(hoverT); });
     });
     $$('[data-goto-pillar]').forEach(function (a) {
-      a.addEventListener('click', function () { open(+a.dataset.gotoPillar); });
+      a.addEventListener('click', function () { show(+a.dataset.gotoPillar); });
     });
-    // Previous / next arrows on the open panel; keep focus on the matching arrow of the new panel
-    $$('.pl-step', root).forEach(function (b) {
-      b.addEventListener('click', function () {
-        var step = +b.dataset.step;
-        var next = (cur + step + panels.length) % panels.length;
-        open(next);
-        var same = $('.pl-step[data-step="' + step + '"]', panels[next]);
-        if (same) setTimeout(function () { same.focus({ preventScroll: true }); }, 50);
-      });
-    });
-    open(0);
+    if (wide.addEventListener) wide.addEventListener('change', function () { show(cur); });
+    show(0);
   })();
 
   /* ---------- Stacked projects ---------- */

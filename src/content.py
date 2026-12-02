@@ -1660,7 +1660,10 @@ def project_details():
 
 # ---------------------------------------------------------------- Homepage events list (from EVENTS)
 def home_events():
-    """Writes the homepage's upcoming-events list (up to 3, real events only) between the home-events markers."""
+    """Writes the homepage's events (between the home-events markers) from Studio's events: the 3 soonest upcoming
+    events, topped up with the most recent past ones (marked as past) when fewer than 3 are coming. Each is a card with
+    its date, photo (or a plain tile in its pillar's soft colour), type, pillar, title and place, linking to its page.
+    The "New events will be announced here" note shows only when there are no events at all."""
     idx = OUT / 'index.html'   # the build's own copy of the homepage (src/pages in a live build; a preview's folder otherwise)
     if not idx.exists():
         return
@@ -1668,8 +1671,30 @@ def home_events():
     a, b = '<!-- home-events:start -->', '<!-- home-events:end -->'
     if a not in html or b not in html:
         return
-    up = [e for e in EVENTS if e.get('upcoming') and not ev_sample(e)][:3]
-    inner = (f'<ul class="ev-list mt-8 lg:mt-10">{"".join(event_row(e) for e in up)}\n    </ul>' if up else
+    real = [e for e in EVENTS if not ev_sample(e)]
+    up = sorted((e for e in real if e.get('upcoming')), key=lambda e: e.get('iso') or '')
+    past = sorted((e for e in real if not e.get('upcoming')), key=lambda e: e.get('iso') or '', reverse=True)
+    pick = (up + past)[:3]
+
+    def card(e):
+        pname = next((p[2] for p in PILLARS if p[0] == e.get('pillar')), '')
+        tone = PILLAR_TONE.get(e.get('pillar')) or '#E7E5E4'
+        pic = (media_img(e['poster'], 'evh-img', '(min-width: 1024px) 400px, (min-width: 640px) 50vw, 92vw') if e.get('poster') else
+               f'<span class="evh-tile" style="--pc:{tone}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" '
+               'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/>'
+               '<path d="M3.5 10h17M8 3v4M16 3v4"/></svg></span>')
+        tags = (f'<span class="evh-tag">{e["kind"]}</span>' if e.get('kind') else '') + \
+               (f'<span class="evh-tag evh-pillar"><span class="evh-dot" style="--c:{tone}" aria-hidden="true"></span>{pname}</span>' if pname else '') + \
+               ('' if e.get('upcoming') else '<span class="evh-tag evh-past">Past event</span>')
+        where = f'<p class="evh-where">{ev_ico("pin")}<span>{e["where"]}</span></p>' if e.get('where') else ''
+        return (f'\n      <li class="evh-card{"" if e.get("upcoming") else " is-past"}">'
+                f'\n        <div class="evh-media">{pic}'
+                f'<time class="evh-date" datetime="{e["iso"]}"><span class="evh-day">{e["day"]}</span><span class="evh-mon">{e["mon"]} {e["year"]}</span></time></div>'
+                f'\n        <div class="evh-body"><div class="evh-tags">{tags}</div>'
+                f'<h3 class="evh-title"><a href="{event_file(e)}" class="evh-link">{e["title"]}</a></h3>{where}</div>'
+                '\n      </li>')
+
+    inner = (f'<ul class="evh-grid mt-8 lg:mt-10">{"".join(card(e) for e in pick)}\n    </ul>' if pick else
              '<div class="po-empty mt-8 lg:mt-10"><span class="po-empty-ico" aria-hidden="true"></span><span><span class="block text-[17px] font-semibold tracking-[-0.015em]">New events will be announced here.</span><span class="mt-1 block text-[14.5px] text-ink-dark"><a class="link-arrow" href="events.html">See all events <span class="arr" aria-hidden="true">↗</span></a></span></span></div>')
     new = html[:html.index(a)] + f'{a}\n    {inner}\n    {b}' + html[html.index(b) + len(b):]
     if new != html:
@@ -1721,85 +1746,56 @@ HOME_PILLAR_TONE = {'#FFB2B9': 1, '#A8DDFB': 2, '#82E591': 3, '#FBE38A': 4}
 
 
 def home_pillars():
-    """Writes the homepage pillar explorer (#pillar-explorer) from the live pillars: Studio's when they are published
-    there (src/data/pillars.json), otherwise the ones written above. Number, name, summary, the programmes on the pillar's
-    card, the number of published projects, the photo, the colour and the links all follow the Pillars module."""
+    """Writes the homepage pillars section (#pillar-explorer) from the live pillars: Studio's when they are published there
+    (src/data/pillars.json), otherwise the ones written above. A numbered list (number, name, then for the active row its
+    first sentence, its number of published projects and its link) beside one large photo of the active pillar; a pillar
+    without a photo gets a plain tile in its soft colour with its icon. On phones each pillar is a card. assets/main.js
+    switches the active row on hover, focus or click (no autoplay)."""
     idx = OUT / 'index.html'   # the build's own copy of the homepage (src/pages in a live build; a preview's folder otherwise)
     if not idx.exists():
         return
     html = idx.read_text(encoding='utf-8')
-    rx = re.compile(r'(<div class="pl-wrap[^"]*" id="pillar-explorer">)(.*?)(\n    </div>\n  </div>\n</section>)', re.S)
+    rx = re.compile(r'(<div class="(?:pl-wrap|pla)[^"]*" id="pillar-explorer">)(.*?)(\n    </div>\n  </div>\n</section>)', re.S)
     if not rx.search(html):
         return
-    total = len(PILLARS)
-    proj = {x['name']: x for x in _PROJECT_DATA}
 
-    def ico(slug, lg=False):
+    def ico(slug):
         d = HOME_PILLAR_ICO.get(slug, HOME_PILLAR_ICO['youth-empowerment'])
-        return (f'<span class="pl-ico{" pl-ico-lg" if lg else ""}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" '
-                f'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{d}</svg></span>')
+        return (f'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" '
+                f'stroke-linejoin="round" aria-hidden="true">{d}</svg>')
 
-    def related(name):
-        x = proj.get(name)
-        return f'<li><a href="{x["file"]}" class="pl-rel-i is-link">{name}</a></li>' if x and x.get('file') and x.get('detail') else f'<li><span class="pl-rel-i">{name}</span></li>'
-
-    step = ('<button type="button" class="pl-step" data-step="-1" aria-label="Previous pillar"><svg class="h-4 w-4 rtl:-scale-x-100" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M10 3 5 8l5 5"/></svg></button>'
-            '<button type="button" class="pl-step" data-step="1" aria-label="Next pillar"><svg class="h-4 w-4 rtl:-scale-x-100" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M6 3l5 5-5 5"/></svg></button>')
-    panels = []
-    for i, (slug, _n, t, d, rel) in enumerate(PILLARS):
-        num = f'{i + 1:02d}'
-        tone = HOME_PILLAR_TONE.get((PILLAR_TONE.get(slug) or '').upper(), i % 4 + 1)
-        count = sum(1 for keys in PROJECT_PILLARS.values() if slug in keys)
-        chips = '<li class="pl-chip">Pillar</li>' + (f'<li class="pl-chip">{count} project{"s" if count != 1 else ""}</li>' if count else '')
-        rel_html = ''
-        if rel:
-            rel_html = ('\n              <div class="pl-rel mt-6 lg:mt-5">'
-                        '\n                <p class="text-[11px] font-medium uppercase tracking-[0.16em] text-black/55">Related projects</p>'
-                        f'\n                <ul class="mt-2.5 flex flex-wrap gap-2">{"".join(related(r) for r in rel)}</ul>'
-                        '\n              </div>')
+    def picture(slug, t, sizes):
         img = PILLAR_IMAGE.get(slug)
         if img:
-            # a square (1:1) photo, without a caption: the pillar's name is already the card's title
-            photo = f'<div class="pl-photo relative aspect-square w-full overflow-hidden rounded-[22px]">{media_img(img, "absolute inset-0 h-full w-full", "(min-width: 1024px) 560px, 100vw")}</div>'
-        else:
-            photo = f'<div class="ph pl-photo relative aspect-square w-full rounded-[22px]" style="--ph-line:rgba(0,0,0,.08)"><span class="ph-cap"><b>Photo</b> · {t}</span></div>'
-        file = PILLAR_FILE.get(slug, f'pillars.html#{slug}')
-        # long names (set in Studio) get a smaller title so the card's buttons stay inside the open panel
-        plain_len = len(_html.unescape(re.sub(r'<[^>]+>', '', t)))
-        size = 'md:text-[44px]' if plain_len <= 22 else 'md:text-[38px]' if plain_len <= 30 else 'md:text-[32px]'
-        explore = 'Explore this pillar'
+            return media_img(img, 'pla-img', sizes)
+        # no photo in Studio: the pillar's soft colour and its icon, never a placeholder caption
+        return f'<span class="pla-tile" style="--pc:{PILLAR_TONE.get(slug) or "#E7E5E4"}">{ico(slug)}</span>'
+
+    rows, pics = [], []
+    for i, (slug, _n, t, d, _rel) in enumerate(PILLARS):
+        num = f'{i + 1:02d}'
+        on = i == 0
+        cur = ' aria-current="true"' if on else ''
+        count = sum(1 for keys in PROJECT_PILLARS.values() if slug in keys)
+        count_txt = f'{count} project{"s" if count != 1 else ""}' if count else ''
         m1 = re.match(r'(.{30,}?[.!?])(\s|$)', ' '.join(_html.unescape(re.sub(r'<[^>]+>', '', d or '')).split()))
-        lead = _esc(m1.group(1)) if m1 else d   # the first sentence only; the pillar page has the rest
-        is_open = ' is-open' if i == 0 else ''
-        expanded = 'true' if i == 0 else 'false'
-        panels.append(
-            f'\n      <div class="pl-panel pl-tone-{tone}{is_open}" data-i="{i}">'
-            '\n        <h3 class="pl-h">'
-            f'\n          <button type="button" class="pl-head" id="pl-head-{i}" aria-expanded="{expanded}" aria-controls="pl-body-{i}">'
-            f'\n            <span class="pl-num tabular-nums">{num}</span>'
-            f'\n            {ico(slug)}'
-            f'\n            <span class="pl-title">{t}</span>'
-            '\n            <span class="pl-plus" aria-hidden="true"></span>'
-            '\n          </button>'
-            '\n        </h3>'
-            f'\n        <div class="pl-body" id="pl-body-{i}" role="region" aria-labelledby="pl-head-{i}">'
-            # the open card says one thing: the pillar, one sentence, one way in, and a square photo
-            '\n          <div class="pl-content grid h-full gap-6 p-5 pt-0 md:p-8 lg:grid-cols-12 lg:gap-10 lg:p-10">'
-            '\n            <div class="flex min-w-0 flex-col lg:col-span-6 xl:col-span-5">'
-            f'\n              <div class="hidden items-center gap-3 lg:flex"><span class="text-[26px] font-medium tabular-nums">{num}</span>{ico(slug, True)}</div>'
-            f'\n              <p class="pl-big{" is-long" if plain_len > 22 else ""} lg:mt-auto">{t}</p>'
-            f'\n              <p class="pl-one">{lead}</p>'
-            '\n              <div class="mt-7 lg:mt-8">'
-            f'\n                <a href="{file}" class="pc-btn">{explore} <span class="pc-arr" aria-hidden="true">→</span></a>'
-            '\n              </div>'
-            '\n            </div>'
-            '\n            <div class="pl-media lg:col-span-6 xl:col-span-7">'
-            f'\n              {photo}'
-            '\n            </div>'
-            '\n          </div>'
-            '\n        </div>'
-            '\n      </div>')
-    new = rx.sub(lambda m: m.group(1) + ''.join(panels) + m.group(3), html, count=1)
+        lead = _esc(m1.group(1)) if m1 else d
+        file = PILLAR_FILE.get(slug, f'pillars.html#{slug}')
+        rows.append(
+            f'\n      <li class="pla-row{" is-on" if on else ""}" data-i="{i}">'
+            f'\n        <div class="pla-pic pla-pic-m">{picture(slug, t, "(max-width: 1023px) 92vw, 0px")}</div>'
+            f'\n        <h3 class="pla-h"><button type="button" class="pla-head" id="pla-head-{i}" aria-expanded="{"true" if on else "false"}"{cur} aria-controls="pla-body-{i}">'
+            f'<span class="pla-num tabular-nums">{num}</span><span class="pla-title">{t}</span>'
+            '<span class="pla-arr" aria-hidden="true">→</span></button></h3>'
+            f'\n        <div class="pla-body" id="pla-body-{i}" role="region" aria-labelledby="pla-head-{i}">'
+            f'<p class="pla-line">{lead}</p>'
+            + (f'<p class="pla-count">{count_txt}</p>' if count_txt else '')
+            + f'<a href="{file}" class="pc-btn pla-go">Explore this pillar <span class="pc-arr" aria-hidden="true">→</span></a></div>'
+            '\n      </li>')
+        pics.append(f'\n        <div class="pla-pic{" is-on" if on else ""}" data-i="{i}">{picture(slug, t, "(min-width: 1024px) 48vw, 0px")}</div>')
+    inner = (f'\n      <ol class="pla-list">{"".join(rows)}\n      </ol>'
+             f'\n      <div class="pla-media" aria-hidden="true">{"".join(pics)}\n      </div>')
+    new = rx.sub(lambda m: '<div class="pla mt-8 lg:mt-10" id="pillar-explorer">' + inner + m.group(3), html, count=1)
     if new != html:
         idx.write_text(new, encoding='utf-8')
 

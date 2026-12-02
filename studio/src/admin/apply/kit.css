@@ -94,5 +94,8 @@
 @media (max-width: 1320px) { .cw-tabs.apk-tabs a:not(.on) .apk-tab-ico { display: none; } .cw-tabs.apk-tabs a:not(.on) { padding: 0 12px; } }
 @media (max-width: 640px) { .cw-tabs.apk-tabs a { padding: 0 10px 0 6px; } .cw-tabs.apk-tabs a:not(.on) { padding: 0 10px; } }
 
+/* a card title with an icon chip (ChipTitle) */
+.apk-ct { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
+
 /* analytics: the stat cards replace .an-kpis (bar colours live in analytics.css) */
 .an-kpis-w .apk-stats-w { margin-bottom: 0; }

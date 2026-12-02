@@ -417,7 +417,7 @@ export function createApp(db: DB, cfg: Config, opts: { runner?: BuildRunner; goo
     const p = await AB.loadAbout(db, c.req.param('ref'));
     const ids = p.content ? AB.contentMediaIds(p.key, p.content) : [];
     const mediaRows = ids.length ? await db.select().from(t.media).where(inArray(t.media.id, ids)) : [];
-    return c.json({ ...p, draft: undefined, meta: AB.ABOUT_META[p.key], route: prettyPath(AB.ABOUT_META[p.key].file, pillarStems(cfg.siteRoot)), media: mediaRows.map(withUrl), problems: await AB.aboutProblems(db, p), history: await AB.aboutHistory(db, p.id), context: { ...(await AB.aboutContext(db)), sections: AB.sectionDefaults(cfg)[p.key] ?? {} } });
+    return c.json({ ...p, draft: undefined, meta: AB.ABOUT_META[p.key], route: prettyPath(AB.ABOUT_META[p.key].file, pillarStems(cfg.siteRoot)), media: mediaRows.map(withUrl), problems: await AB.aboutProblems(db, p), history: await AB.aboutHistory(db, p.id), context: { ...(await AB.aboutContext(db)), sections: AB.sectionDefaults(cfg)[p.key] ?? {}, texts: AB.textDefaults(cfg) } });
   });
   // live canvas of the unsaved working copy (nothing written to the site)
   api.post('/about/:ref/canvas', perm('about.read'), bodyLimit({ maxSize: 512 * 1024, onError: () => { throw new AppError(422, 'The page is too large.'); } }), async (c) => {

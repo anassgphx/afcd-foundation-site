@@ -11,6 +11,7 @@ import type { Config } from '../../config.ts';
 import { siteUrls } from '../pages/render.ts';
 import { aboutEntries } from './render.ts';
 import { ABOUT_META, type AboutKey } from './service.ts';
+import { fillSiteTopbar } from '../../topbar.ts';
 
 const run = promisify(execFile);
 
@@ -43,7 +44,7 @@ export async function aboutCanvas(db: DB, cfg: Config, key: AboutKey, content: R
     const head = part('head').replace('{{title}}', `${ABOUT_META[key].title} · AFCD Studio`).replace('{{description}}', '')
       .replace('<head>', '<head>\n<base href="/studio/site/">').replace('</head>', `${CANVAS_CSS}\n</head>`);
     // every image loads at once: lazy loading inside a scaled, scrolled iframe can leave sections empty
-    return [head.trimEnd(), '<body class="font-sans">', mark(part('header')).trimEnd(), `<main id="main" data-page="${active}">${body}</main>`, mark(part('footer')).trimEnd(), '</body></html>'].join('\n')
+    return [head.trimEnd(), '<body class="font-sans">', fillSiteTopbar(cfg, mark(part('header'))).trimEnd(), `<main id="main" data-page="${active}">${body}</main>`, mark(part('footer')).trimEnd(), '</body></html>'].join('\n')
       .replace(/\sloading="lazy"/g, ' loading="eager"').replace(/^[\s\S]*$/, siteUrls);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }

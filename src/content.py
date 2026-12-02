@@ -1661,8 +1661,9 @@ def project_details():
 # ---------------------------------------------------------------- Homepage events list (from EVENTS)
 def home_events():
     """Writes the homepage's events (between the home-events markers) from Studio's events: the 3 soonest upcoming
-    events, topped up with the most recent past ones (marked as past) when fewer than 3 are coming. Each is a card with
-    its date, photo (or a plain tile in its pillar's soft colour), type, pillar, title and place, linking to its page.
+    events, topped up with the most recent past ones (marked as past) when fewer than 3 are coming. Each is a row with
+    its date, a small photo (or a plain tile), title, then type, pillar and place on one quiet line; the whole row links to
+    its page.
     The "New events will be announced here" note shows only when there are no events at all."""
     idx = OUT / 'index.html'   # the build's own copy of the homepage (src/pages in a live build; a preview's folder otherwise)
     if not idx.exists():
@@ -1676,25 +1677,26 @@ def home_events():
     past = sorted((e for e in real if not e.get('upcoming')), key=lambda e: e.get('iso') or '', reverse=True)
     pick = (up + past)[:3]
 
-    def card(e):
+    def row(e):
+        # one event as a full-width row that is a single link: date, small picture, title, a quiet line of tags and place, arrow
         pname = next((p[2] for p in PILLARS if p[0] == e.get('pillar')), '')
         tone = PILLAR_TONE.get(e.get('pillar')) or '#E7E5E4'
-        pic = (media_img(e['poster'], 'evh-img', '(min-width: 1024px) 400px, (min-width: 640px) 50vw, 92vw') if e.get('poster') else
-               f'<span class="evh-tile" style="--pc:{tone}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" '
+        pic = (media_img(e['poster'], 'evh-img', '(min-width: 768px) 120px, 84px') if e.get('poster') else
+               '<span class="evh-tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" '
                'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/>'
                '<path d="M3.5 10h17M8 3v4M16 3v4"/></svg></span>')
-        tags = (f'<span class="evh-tag">{e["kind"]}</span>' if e.get('kind') else '') + \
-               (f'<span class="evh-tag evh-pillar"><span class="evh-dot" style="--c:{tone}" aria-hidden="true"></span>{pname}</span>' if pname else '') + \
-               ('' if e.get('upcoming') else '<span class="evh-tag evh-past">Past event</span>')
-        where = f'<p class="evh-where">{ev_ico("pin")}<span>{e["where"]}</span></p>' if e.get('where') else ''
-        return (f'\n      <li class="evh-card{"" if e.get("upcoming") else " is-past"}">'
-                f'\n        <div class="evh-media">{pic}'
-                f'<time class="evh-date" datetime="{e["iso"]}"><span class="evh-day">{e["day"]}</span><span class="evh-mon">{e["mon"]} {e["year"]}</span></time></div>'
-                f'\n        <div class="evh-body"><div class="evh-tags">{tags}</div>'
-                f'<h3 class="evh-title"><a href="{event_file(e)}" class="evh-link">{e["title"]}</a></h3>{where}</div>'
-                '\n      </li>')
+        meta = ''.join(x for x in (
+            f'<span>{e["kind"]}</span>' if e.get('kind') else '',
+            f'<span><span class="evh-dot" style="--c:{tone}" aria-hidden="true"></span>{pname}</span>' if pname else '',
+            '' if e.get('upcoming') else '<span class="evh-past">Past event</span>',
+            f'<span class="evh-where">{ev_ico("pin")}{e["where"]}</span>' if e.get('where') else '') if x)
+        return (f'\n      <li class="evh-row{"" if e.get("upcoming") else " is-past"}"><a class="evh-link" href="{event_file(e)}">'
+                f'<time class="evh-date" datetime="{e["iso"]}"><span class="evh-day">{e["day"]}</span><span class="evh-mon">{e["mon"]} {e["year"]}</span></time>'
+                f'<span class="evh-pic" aria-hidden="true">{pic}</span>'
+                f'<span class="evh-body"><h3 class="evh-title">{e["title"]}</h3><span class="evh-meta">{meta}</span></span>'
+                '<span class="evh-arr" aria-hidden="true">→</span></a></li>')
 
-    inner = (f'<ul class="evh-grid mt-8 lg:mt-10">{"".join(card(e) for e in pick)}\n    </ul>' if pick else
+    inner = (f'<ul class="evh-list mt-8 lg:mt-10">{"".join(row(e) for e in pick)}\n    </ul>' if pick else
              '<div class="po-empty mt-8 lg:mt-10"><span class="po-empty-ico" aria-hidden="true"></span><span><span class="block text-[17px] font-semibold tracking-[-0.015em]">New events will be announced here.</span><span class="mt-1 block text-[14.5px] text-ink-dark"><a class="link-arrow" href="events.html">See all events <span class="arr" aria-hidden="true">↗</span></a></span></span></div>')
     new = html[:html.index(a)] + f'{a}\n    {inner}\n    {b}' + html[html.index(b) + len(b):]
     if new != html:

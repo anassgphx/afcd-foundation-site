@@ -33,7 +33,7 @@ const UI: Record<string, Record<Lng, string>> = {
   trkMsgWithdrawn: { en: 'This application was withdrawn.', fr: 'Cette candidature a été retirée.', ar: 'تم سحب هذا الطلب.' },
   trkSent: { en: 'Sent on {date}', fr: 'Envoyée le {date}', ar: 'أُرسل في {date}' }, trkAsk: { en: 'Questions? Write to {email}.', fr: 'Des questions ? Écrivez à {email}.', ar: 'أسئلة؟ راسلنا على {email}.' },
   yes: { en: 'Yes', fr: 'Oui', ar: 'نعم' }, no: { en: 'No', fr: 'Non', ar: 'لا' }, choose: { en: 'Choose…', fr: 'Choisir…', ar: 'اختر…' },
-  optional: { en: 'optional', fr: 'facultatif', ar: 'اختياري' }, remove: { en: 'Remove', fr: 'Retirer', ar: 'إزالة' }, uploading: { en: 'Uploading…', fr: 'Envoi…', ar: 'جارٍ الرفع…' },
+  optional: { en: 'Optional', fr: 'Facultatif', ar: 'اختياري' }, typeHere: { en: 'Write your answer here…', fr: 'Écrivez votre réponse ici…', ar: 'اكتب إجابتك هنا…' }, chars: { en: '{n} / {m} characters', fr: '{n} / {m} caractères', ar: '{n} / {m} حرفًا' }, remove: { en: 'Remove', fr: 'Retirer', ar: 'إزالة' }, uploading: { en: 'Uploading…', fr: 'Envoi…', ar: 'جارٍ الرفع…' },
   linkTitle: { en: 'Continue on another device', fr: 'Continuer sur un autre appareil', ar: 'المتابعة على جهاز آخر' },
   linkText: { en: 'We email you a link that works once, for 72 hours. The email does not contain your answers.', fr: 'Nous vous envoyons un lien valable une fois, pendant 72 heures. L’e-mail ne contient pas vos réponses.', ar: 'نرسل إليك رابطًا صالحًا مرة واحدة لمدة 72 ساعة. لا يحتوي البريد على إجاباتك.' },
   send: { en: 'Email me a link', fr: 'M’envoyer un lien', ar: 'أرسل لي رابطًا' }, email: { en: 'Email', fr: 'E-mail', ar: 'البريد الإلكتروني' },
@@ -120,6 +120,22 @@ function boot() {
   const clear = () => { while (root.firstChild) root.removeChild(root.firstChild); root.setAttribute('dir', lang === 'ar' ? 'rtl' : 'ltr'); root.setAttribute('lang', lang); };
   const status = h('p', { className: 'ap-save', role: 'status', 'aria-live': 'polite' });
   const banner = (text: string, tone: 'info' | 'warn' | 'bad' = 'info', action?: HTMLElement) => h('div', { className: `ap-msg ap-${tone}`, role: tone === 'bad' ? 'alert' : 'status' }, h('p', {}, text), action);
+  /** A label written in two languages in one line ("Why are you applying? / لماذا…"): the language being read comes first,
+   *  the other one on a quieter second line. Text with one language (or two Latin ones) is shown as it is. */
+  const AR = /[\u0600-\u06FF]/, LATIN = /[A-Za-z]/;
+  function biParts(text: string): [string, string] | null {
+    for (const sep of [' / ', ' · ', ' | ', ' – ', ' - ']) {
+      const i = text.lastIndexOf(sep); if (i < 0) continue;
+      const left = text.slice(0, i).trim(), right = text.slice(i + sep.length).trim();
+      if (!left || !right) continue;
+      const lAr = AR.test(left) && !LATIN.test(left.replace(/PUM|AFCD/g, '')), rAr = AR.test(right) && !LATIN.test(right.replace(/PUM|AFCD/g, ''));
+      if (LATIN.test(left) && rAr && !AR.test(left)) return lang === 'ar' ? [right, left] : [left, right];
+      if (LATIN.test(right) && lAr && !AR.test(right)) return lang === 'ar' ? [left, right] : [right, left];
+    }
+    return null;
+  }
+  const bi = (text: string) => { const b = biParts(text); return b ? [h('span', { className: 'ap-main' }, b[0]), h('span', { className: 'ap-alt', dir: 'auto' }, b[1])] : [text]; };
+  const mainOf = (text: string) => biParts(text)?.[0] ?? text;
   const fmtDate = (iso: string | null) => (iso ? new Intl.DateTimeFormat(lang === 'ar' ? 'ar-MA' : lang === 'fr' ? 'fr-FR' : 'en-GB', { timeZone: embedded.timeZone, dateStyle: 'long', timeStyle: 'short' }).format(new Date(iso)) : '');
 
   async function call<T>(method: string, path: string, body?: unknown, form?: FormData): Promise<T> {
@@ -250,7 +266,7 @@ function boot() {
     const idx = Math.max(0, ev.path.indexOf(p.id)), total = ev.path.length + (def.settings.reviewStep ? 1 : 0);
     const langs = def.settings.languages.length > 1 ? h('div', { className: 'ap-langs', role: 'group', 'aria-label': 'Language' }, ...def.settings.languages.map((l) => h('button', { type: 'button', className: `ap-lang${l === lang ? ' on' : ''}`, 'aria-pressed': l === lang ? 'true' : 'false', lang: l, onclick: () => { lang = l; scheduleSave(); render(); } }, l === 'en' ? 'English' : l === 'fr' ? 'Français' : 'العربية'))) : null;
     const bar = h('div', { className: 'ap-progress', role: 'progressbar', 'aria-valuemin': 1, 'aria-valuemax': total, 'aria-valuenow': idx + 1, 'aria-label': u('step', { n: idx + 1, m: total }) }, h('span', { style: `width:${Math.round(((idx + 1) / total) * 100)}%` }));
-    const heading = h('h3', { className: 'ap-page-title', tabindex: '-1' }, t(p.title, lang));
+    const heading = h('h3', { className: 'ap-page-title', tabindex: '-1' }, ...bi(t(p.title, lang)));
     const steps = stepList(ev.path, idx);
     const summary = h('div', { className: 'ap-summary' });
     const msgs = h('div', { className: 'ap-msgs' });
@@ -264,7 +280,7 @@ function boot() {
       for (const f of p.fields) {
         const v = views.get(f.id)!;
         v.wrap.hidden = !e2.visibleFields.has(f.id);
-        if (v.req) v.req.textContent = e2.required.has(f.id) ? ' *' : ` (${u('optional')})`;
+        if (v.req) { const r = e2.required.has(f.id); v.req.textContent = r ? '' : u('optional'); v.req.hidden = r; v.wrap.querySelector('input:not([type=radio]):not([type=checkbox]),select,textarea,[role=radiogroup],[role=group]')?.setAttribute('aria-required', String(r)); }
         if (v.out) { const x = e2.values[f.id]; v.out.textContent = x === undefined ? '—' : `${Number(x).toLocaleString(lang === 'ar' ? 'ar-MA' : lang === 'fr' ? 'fr-FR' : 'en-GB', { maximumFractionDigits: f.config?.decimals ?? 2 })}${f.config?.unit ? ` ${f.config.unit}` : ''}`; }
       }
       msgs.replaceChildren(...e2.messages.filter((m) => !m.page || m.page === p.id).map((m) => banner(t(m.text, lang), m.tone === 'warning' ? 'warn' : 'info')));
@@ -286,17 +302,18 @@ function boot() {
       if (!n && !def.settings.reviewStep) return void submit();
       scheduleSave(); render(); focusTitle();
     }
-    put(h('div', { className: 'ap-pagehead' }, h('div', { className: 'ap-head' }, h('p', { className: 'ap-step' }, u('step', { n: idx + 1, m: total })), langs), bar, steps, heading,
-      p.description ? h('p', { className: 'ap-page-desc' }, t(p.description, lang)) : null), summary, msgs, fields,
-      h('div', { className: 'ap-nav' }, back, h('span', { className: 'ap-sp' }), status, next), resumeBox());
+    put(h('section', { className: 'ap-sheet' }, bar,
+      h('div', { className: 'ap-pagehead' }, h('div', { className: 'ap-head' }, h('p', { className: 'ap-step' }, u('step', { n: idx + 1, m: total })), langs), steps, heading,
+        p.description ? h('p', { className: 'ap-page-desc' }, t(p.description, lang)) : null), summary, msgs, fields,
+      h('div', { className: 'ap-nav' }, back, h('span', { className: 'ap-sp' }), status, next)), resumeBox());
     refresh();
   }
   /** The wizard's steps by name: done ones ticked, the current one highlighted; the review step last when the form has one. */
   function stepList(path: string[], at: number) {
-    const names = path.map((pid) => t(def.pages.find((x) => x.id === pid)?.title, lang));
+    const names = path.map((pid) => mainOf(t(def.pages.find((x) => x.id === pid)?.title, lang)));
     if (def.settings.reviewStep) names.push(u('reviewStep'));
     if (names.length < 2) return null;
-    return h('ol', { className: 'ap-steps' }, ...names.map((n, i) => h('li', { className: i < at ? 'done' : i === at ? 'on' : '', 'aria-current': i === at ? 'step' : undefined },
+    return h('ol', { className: 'ap-steps' }, ...names.map((n, i) => h('li', { className: i < at ? 'done' : i === at ? 'on' : '', 'aria-current': i === at ? 'step' : undefined, title: n || undefined },
       h('span', { className: 'ap-steps-n', 'aria-hidden': 'true' }, i < at ? '✓' : String(i + 1)), h('span', { className: 'ap-steps-t' }, n || `${i + 1}`))));
   }
   const focusTitle = () => { (root.querySelector('.ap-page-title') as HTMLElement | null)?.focus(); root.scrollIntoView({ block: 'start', behavior: 'smooth' }); };
@@ -307,7 +324,7 @@ function boot() {
     const help = f.help && t(f.help, lang) ? h('p', { className: 'ap-help', id: `${id}-help` }, t(f.help, lang)) : null;
     const describedby = [help ? `${id}-help` : '', `${id}-err`].filter(Boolean).join(' ');
     const req = FIELD_TYPES[f.type].input && f.type !== 'consent' ? h('span', { className: 'ap-req' }) : null;
-    const label = h('label', { className: 'ap-label', for: id, id: `${id}-l` }, t(f.label, lang), req);
+    const lp = bi(t(f.label, lang)); const label = h('label', { className: 'ap-label', for: id, id: `${id}-l` }, lp[0], req, ...lp.slice(1));
     const set = (v: unknown) => { if (v === null || v === '' || (Array.isArray(v) && !v.length)) delete answers[f.id]; else answers[f.id] = v as never; changed(); };
     const val = answers[f.id];
     let control: HTMLElement | null = null, out: HTMLElement | null = null, extra: HTMLElement | null = null;
@@ -317,13 +334,18 @@ function boot() {
         control = h('input', { id, className: 'ap-input', type: f.type === 'email' ? 'email' : f.type === 'phone' ? 'tel' : f.type === 'url' ? 'url' : 'text', maxlength: c.maxLength ?? 300, placeholder: ph, 'aria-describedby': describedby, autocomplete: f.type === 'email' ? 'email' : f.type === 'phone' ? 'tel' : f.id === 'full_name' ? 'name' : 'off', value: typeof val === 'string' ? val : '' });
         control.addEventListener('input', (e) => set((e.target as HTMLInputElement).value)); break;
       case 'long_text':
-        control = h('textarea', { id, className: 'ap-input', rows: a.rows ?? 5, maxlength: c.maxLength ?? 5000, placeholder: ph, 'aria-describedby': describedby }, typeof val === 'string' ? val : '');
+        control = h('textarea', { id, className: 'ap-input', rows: a.rows ?? 5, maxlength: c.maxLength ?? 5000, placeholder: ph ?? u('typeHere'), 'aria-describedby': describedby }, typeof val === 'string' ? val : '');
         control.addEventListener('input', (e) => set((e.target as HTMLTextAreaElement).value));
         if (c.minWords || c.maxWords) {
           // a live word count next to the box, in the applicant's language
           const counter = h('p', { className: 'ap-words', 'aria-live': 'polite' });
           const show = () => { const n = wordCount((control as HTMLTextAreaElement).value); const ok = (!c.minWords || n >= c.minWords) && (!c.maxWords || n <= c.maxWords);
             counter.textContent = u('words', { n, r: c.minWords && c.maxWords ? `${c.minWords}–${c.maxWords}` : c.maxWords ? `≤ ${c.maxWords}` : `≥ ${c.minWords}` }); counter.classList.toggle('ok', ok && n > 0); };
+          control.addEventListener('input', show); show(); extra = counter;
+        } else {
+          // no word limits: a quiet character count, so the size of the box says nothing about the length wanted
+          const counter = h('p', { className: 'ap-words ap-chars' }); const max = c.maxLength ?? 5000;
+          const show = () => { counter.textContent = u('chars', { n: (control as HTMLTextAreaElement).value.length, m: max }); };
           control.addEventListener('input', show); show(); extra = counter;
         }
         break;
@@ -378,7 +400,7 @@ function boot() {
           sel.addEventListener('change', () => { if (sel.value === '__other') { box!.hidden = false; set(box!.value.trim() ? box!.value : null); box!.focus(); } else { if (box) box.hidden = true; set(sel.value || null); } });
           control = box ? h('div', { className: 'ap-other-wrap' }, sel, box) : sel;
         } else {
-          const radios: HTMLElement[] = opts.map((o) => { const r = h('input', { type: 'radio', name: id, value: o.value, checked: val === o.value }); r.addEventListener('change', () => set(o.value)); return h('label', { className: 'ap-choice' }, r, h('span', {}, t(o.label, lang))); });
+          const radios: HTMLElement[] = opts.map((o) => { const r = h('input', { type: 'radio', name: id, value: o.value, checked: val === o.value }); r.addEventListener('change', () => set(o.value)); return h('label', { className: 'ap-choice' }, r, h('span', {}, ...bi(t(o.label, lang)))); });
           if (c.allowOther) {
             const r = h('input', { type: 'radio', name: id, value: '__other', checked: !!own }) as HTMLInputElement;
             const box = otherBox((v) => { r.checked = true; set(v.trim() ? v : null); });
@@ -395,7 +417,7 @@ function boot() {
         const cur = new Set(all.filter((x) => opts.some((o) => o.value === x)));
         let own = all.find((x) => !opts.some((o) => o.value === x)) ?? '', ownOn = !!own;
         const push = () => set([...cur, ...(ownOn && own.trim() ? [own] : [])]);
-        const boxes: HTMLElement[] = opts.map((o) => { const x = h('input', { type: 'checkbox', value: o.value, checked: cur.has(o.value) }); x.addEventListener('change', (e) => { if ((e.target as HTMLInputElement).checked) cur.add(o.value); else cur.delete(o.value); push(); }); return h('label', { className: 'ap-choice' }, x, h('span', {}, t(o.label, lang))); });
+        const boxes: HTMLElement[] = opts.map((o) => { const x = h('input', { type: 'checkbox', value: o.value, checked: cur.has(o.value) }); x.addEventListener('change', (e) => { if ((e.target as HTMLInputElement).checked) cur.add(o.value); else cur.delete(o.value); push(); }); return h('label', { className: 'ap-choice' }, x, h('span', {}, ...bi(t(o.label, lang)))); });
         if (c.allowOther) {
           const x = h('input', { type: 'checkbox', value: '__other', checked: ownOn }) as HTMLInputElement;
           const box = h('input', { type: 'text', className: 'ap-input ap-other-input', maxlength: 200, placeholder: u('otherPh'), value: own, 'aria-label': `${t(f.label, lang)}: ${u('otherPh')}` }) as HTMLInputElement;

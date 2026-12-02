@@ -1,0 +1,162 @@
+/* AFCD Apply → Overview (apply/Overview.tsx). Own prefix `apo-`. Studio tokens (studio.css); colour only as soft
+   tints and icon chips. Each tone sets --c (text/icon, AA on --cb and on white), --cb (tint) and --bar (bars, ≥3:1). */
+.apo { container-type: inline-size; display: grid; gap: 22px; }
+.apo > .page-h { margin-bottom: 0; }
+.apo :where(a):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.apo-t-info { --c: var(--info); --cb: var(--info-bg); --bar: #2563EB; --edge: #BFDBFE; }
+.apo-t-warn { --c: var(--warn); --cb: #FEF9E7; --bar: #D97706; --edge: #FDE68A; }
+.apo-t-violet { --c: var(--violet); --cb: var(--violet-bg); --bar: #7C3AED; --edge: #DDD6FE; }
+.apo-t-ok { --c: var(--ok); --cb: var(--ok-bg); --bar: #16A34A; --edge: #BBF7D0; }
+.apo-t-bad { --c: var(--bad); --cb: var(--bad-bg); --bar: #DC2626; --edge: #FECACA; }
+.apo-t-teal { --c: #0F766E; --cb: #F0FDFA; --bar: #0D9488; --edge: #99F6E4; }
+.apo-t-neutral { --c: var(--ink-2); --cb: var(--sunken); --bar: #A8A29E; --edge: var(--line); }
+
+/* section titles */
+.apo-sec { display: grid; gap: 12px; }
+.apo-sec-h { display: flex; align-items: baseline; gap: 10px; margin: 0; font-size: 12px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.apo-sec-h small { font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--muted); }
+
+/* icon chip and pill */
+.apo-ico { display: inline-grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 9px; background: var(--cb); color: var(--c); box-shadow: inset 0 0 0 1px var(--edge); }
+.apo-ico svg { width: 17px; height: 17px; }
+.apo-ico.sm { width: 26px; height: 26px; border-radius: 7px; }
+.apo-ico.sm svg { width: 14px; height: 14px; }
+.apo-pill { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 9px; border-radius: 999px; background: var(--cb); color: var(--c); box-shadow: inset 0 0 0 1px var(--edge); font-size: 11.5px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.apo-pill svg { width: 12px; height: 12px; }
+
+/* headline numbers: four equal cards, 2 × 2 when narrow */
+.apo-hero { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.apo-kpi { position: relative; display: flex; flex-direction: column; gap: 8px; height: 100%; padding: 14px 16px 14px; overflow: hidden; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); color: var(--ink); text-decoration: none; transition: border-color .15s, box-shadow .15s, transform .15s; }
+.apo-kpi::before { content: ''; position: absolute; inset: 0 0 auto; height: 3px; background: var(--bar); opacity: .85; }
+.apo-kpi:hover { border-color: var(--edge); box-shadow: var(--shadow); }
+.apo-kpi-top { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.apo-kpi-l { font-size: 12.5px; font-weight: 550; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.apo-kpi > b { font-size: 30px; line-height: 1.05; font-weight: 680; letter-spacing: -.025em; font-variant-numeric: tabular-nums; }
+.apo-kpi small { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.apo-kpi small em { font-style: normal; font-weight: 650; color: var(--c); }
+.apo-meter { display: block; height: 6px; border-radius: 999px; background: var(--cb); box-shadow: inset 0 0 0 1px var(--edge); overflow: hidden; }
+.apo-meter i { display: block; height: 100%; min-width: 0; border-radius: 999px; background: var(--bar); transition: width .4s ease; }
+
+/* acceptance rate + needs attention */
+.apo-row { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); align-items: stretch; }
+.apo-panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); min-width: 0; overflow: hidden; }
+.apo-ph { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 46px; padding: 8px 10px 8px 16px; border-bottom: 1px solid var(--line); }
+.apo-ph h2 { display: flex; align-items: center; gap: 9px; margin: 0; font-size: 13.5px; font-weight: 620; }
+.apo-rate { display: flex; flex-direction: column; }
+.apo-rate-b { flex: 1; display: flex; align-items: center; gap: 18px; padding: 16px; }
+.apo-ring { --p: 0; flex: none; width: 96px; height: 96px; border-radius: 50%; display: grid; place-items: center;
+  background: conic-gradient(#16A34A calc(var(--p) * 1%), var(--ok-bg) 0); box-shadow: inset 0 0 0 1px #BBF7D0; }
+.apo-ring span { display: grid; place-items: center; width: 74px; height: 74px; border-radius: 50%; background: var(--surface); font-size: 21px; font-weight: 680; letter-spacing: -.02em; font-variant-numeric: tabular-nums; color: var(--ok); }
+.apo-ring.is-empty { background: var(--sunken); box-shadow: inset 0 0 0 1px var(--line); }
+.apo-ring.is-empty span { color: var(--muted); }
+.apo-rate-t { display: grid; gap: 3px; min-width: 0; }
+.apo-rate-t b { font-size: 14px; font-weight: 620; }
+.apo-rate-t > small { font-size: 12.5px; color: var(--muted); }
+.apo-split { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 3px; font-size: 12px; color: var(--ink-2); }
+.apo-split li { display: flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
+.apo-split i { width: 8px; height: 8px; border-radius: 2px; background: var(--bar); }
+
+.apo-att { list-style: none; margin: 0; padding: 6px; display: grid; gap: 4px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.apo-att a { display: flex; align-items: center; gap: 11px; height: 100%; padding: 10px 12px; border-radius: var(--r-sm); text-decoration: none; color: var(--ink); border: 1px solid transparent; transition: background-color .15s, border-color .15s; }
+.apo-att a:hover { background: var(--sunken); border-color: var(--line); }
+.apo-att a.is-on { background: var(--cb); border-color: var(--edge); }
+.apo-att a.apo-t-neutral .apo-ico { color: var(--muted); }
+.apo-att-t { display: grid; gap: 1px; flex: 1; min-width: 0; }
+.apo-att-t span { font-size: 13px; font-weight: 550; }
+.apo-att-t small { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.apo-att b { font-size: 20px; font-weight: 680; font-variant-numeric: tabular-nums; color: var(--muted); }
+.apo-att a.is-on small { color: var(--ink-2); }
+.apo-att a.is-on b, .apo-att a.is-on .apo-att-t span { color: var(--c); }
+
+/* calls lifecycle: five steps in a row, one row each when narrow */
+.apo-flow { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; grid-template-columns: repeat(5, minmax(0, 1fr));
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
+.apo-flow li { min-width: 0; position: relative; }
+.apo-flow li + li { border-left: 1px solid var(--line); }
+.apo-flow li + li::before { content: ''; position: absolute; z-index: 1; left: -6px; top: 50%; width: 10px; height: 10px; margin-top: -5px; transform: rotate(45deg);
+  background: var(--surface); border-top: 1px solid var(--line-strong); border-right: 1px solid var(--line-strong); }
+.apo-step { display: flex; flex-direction: column; gap: 4px; height: 100%; padding: 14px 16px 14px 20px; color: var(--ink); text-decoration: none; transition: background-color .15s; }
+.apo-step:hover { background: var(--sunken); }
+.apo-step.is-on { background: linear-gradient(180deg, var(--cb), var(--surface) 85%); box-shadow: inset 0 3px 0 var(--bar); }
+.apo-step-l { display: flex; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 550; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.apo-step-l i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--bar); }
+.apo-step b { font-size: 26px; line-height: 1.1; font-weight: 680; letter-spacing: -.02em; font-variant-numeric: tabular-nums; color: var(--muted); }
+.apo-step.is-on b { color: var(--c); }
+.apo-step small { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* two columns of panels; each column stacks, so there are no gaps */
+.apo-cols { display: grid; gap: 16px; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+.apo-stack { display: grid; gap: 16px; min-width: 0; align-content: start; }
+.apo-stack:empty { display: none; }
+.apo-stack > .card { margin: 0; }
+.apo-charts .ap-chart { padding: 16px 18px; }
+.apo-charts .ap-h { padding: 0; border: 0; }
+.apo-charts .ap-trend i { background: #93C5FD; }
+.apo-charts .ap-trend span:hover i { background: #1D4ED8; }
+.apo-charts .ap-bar { background: var(--info-bg); }
+.apo-charts .ap-bar i { background: #2563EB; }
+
+.apo-list, .apo-feed { list-style: none; margin: 0; padding: 0; }
+.apo-li { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 11px 16px; }
+.apo-list > li + li, .apo-feed > li + li { border-top: 1px solid var(--line); }
+.apo-li-main { display: grid; gap: 3px; min-width: 0; }
+.apo-li-main a { color: var(--ink); font-size: 13.5px; font-weight: 560; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.apo-li-main a:hover { text-decoration: underline; }
+.apo-li-main small { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 11.5px; color: var(--muted); }
+.apo-li-end { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; flex: none; text-align: right; }
+.apo-li-end small { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+
+/* deadlines: countdown + window progress */
+.apo-dl .apo-li { padding-bottom: 6px; }
+.apo-count { display: inline-flex; align-items: baseline; gap: 5px; padding: 4px 10px; border-radius: 9px; background: var(--cb); color: var(--c); box-shadow: inset 0 0 0 1px var(--edge); white-space: nowrap; }
+.apo-count b { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.apo-count span { font-size: 11.5px; font-weight: 600; }
+.apo-dl-bar { display: grid; gap: 5px; padding: 0 16px 12px; }
+.apo-dl-bar small { font-size: 11.5px; color: var(--muted); }
+
+/* activity: timeline dots in the new status's colour, from → to badges */
+.apo-feed > li { position: relative; display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 11px 16px 11px 34px; }
+.apo-feed > li::before { content: ''; position: absolute; left: 15px; top: 16px; width: 9px; height: 9px; border-radius: 50%; background: var(--bar); box-shadow: 0 0 0 3px var(--cb); }
+.apo-feed > li + li::after { content: ''; position: absolute; left: 19px; top: -10px; height: 22px; width: 1px; background: var(--line); }
+.apo-move { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+.apo-move .badge { height: 20px; font-size: 11px; }
+.apo-who { font-weight: 550; color: var(--ink-2) !important; }
+
+@container (max-width: 980px) {
+  .apo-step { padding: 12px 10px 12px 16px; }
+  .apo-step b { font-size: 22px; }
+  .apo-att { grid-template-columns: 1fr; }
+  .apo-kpi { padding: 13px 14px; }
+  .apo-kpi-top { gap: 8px; }
+  .apo-kpi-top .apo-ico { width: 28px; height: 28px; }
+  .apo-kpi-l { white-space: normal; line-height: 1.25; }
+  .apo-kpi > b { font-size: 26px; }
+  .apo-kpi small, .apo-step small, .apo-step-l { white-space: normal; line-height: 1.3; }
+  .apo-step-l { align-items: flex-start; } .apo-step-l i { margin-top: 4px; }
+  .apo-ring { width: 84px; height: 84px; } .apo-ring span { width: 64px; height: 64px; font-size: 18px; }
+  .apo-rate-b { gap: 14px; }
+}
+@container (max-width: 700px) {
+  .apo-hero { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .apo-row { grid-template-columns: 1fr; }
+  .apo-att { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .apo-cols { grid-template-columns: 1fr; }
+}
+@container (max-width: 640px) {
+  .apo-flow { grid-template-columns: 1fr; }
+  .apo-flow li + li { border-left: 0; border-top: 1px solid var(--line); }
+  .apo-flow li + li::before { display: none; }
+  .apo-step { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'l b' 's b'; align-items: center; column-gap: 12px; padding: 11px 14px; }
+  .apo-step-l { grid-area: l; } .apo-step b { grid-area: b; } .apo-step small { grid-area: s; }
+  .apo-step.is-on { background: linear-gradient(90deg, var(--cb), var(--surface) 80%); box-shadow: inset 3px 0 0 var(--bar); }
+}
+@container (max-width: 560px) {
+  .apo-att { grid-template-columns: 1fr; }
+  .apo-kpi { padding: 12px; }
+  .apo-kpi small { white-space: normal; }
+  .apo-li-main a { white-space: normal; }
+  .apo .ap-bycall th.sr-only, .apo .ap-bar-cell { display: none; }
+  .apo .ap-bycall td:first-child { width: 50%; }
+}
+@media (prefers-reduced-motion: reduce) { .apo-kpi, .apo-meter i { transition: none; } }

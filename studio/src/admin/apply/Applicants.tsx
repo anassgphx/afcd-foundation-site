@@ -12,6 +12,7 @@ import { ShortlistStage, DecisionStage } from './Selection.tsx';
 import { ResponsesTable } from './Responses.tsx';
 import { DeleteCall, PurgeCall } from './Calls.tsx';
 import './submissions.css';
+import { Stats, thumbTone, type Tone } from './kit.tsx';
 
 export const STAGES: { key: string; label: string; statuses: string[]; hint: string }[] = [
   { key: 'all', label: 'All', statuses: [], hint: '' },
@@ -60,12 +61,12 @@ export function ApplicantsPage() {
   const tab = TABS.some((t) => t[0] === st.status) ? st.status : 'all';
   const shown = base.filter(TABS.find((t) => t[0] === tab)![2]);
   const tot = (f: (c: Counts) => number) => shown.reduce((n, r) => n + (by[r.id] ? f(by[r.id]) : 0), 0);
-  const kpis: [string, number, string][] = [
-    ['Applicants', tot((c) => c.total), `in ${shown.length} call${shown.length === 1 ? '' : 's'}`], ['New', tot((c) => sum(c, ['submitted'])), 'not looked at yet'],
-    ['In review', tot((c) => sum(c, REVIEW)), 'eligibility, reviews, shortlist'], ['Selected', tot((c) => sum(c, ['selected'])), 'decision approved'], ['Drafts', tot((c) => c.drafts), 'started, not submitted'],
+  const kpis: [string, number, string, Tone, string][] = [
+    ['Applicants', tot((c) => c.total), `in ${shown.length} call${shown.length === 1 ? '' : 's'}`, 'info', 'users'], ['New', tot((c) => sum(c, ['submitted'])), 'not looked at yet', 'warn', 'bell'],
+    ['In review', tot((c) => sum(c, REVIEW)), 'eligibility, reviews, shortlist', 'violet', 'eye'], ['Selected', tot((c) => sum(c, ['selected'])), 'decision approved', 'ok', 'checkcircle'], ['Drafts', tot((c) => c.drafts), 'started, not submitted', 'neutral', 'edit'],
   ];
   const columns: Column<CallRow>[] = [
-    { key: 'call', header: 'Call', sort: (r) => r.title, render: (r) => <div className="dt-main"><span className={`dt-thumb${r.thumb?.kind === 'logo' ? ' cl-logo' : ''}`}>{r.thumb ? <img src={r.thumb.url} alt="" loading="lazy" /> : <Icon n="spark" />}</span><span className="min-w-0"><Link className="title" to={`/studio/apply/calls/${r.id}/applicants`}>{r.title}</Link>
+    { key: 'call', header: 'Call', sort: (r) => r.title, render: (r) => <div className="dt-main"><span className={`dt-thumb${r.thumb?.kind === 'logo' ? ' cl-logo' : ''}${r.thumb ? '' : ` ${thumbTone(r.status)}`}`}>{r.thumb ? <img src={r.thumb.url} alt="" loading="lazy" /> : <Icon n="spark" />}</span><span className="min-w-0"><Link className="title" to={`/studio/apply/calls/${r.id}/applicants`}>{r.title}</Link>
       <span className="sub"><span className="mono">{r.reference}</span>{r.projectName ? ` · ${r.projectName}` : r.pillarName ? ` · ${r.pillarName}` : ''}</span></span></div> },
     { key: 'status', header: 'Status', hideBelow: 700, sort: (r) => r.status, render: (r) => <CallBadge s={r.status} /> },
     { key: 'deadline', header: 'Deadline', hideBelow: 1000, sort: (r) => r.closesAt ?? '9999', render: (r) => <span className="sub ap-nowrap">{r.closesAt ? inZone(r.closesAt, r.timeZone, false) : '—'}</span> },
@@ -83,7 +84,7 @@ export function ApplicantsPage() {
   ];
   return <>
     <div className="page-h"><div><h1>Applicants</h1><p>Everyone who applied, call by call. Open a call to review its applications.</p></div></div>
-    {rows && rows.length > 0 && <div className="ap-kpis apg-kpis">{kpis.map(([l, n, sub]) => <div key={l} className="ap-kpi"><span>{l}</span><b>{n.toLocaleString('en-GB')}</b><small>{sub}</small></div>)}</div>}
+    {rows && rows.length > 0 && <Stats label="Applicants" items={kpis.map(([label, n, sub, tone, icon]) => ({ label, n: n.toLocaleString('en-GB'), sub, tone, icon }))} />}
     <section className="card">
       <ListToolbar tabs={TABS.map(([k, l, f]) => [k, l, base.filter(f).length])} value={tab} onChange={(v) => set('status', v)} q={st.q} setQ={(v) => set('q', v)} placeholder="Search calls or projects" />
       {!rows ? <TableSkeleton /> : <DataTable id="apply-applicants" rows={shown} total={base.length} rowKey={(r) => r.id} columns={columns} initialSort={{ key: 'total', dir: 'asc' }}

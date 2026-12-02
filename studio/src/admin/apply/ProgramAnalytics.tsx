@@ -9,6 +9,7 @@ import { programsReport } from './reports.ts';
 import './analytics.css';
 import './program-analytics.css';
 import { ChartSwitch, Pie, SERIES, colourOf } from './Pie.tsx';
+import { Stats } from './kit.tsx';
 
 type Call = { id: string; reference: string; title: string; status: string; places: number | null; applications: number; selected: number };
 type Prog = { key: string; name: string; places: number; calls: Call[]; applications: number; eligible: number; selected: number; decided: number; acceptance: number | null; meanScore: number | null };
@@ -64,12 +65,13 @@ export function ProgramAnalyticsPage() {
       <button type="button" className="btn btn-sm" onClick={() => d && programsReport(d, range === 'all' ? 'All time' : range === 'year' ? `This year (since 1 January ${new Date().getFullYear()})` : range === '12m' ? 'The last 12 months' : `From ${from || 'the start'} to ${to || 'today'}`, LANG)}>Report (PDF)</button>
     </section>
 
-    <div className="an-kpis pa-kpis">
-      <div className="an-kpi"><span>Applications</span><b>{t.applications}</b><small>across {t.calls} call{t.calls === 1 ? '' : 's'}</small></div>
-      <div className="an-kpi"><span>People</span><b>{t.uniqueApplicants}</b><small>{t.repeatApplicants ? `${t.repeatApplicants} applied to more than one call` : 'nobody applied twice'}</small></div>
-      <div className="an-kpi"><span>Selected</span><b>{t.selected}</b><small>{pct(t.acceptance)} of {t.decided} decided</small></div>
-      <div className="an-kpi"><span>Eligible</span><b>{t.applications ? pct(t.eligible / t.applications) : '—'}</b><small>{t.eligible} confirmed eligible</small></div>
-      <div className="an-kpi"><span>Mean score</span><b>{t.meanScore === null ? '—' : t.meanScore.toFixed(1)}</b><small>{t.meanScore === null ? 'No final review yet' : 'out of 100, final reviews'}</small></div>
+    <div className="pa-kpis"><Stats label="Totals" items={[
+      { label: 'Applications', n: t.applications, sub: `across ${t.calls} call${t.calls === 1 ? '' : 's'}`, tone: 'info', icon: 'inbox' },
+      { label: 'People', n: t.uniqueApplicants, sub: t.repeatApplicants ? `${t.repeatApplicants} applied to more than one call` : 'nobody applied twice', tone: 'violet', icon: 'users' },
+      { label: 'Selected', n: t.selected, sub: `${pct(t.acceptance)} of ${t.decided} decided`, tone: 'ok', icon: 'checkcircle', meter: (t.acceptance ?? 0) * 100 },
+      { label: 'Eligible', n: t.applications ? pct(t.eligible / t.applications) : '—', sub: `${t.eligible} confirmed eligible`, tone: 'teal', icon: 'check', meter: t.applications ? (t.eligible / t.applications) * 100 : 0 },
+      { label: 'Mean score', n: t.meanScore === null ? '—' : t.meanScore.toFixed(1), sub: t.meanScore === null ? 'No final review yet' : 'out of 100, final reviews', tone: 'warn', icon: 'spark', meter: t.meanScore ?? 0 },
+    ]} />
     </div>
 
     {intake && intake.length > 0 && <section className="card an-card"><header><h3>Calls taking applications</h3><small>Applications against each call’s target, and where the pace leads by the deadline</small></header>

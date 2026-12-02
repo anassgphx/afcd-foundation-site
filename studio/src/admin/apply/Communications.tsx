@@ -8,6 +8,7 @@ import { Loading } from '../pages/Dashboard.tsx';
 import { APP_STATUS } from './Submissions.tsx';
 import './evaluation.css';
 import { OUTCOMES } from '../../server/modules/apply/stages.ts';
+import { Stats } from './kit.tsx';
 
 const errText = (e: unknown) => (e instanceof ApiError && e.details?.length ? `${e.message} ${e.details.map((d) => d.message).join(' ')}` : (e as Error).message);
 type Msg = { id: string; kind: string; toEmail: string; subject: string; status: string; attempts: number; lastError: string | null; sentAt: string | null; createdAt: string; nextAttemptAt: string; reference: string; submissionId: string };
@@ -104,13 +105,26 @@ function AutoStageSetting({ callId, onEditText }: { callId: string; onEditText: 
 
 export function MessagesTable({ callId, submissionId }: { callId?: string; submissionId?: string }) {
   const toast = useToast();
-  const [rows, setRows] = useState<Msg[] | null>(null); const [status, setStatus] = useState(''); const [open, setOpen] = useState<null | { to: string; subject: string; body: string; lastError: string | null }>(null);
-  const load = useCallback(() => api<Msg[]>(`/apply/messages?${new URLSearchParams(Object.entries({ call: callId ?? '', submission: submissionId ?? '', status }).filter(([, v]) => v)).toString()}`).then(setRows).catch((e) => { setRows([]); toast(e.message, true); }), [callId, submissionId, status]);
+  const [all, setAll] = useState<Msg[] | null>(null); const [rows, setRows] = useState<Msg[] | null>(null); const [status, setStatus] = useState(''); const [open, setOpen] = useState<null | { to: string; subject: string; body: string; lastError: string | null }>(null);
+  // the cards count the newest emails of every status; a picked status is filtered on the server, so older ones show too
+  const q = (st: string) => api<Msg[]>(`/apply/messages?${new URLSearchParams(Object.entries({ call: callId ?? '', submission: submissionId ?? '', status: st }).filter(([, v]) => v)).toString()}`);
+  const load = useCallback(() => Promise.all([q(''), status ? q(status) : null]).then(([a, f]) => { setAll(a); setRows(f ?? a); })
+    .catch((e) => { setAll([]); setRows([]); toast(e.message, true); }), [callId, submissionId, status]);
   useEffect(() => { void load(); }, [load]);
   const act = async (id: string, a: 'retry' | 'cancel') => { try { await post(`/apply/messages/${id}/${a}`); toast(a === 'retry' ? 'Queued again.' : 'Cancelled.'); await load(); } catch (e) { toast(errText(e), true); } };
-  if (!rows) return <Loading />;
+  if (!all || !rows) return <Loading />;
+  const more = all.length >= 500 ? '+' : '';
+  const count = (...s: string[]) => `${all.filter((m) => s.includes(m.status)).length}${more}`;
+  const pick = (s: string) => setStatus(status === s ? '' : s);
   return <>
-    {!submissionId && <div className="ev-pad ap-row"><select className="select ev-pick" value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Status"><option value="">Every status</option>{Object.entries(STATUS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select><button className="btn btn-sm" onClick={() => void load()}>Refresh</button></div>}
+    {!submissionId && <div className="ev-pad cm-stats"><Stats label="Emails by status" items={[
+      { label: 'Waiting to send', n: count('queued', 'sending'), sub: 'In the queue, retried automatically', tone: 'warn', icon: 'clock', on: status === 'queued', onClick: () => pick('queued') },
+      { label: 'Sent', n: count('sent'), sub: 'Accepted by the email server', tone: 'ok', icon: 'send', on: status === 'sent', onClick: () => pick('sent') },
+      { label: 'Failed', n: count('failed'), sub: 'Can be retried', tone: 'bad', icon: 'alert', on: status === 'failed', onClick: () => pick('failed') },
+      { label: 'Cancelled', n: count('cancelled'), sub: 'Will not be sent', tone: 'neutral', icon: 'x', on: status === 'cancelled', onClick: () => pick('cancelled') },
+    ]} />
+      <div className="ap-row cm-stats-bar"><span className="muted">{status ? `Showing ${rows.length} · ${STATUS[status] ?? status}` : `${all.length}${more} email${all.length === 1 ? '' : 's'}`}</span>
+        {status && <button className="btn btn-sm btn-ghost" onClick={() => setStatus('')}>Show all</button>}<button className="btn btn-sm" onClick={() => void load()}>Refresh</button></div></div>}
     {!rows.length ? <p className="sb-empty">No emails{status ? ' with this status' : ''} yet.</p> : <div className="sb-scroll"><table className="table sb-table"><thead><tr><th>Email</th>{!submissionId && <th>Application</th>}<th>Status</th><th className="r">When</th><th /></tr></thead><tbody>
       {rows.map((m) => <tr key={m.id}><td><button className="linkish" onClick={async () => setOpen(await api(`/apply/messages/${m.id}`))}>{m.subject}</button><small>{KIND[m.kind]} · {m.toEmail}</small></td>
         {!submissionId && <td><Link to={`/studio/apply/applicants/${m.submissionId}`} className="mono sb-ref">{m.reference}</Link></td>}

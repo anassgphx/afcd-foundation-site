@@ -10,6 +10,7 @@ import { DataTable, EmptyState, ListToolbar, TableSkeleton, useUrlState, type Co
 import { MediaPicker, type MediaItem } from '../pages/Media.tsx';
 import { Loading } from '../pages/Dashboard.tsx';
 import { CALL_STATUS, CALL_TYPES, CallBadge, ZONES, inZone, relative, typeLabel } from './shared.tsx';
+import { Stats, thumbTone, type Tone } from './kit.tsx';
 
 const slugify = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[’']/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80);
 const RELEASED = ['scheduled', 'open', 'paused', 'closed', 'under_evaluation', 'completed'];
@@ -23,6 +24,9 @@ const GROUPS: [string, string, (s: string) => boolean][] = [
   ['in_review', 'In review', (s) => s === 'in_review'], ['draft', 'Drafts', (s) => s === 'draft' || s === 'changes_requested'],
   ['closed', 'Closed', (s) => ['closed', 'under_evaluation', 'completed'].includes(s)], ['archived', 'Archived', (s) => s === 'archived'],
 ];
+// the cards above the list, in the order a call moves; clicking one filters the list (again: back to All)
+const STAGE_STATS: [string, Tone, string, string][] = [['draft', 'neutral', 'edit', 'Being prepared'], ['in_review', 'info', 'eye', 'Awaiting approval'],
+  ['scheduled', 'violet', 'calendar', 'Opening on their date'], ['open', 'ok', 'rocket', 'Accepting applications'], ['closed', 'teal', 'archive', 'Closed or being assessed']];
 // links from the overview use plain statuses
 const groupOf = (k: string) => (k === 'under_evaluation' ? 'closed' : GROUPS.some((g) => g[0] === k) ? k : 'all');
 
@@ -41,7 +45,7 @@ export function CallsList() {
   const now = Date.now();
   // no per-column CSV: the export is the server's (role-checked and recorded in the audit log)
   const columns: Column<Row>[] = [
-    { key: 'title', header: 'Call', sort: (r) => r.title, render: (r) => <div className="dt-main"><span className={`dt-thumb${r.thumb?.kind === 'logo' ? ' cl-logo' : ''}`}>{r.thumb ? <img src={r.thumb.url} alt="" loading="lazy" /> : <Icon n="spark" />}</span><span className="min-w-0">
+    { key: 'title', header: 'Call', sort: (r) => r.title, render: (r) => <div className="dt-main"><span className={`dt-thumb${r.thumb?.kind === 'logo' ? ' cl-logo' : ''}${r.thumb ? '' : ` ${thumbTone(r.status)}`}`}>{r.thumb ? <img src={r.thumb.url} alt="" loading="lazy" /> : <Icon n="spark" />}</span><span className="min-w-0">
       <Link className="title" to={`/studio/apply/calls/${r.id}`}>{r.title}</Link><span className="sub"><span className="mono">{r.reference}</span>{[r.pillarName, r.location].filter(Boolean).map((x) => ` · ${x}`).join('')}</span></span></div> },
     { key: 'type', header: 'Type', hideBelow: 900, filter: { type: 'set', title: 'Type', get: (r) => r.callType, label: typeLabel }, sort: (r) => typeLabel(r.callType), render: (r) => <span className="pill">{typeLabel(r.callType)}</span> },
     { key: 'status', header: 'Status', filter: { type: 'set', title: 'Status', get: (r) => r.status, label: (v) => CALL_STATUS[v] ?? v }, sort: (r) => r.status, render: (r) => <CallBadge s={r.status} /> },
@@ -65,6 +69,10 @@ export function CallsList() {
         <Link className="btn" to="/studio/apply/calls/templates"><Icon n="book" />Form templates</Link>
         {can('apply.call.manage') && <button className="btn btn-primary" onClick={() => set('new', '1')}><Icon n="plus" />New call</button>}
       </div></div>
+    {rows && rows.length > 0 && <Stats label="Calls by stage" items={STAGE_STATS.map(([k, tone, icon, sub]) => {
+      const n = tabs.find((t) => t[0] === k)![2];
+      return { key: k, label: tabs.find((t) => t[0] === k)![1], n, sub, tone, icon, on: tab === k, onClick: () => set('status', tab === k ? 'all' : k) };
+    })} />}
     <section className="card ap-calls">
       <ListToolbar tabs={tabs} value={tab} onChange={(v) => set('status', v)} q={st.q} setQ={(v) => set('q', v)} placeholder="Search calls or references" />
       {!rows ? <TableSkeleton /> : <DataTable id="apply-calls" rows={shown} total={base.length} rowKey={(r) => r.id} columns={columns} initialSort={{ key: 'closes', dir: 'asc' }}

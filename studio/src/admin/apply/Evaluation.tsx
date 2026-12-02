@@ -10,6 +10,7 @@ import { FIELD_TYPES, evaluate, optionLabel, t } from '../../server/modules/appl
 import { APP_STATUS, EligBadge } from './Submissions.tsx';
 import './evaluation.css';
 import { StatusBadge } from './badges.tsx';
+import { Empty, Stats } from './kit.tsx';
 
 type Criterion = { id: string; label: string; description?: string; weight: number; min: number; max: number; commentRequired?: boolean };
 type Settings = { mode: 'single' | 'double' | 'committee' | 'panel' | 'consensus'; reviewersPerApplication: number; blind: boolean; disagreementPoints: number };
@@ -44,8 +45,8 @@ export function MyReviewsPage() {
   const list = (rows ?? []).filter((r) => (show === 'done') === isDone(r));
   return <>
     <div className="page-h"><div><h1>My reviews</h1><p>Applications assigned to you. Opening one first asks whether you have a conflict of interest. Final reviews are locked.</p></div></div>
-    {!rows ? <Loading /> : !rows.length ? <section className="card ap-empty"><Icon n="check" /><div><b>Nothing assigned to you</b><p>When a manager assigns you applications to review, they appear here.</p></div></section> : <>
-      <div className="ap-kpis mr-kpis">{([['To do', todo, 'open'], ['Started', started, 'open'], ['Finished', done, 'done']] as const).map(([l, n, k]) => <button key={l} type="button" className={`ap-kpi${show === k ? ' on' : ''}`} onClick={() => setShow(k)}><span>{l}</span><b>{n}</b></button>)}</div>
+    {!rows ? <Loading /> : !rows.length ? <Empty icon="checkcircle" tone="ok" title="Nothing assigned to you">When a manager assigns you applications to review, they appear here.</Empty> : <>
+      <Stats label="My reviews" items={([['To do', todo, 'open', 'warn', 'clock', 'Not started yet'], ['Started', started, 'open', 'info', 'edit', 'Draft saved or in progress'], ['Finished', done, 'done', 'ok', 'checkcircle', 'Final or conflict declared']] as const).map(([label, n, k, tone, icon, sub]) => ({ label, n, sub, tone, icon, on: show === k, onClick: () => setShow(k) }))} />
       <section className="card">
         <div className="ev-bar"><div className="in-tabs ev-tabs" role="tablist">{([['open', `To finish (${todo + started})`], ['done', `Finished (${done})`]] as const).map(([k, l]) => <button key={k} role="tab" aria-selected={show === k} className={show === k ? 'on' : ''} onClick={() => setShow(k)}>{l}</button>)}</div></div>
         {!list.length ? <p className="sb-empty">{show === 'open' ? 'All done. Nothing left to review.' : 'No finished reviews yet.'}</p> :

@@ -15,6 +15,8 @@ import './workspace.css';
 
 import { CallHeader, CallTabs, type CallHead, type CallTab } from './CallHeader.tsx';
 import { RetentionCard } from './Retention.tsx';
+import { Stats, type Tone } from './kit.tsx';
+import { BAR, STAGES as STAGE_DEFS } from '../../server/modules/apply/stages.ts';
 export { CallTabs, type CallTab };
 type Summary = CallHead & { receiptEnabled?: boolean; maxApplications: number | null; onePerEmail: boolean; allowEdits: boolean };
 type Counts = { status: Record<string, number>; total: number; drafts: number };
@@ -74,15 +76,14 @@ function CallOverview({ c }: { c: Summary }) {
   const decided = stageCount(counts, ['selected', 'waitlisted', 'not_selected']) ?? 0;
   const pipe = STAGES.filter((s) => !['all', 'withdrawn'].includes(s.key));
   const max = Math.max(1, ...pipe.map((s) => stageCount(counts, s.statuses) ?? 0));
-  const tiles: [string, number, string, string][] = counts ? [
-    ['Applications', counts.total, '/applicants', counts.status.submitted ? `${counts.status.submitted} not looked at yet` : 'All looked at'],
-    ['Drafts', counts.drafts, '', 'Started, not submitted'],
-    ['In review', stageCount(counts, ['under_evaluation']) ?? 0, '/applicants?stage=review', 'With reviewers'],
-    ['Decided', decided, '/applicants?stage=decision', 'Selected, waitlisted or not selected'],
+  const tiles: [string, number, string, string, Tone, string][] = counts ? [
+    ['Applications', counts.total, '/applicants', counts.status.submitted ? `${counts.status.submitted} not looked at yet` : 'All looked at', 'info', 'inbox'],
+    ['Drafts', counts.drafts, '', 'Started, not submitted', 'neutral', 'edit'],
+    ['In review', stageCount(counts, ['under_evaluation']) ?? 0, '/applicants?stage=review', 'With reviewers', 'violet', 'eye'],
+    ['Decided', decided, '/applicants?stage=decision', 'Selected, waitlisted or not selected', 'ok', 'checkcircle'],
   ] : [];
   return <div className="cw-grid">
-    {tiles.length > 0 && <div className="ap-kpis cw-kpis">{tiles.map(([l, n, to, sub]) => to ? <Link key={l} to={`${base(c.id)}${to}`} className="ap-kpi"><span>{l}</span><b>{n}</b><small>{sub}</small></Link>
-      : <div key={l} className="ap-kpi"><span>{l}</span><b>{n}</b><small>{sub}</small></div>)}</div>}
+    {tiles.length > 0 && <div className="cw-kpis"><Stats label="This call" items={tiles.map(([label, n, to, sub, tone, icon]) => ({ label, n, sub, tone, icon, to: to ? `${base(c.id)}${to}` : undefined }))} /></div>}
     <section className="card cw-card">
       <header className="ap-h"><h2>Setup</h2><span className="muted">{left ? `${left} step${left === 1 ? '' : 's'} left` : 'Ready'}</span></header>
       <ul className="cw-checks">{checks.map((x) => <li key={x.label} className={x.done ? 'done' : x.optional ? 'opt' : 'todo'}>
@@ -93,7 +94,7 @@ function CallOverview({ c }: { c: Summary }) {
       <header className="ap-h"><h2>Pipeline</h2><Link to={`${base(c.id)}/applicants`} className="btn btn-ghost btn-sm">Open applicants</Link></header>
       {counts.total === 0 ? <p className="muted cw-pad">No applications yet. They appear here as applicants submit.</p> :
         <ul className="cw-pipe">{pipe.map((s) => { const n = stageCount(counts, s.statuses) ?? 0; return <li key={s.key}><Link to={`${base(c.id)}/applicants?stage=${s.key}`}>{s.label}</Link>
-          <span className="cw-bar" aria-hidden="true"><span style={{ width: `${Math.round((n / max) * 100)}%` }} /></span><b>{n}</b></li>; })}</ul>}
+          <span className="cw-bar" aria-hidden="true"><span style={{ width: `${Math.round((n / max) * 100)}%`, background: BAR[STAGE_DEFS[s.statuses[0] as keyof typeof STAGE_DEFS]?.tone ?? 'neutral'] }} /></span><b>{n}</b></li>; })}</ul>}
     </section>}
     <SubmissionSettings c={c} received={counts?.total ?? null} />
     <RetentionCard callId={c.id} />

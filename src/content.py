@@ -2153,7 +2153,7 @@ def event_row(e, compact=False):
     act = (f'<a href="{event_file(e)}" class="ev-act">View details <span aria-hidden="true">↗</span></a>' if e['upcoming']
            else f'<a href="{event_file(e)}" class="ev-act is-past">Event recap <span aria-hidden="true">↗</span></a>')
     return f'''
-      <li class="ev-row{' is-past' if not e['upcoming'] else ''}" data-when="{state.lower()}">
+      <li class="ev-row{' is-past' if not e['upcoming'] else ''}{'' if e.get('poster') else ' no-pic'}" data-when="{state.lower()}">
         <time class="ev-date" datetime="{e['iso']}"><span class="ev-day">{e['day']}</span><span class="ev-mon">{e['mon']} {e['year']}</span></time>
         <div class="min-w-0 flex-1">
           <div class="flex flex-wrap items-center gap-2"><span class="ev-kind">{e['kind']}</span><span class="ev-pillar"><span class="pj-dot" style="--c:#111"></span>{pname}</span>{ev_badge(e)}</div>
@@ -2162,7 +2162,7 @@ def event_row(e, compact=False):
           {'' if compact else f'<p class="mt-1.5 max-w-[62ch] text-[14.5px] leading-relaxed text-ink-dark">{e["desc"]}</p>'}
           <p class="ev-meta mt-3"><span>{ev_ico('pin')}{e['where']}</span><span>{ev_ico('clock')}{e['time']}</span></p>
         </div>
-        <div class="ev-poster" aria-hidden="true">{ev_poster(e, 'aspect-square w-full rounded-[16px]', '96px', 'Poster', '#E6E6E6')}</div>
+        {f'<div class="ev-poster" aria-hidden="true">{ev_poster(e, "aspect-square w-full rounded-[16px]", "96px")}</div>' if e.get('poster') else ''}
         {act}
       </li>'''
 
@@ -2179,7 +2179,7 @@ def events():
     rows = ''.join(event_row(e) for e in up + past)
     next_html = (f'''<section id="next" class="pt-8 lg:pt-10">
   <div class="wrap">
-    <article class="ev-feat">
+    <article class="ev-feat{'' if feat.get('poster') else ' no-pic'}">
       <div class="ev-feat-date"><span class="label text-white/55">{'Next event' if feat['upcoming'] else 'Latest event'}</span><span class="ev-feat-day">{feat['day']}</span><span class="text-[15px] font-medium">{feat['mon']} {feat['year']}</span><span class="mt-auto text-[13px] text-white/55">{feat['time']}</span></div>
       <div class="flex min-w-0 flex-col p-6 md:p-9">
         <div class="flex flex-wrap items-center gap-2"><span class="ev-kind">{feat['kind']}</span><span class="ev-pillar"><span class="pj-dot" style="--c:#111"></span>{pname}</span>{ev_badge(feat)}</div>
@@ -2191,7 +2191,7 @@ def events():
           <a href="{event_file(feat)}" class="link-arrow">View details {ARR}</a>
         </div>
       </div>
-      <div class="ev-feat-photo">{ev_poster(feat, 'aspect-square w-full rounded-[22px]')}</div>
+      {f'<div class="ev-feat-photo">{ev_poster(feat, "aspect-square w-full rounded-[22px]")}</div>' if feat.get('poster') else ''}
     </article>
   </div>
 </section>''' if feat else '')
@@ -2290,7 +2290,9 @@ def events():
 
         # -- main column blocks, numbered in order
         blocks = []
-        poster = f'<div class="evd-ov-poster">{ev_poster(e, "aspect-square w-full rounded-[24px]", "(min-width:1024px) 400px, 100vw")}</div>'
+        # the poster only when the event has one (no grey placeholder box otherwise)
+        poster = (f'<div class="evd-ov-poster">{ev_poster(e, "aspect-square w-full rounded-[24px]", "(min-width:1024px) 400px, 100vw")}</div>'
+                  if e.get('poster') or sample else '')
         if sample:
             outcomes = ['Lorem ipsum dolor sit amet, consectetur adipiscing elit.', 'Vestibulum id ligula porta felis euismod semper.',
                         'Cras mattis consectetur purus sit amet fermentum.', 'Aenean lacinia bibendum nulla sed consectetur.']
@@ -2318,8 +2320,8 @@ def events():
                    dict(q='Is the venue accessible?', a='Aenean lacinia bibendum nulla sed consectetur. Sample answer.')]
         else:
             body_html = (e.get('bodyHtml') or '').strip()
-            ov = (f'<div class="evd-ov"><div><h3 class="evd-ov-h">Overview</h3><div class="na-prose" style="margin-top:16px">{body_html}</div></div>{poster}</div>' if body_html
-                  else f'<div class="evd-ov is-solo">{poster}</div>')
+            ov = (f'<div class="evd-ov{"" if poster else " no-pic"}"><div><h3 class="evd-ov-h">Overview</h3><div class="na-prose" style="margin-top:16px">{body_html}</div></div>{poster}</div>' if body_html
+                  else (f'<div class="evd-ov is-solo">{poster}</div>' if poster else ''))
             about_html = ov
             extra = []
             if e.get('audience'):
@@ -2329,7 +2331,8 @@ def events():
             speakers = e.get('speakers') or []
             faq = e.get('faq') or []
 
-        blocks.append(('About This Event', 'What to <span class="sh-soft">expect.</span>', f'<div class="mt-8">{about_html}</div>', 'about', False))
+        if about_html:
+            blocks.append(('About This Event', 'What to <span class="sh-soft">expect.</span>', f'<div class="mt-8">{about_html}</div>', 'about', False))
         blocks.extend((lab, t, c, bid, False) for lab, t, c, bid in extra)
         if agenda:
             tl = ''.join(f'''<li><span class="evd-tl-time">{x.get('time', '')}</span><span class="evd-tl-rail" aria-hidden="true"></span><div class="evd-tl-body"><p class="text-[16px] font-semibold tracking-[-0.015em]">{x.get('title', '')}</p>{f'<p class="mt-1 text-[14px] leading-relaxed text-ink-dark">{x["text"]}</p>' if x.get('text') else ''}</div></li>''' for x in agenda)

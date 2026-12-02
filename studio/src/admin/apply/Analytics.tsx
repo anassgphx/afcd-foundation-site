@@ -14,6 +14,7 @@ import { ChartSwitch, Pie, colourOf } from './Pie.tsx';
 import { IntakePanel } from './Monitoring.tsx';
 import { AnswersDialog, CardMenu, CrossView, type CardQ } from './CardExtras.tsx';
 import './cardextras.css';
+import { Stats } from './kit.tsx';
 
 type Leaf = { key: string; op: string; value?: string | number | string[]; value2?: string | number };
 type Group = { all: Leaf[] };
@@ -122,11 +123,12 @@ export function CallAnalytics({ callId }: { callId: string }) {
     <IntakePanel callId={callId} />
 
     {/* the call at a glance */}
-    <div className="an-kpis">
-      <div className="an-kpi"><span>Applications</span><b>{d.total.toLocaleString('en-GB')}</b><small>{filtered ? `of ${d.everyone} in this call` : d.drafts ? `${d.drafts} more started, not submitted` : 'Submitted'}</small></div>
-      <div className="an-kpi"><span>Selected</span><b>{d.byStatus.selected ?? 0}</b><small>{d.acceptance === null ? 'No decision yet' : `${Math.round(d.acceptance * 100)}% of ${d.decided} decided`}</small></div>
-      <div className="an-kpi"><span>Shortlisted</span><b>{(d.byStatus.shortlisted ?? 0) + (d.byStatus.interview ?? 0)}</b><small>{d.byStatus.interview ? `${d.byStatus.interview} at interview` : 'Including interviews'}</small></div>
-      <div className="an-kpi"><span>Average score</span><b>{d.score.mean === null ? '—' : d.score.mean.toFixed(1)}</b><small>{d.score.n ? `${d.score.n} reviewed, out of 100` : 'No final review yet'}</small></div>
+    <div className="an-kpis-w"><Stats label="This call" items={[
+      { label: 'Applications', n: d.total.toLocaleString('en-GB'), sub: filtered ? `of ${d.everyone} in this call` : d.drafts ? `${d.drafts} more started, not submitted` : 'Submitted', tone: 'info', icon: 'inbox' },
+      { label: 'Selected', n: d.byStatus.selected ?? 0, sub: d.acceptance === null ? 'No decision yet' : `${Math.round(d.acceptance * 100)}% of ${d.decided} decided`, tone: 'ok', icon: 'checkcircle', meter: (d.acceptance ?? 0) * 100 },
+      { label: 'Shortlisted', n: (d.byStatus.shortlisted ?? 0) + (d.byStatus.interview ?? 0), sub: d.byStatus.interview ? `${d.byStatus.interview} at interview` : 'Including interviews', tone: 'violet', icon: 'layers' },
+      { label: 'Average score', n: d.score.mean === null ? '—' : d.score.mean.toFixed(1), sub: d.score.n ? `${d.score.n} reviewed, out of 100` : 'No final review yet', tone: 'warn', icon: 'spark', meter: d.score.mean ?? 0 },
+    ]} />
     </div>
     <section className="card an-card an-wide"><header><h3>Applications per day</h3><small>{d.timeZone === 'Africa/Casablanca' ? 'Morocco time' : d.timeZone}</small></header>
       <Trend days={d.perDay} onPick={(day) => setLeaf('$submitted', leafOf('$submitted')?.value === day ? null : { key: '$submitted', op: 'between', value: day, value2: day })} picked={String(leafOf('$submitted')?.value ?? '')} /></section>

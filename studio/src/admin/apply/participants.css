@@ -3,7 +3,9 @@
 .pt-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; padding: 14px 16px; }
 .pt-count { display: grid; gap: 4px; min-width: 200px; }
 .pt-count span { font-size: var(--fs-md); color: var(--muted); }
-.pt-count span b { font-size: 22px; font-weight: 650; color: var(--ink); margin-right: 4px; font-variant-numeric: tabular-nums; }
+.pt-count span b { font-size: 22px; font-weight: 650; color: var(--ok); margin-right: 4px; font-variant-numeric: tabular-nums; }
+.pt-head > .apo-ico { width: 40px; height: 40px; border-radius: 11px; }
+.pt-head > .apo-ico svg { width: 20px; height: 20px; }
 .pt-count small { font-size: var(--fs-xs); color: var(--muted); }
 .pt-meter { display: block; width: 220px; max-width: 100%; height: 6px; border-radius: 999px; background: var(--sunken); overflow: hidden; }
 .pt-meter i { display: block; height: 100%; background: #16A34A; border-radius: 999px; }

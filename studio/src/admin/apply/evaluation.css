@@ -12,10 +12,12 @@
 .ev-scale { white-space: nowrap; }
 .ev-scale .ev-num { display: inline-block; margin: 0 4px; }
 .ev-load { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; }
-.ev-load > div { border: 1px solid var(--line); border-radius: var(--r-sm); padding: 8px 10px; display: grid; gap: 4px; font-size: 13px; }
+.ev-load > div { position: relative; overflow: hidden; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); padding: 12px 12px 10px; display: grid; gap: 4px; font-size: 13px; }
+.ev-load > div::before { content: ''; position: absolute; inset: 0 0 auto; height: 3px; background: #2563EB; opacity: .85; }
+.ev-load b { font-size: 13.5px; }
 .ev-load small { color: var(--muted); }
-.ev-meter { height: 4px; border-radius: 99px; background: var(--sunken); overflow: hidden; }
-.ev-meter i { display: block; height: 100%; background: var(--ok); }
+.ev-meter { height: 6px; border-radius: 99px; background: var(--ok-bg); box-shadow: inset 0 0 0 1px #BBF7D0; overflow: hidden; }
+.ev-meter i { display: block; height: 100%; background: #16A34A; border-radius: 999px; }
 .ev-revs { margin: 0; padding: 0; list-style: none; font-size: 12.5px; }
 .ev-r-final { color: var(--ok); }
 .ev-r-conflict { color: var(--warn); }

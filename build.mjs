@@ -86,7 +86,70 @@ const NAV = ['home', 'about', 'pillars', 'projects', 'news', 'partners', 'contac
 // Escapes for attributes without double-escaping entities already in the text (front matter titles may contain &amp;).
 const escapeAttr = (s) => s.replace(/&(?!(?:[a-z][a-z0-9]*|#\d+|#x[0-9a-f]+);)/gi, '&amp;').replace(/"/g, '&quot;');
 const escapeText = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-const header = withPillarProjects(headerBase);
+// Projects menu: a "Latest project" card in the free right-hand column of the Projects dropdown, and the same link in its
+// phone panel, from the published projects (src/data/projects.json). "Latest" = among projects that have a page, the one
+// whose date fact (Duration / Years / Dates / Cohort, e.g. "March 2024 – present") starts latest (year, then month); with no
+// dates at all, the first project in Studio's order. A featured card set by hand in Studio → Menus takes its place.
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+function projectStart(x) {
+  const facts = Object.fromEntries((x.detail?.facts ?? []).filter((f) => Array.isArray(f) && f.length > 1));
+  const t = String(facts.Duration || facts.Years || facts.Dates || facts.Cohort || '').toLowerCase();
+  // the start: the first year named, and the first month named ("February – September 2026" starts in February 2026;
+  // "2025-2026" in 2025), as content.py reads the same text for a project's status
+  const y = t.match(/(?:19|20)\d{2}/);
+  if (!y) return null;
+  const w = (t.match(/[a-z]{3,9}/g) ?? []).find((x) => MONTHS.includes(x.slice(0, 3)));
+  return Number(y[0]) * 100 + (w ? MONTHS.indexOf(w.slice(0, 3)) + 1 : 0);
+}
+export function latestProject(projects) {
+  const live = projects.filter((x) => /^[a-z0-9-]+\.html$/.test(x.file ?? '') && x.detail);
+  if (!live.length) return null;
+  const dated = live.map((x, i) => ({ x, i, d: projectStart(x) })).filter((r) => r.d !== null);
+  if (!dated.length) return live[0];
+  dated.sort((a, b) => b.d - a.d || a.i - b.i);
+  return dated[0].x;
+}
+function withLatestProject(html) {
+  const jf = join(SRC, 'data', 'projects.json'), pf = join(SRC, 'data', 'pillars.json');
+  if (!existsSync(jf)) return html;
+  const x = latestProject(JSON.parse(readFileSync(jf, 'utf8')).projects ?? []);
+  if (!x) return html;
+  const pillars = existsSync(pf) ? JSON.parse(readFileSync(pf, 'utf8')).pillars ?? [] : [];
+  const e = (s) => escapeAttr(String(s ?? '').replace(/</g, '&lt;').replace(/>/g, '&gt;'));
+  const pillar = pillars.find((p) => p.key === x.pillar)?.name || Object.fromEntries((x.detail.facts ?? []).filter((f) => Array.isArray(f)))?.Pillar || '';
+  const pic = x.detail.hero || (x.detail.cover ?? [])[0] || x.detail.poster || null;
+  const okSrc = (v) => /^assets\/[\w./-]+$/.test(v ?? '');
+  // the project's photo; without one, a plain tile with its logo (if Studio has one) or its name, never a made-up picture
+  const logo = x.detail.logo && okSrc(x.detail.logo.src) ? x.detail.logo : null;
+  const photo = pic && okSrc(pic.src)
+    ? `<img src="${e(pic.src)}"${pic.srcset ? ` srcset="${e(pic.srcset)}" sizes="(min-width: 1024px) 22vw, 0px"` : ''} alt="${e(pic.alt || '')}" width="${Number(pic.w) || 0}" height="${Number(pic.h) || 0}" loading="lazy" decoding="async" style="object-position:${Number(pic.fx ?? 50)}% ${Number(pic.fy ?? 50)}%">`
+    : logo ? `<span class="mm-latest-tile"><img class="mm-latest-logo" src="${e(logo.src)}" alt="" loading="lazy" decoding="async"></span>`
+    : `<span class="mm-latest-tile" aria-hidden="true">${e(x.name)}</span>`;
+  const card = `<a class="mm-feat mm-latest group col-span-3" href="${e(x.file)}">
+                <div class="mm-latest-pic">${photo}</div>
+                <p class="label mt-3 text-ink-mid">Latest project</p>
+                ${pillar ? `<p class="mm-latest-pillar">${e(pillar)}</p>` : ''}
+                <p class="mt-1 flex items-start justify-between gap-3 text-[15px] font-medium leading-snug tracking-[-0.01em]"><span>${e(x.name)}</span><span class="mm-feat-arr shrink-0" aria-hidden="true">↗</span></p>
+              </a>
+`;
+  let out = html;
+  const at = out.indexOf('id="dd-projects"');
+  if (at >= 0) {
+    const openEnd = out.indexOf('>', at) + 1, end = closeIndex(out, 'div', openEnd);
+    const grid = out.indexOf('<div class="wrap grid grid-cols-12', openEnd);
+    if (grid > 0 && grid < end) {
+      const gOpen = out.indexOf('>', grid) + 1, gEnd = closeIndex(out, 'div', gOpen);
+      if (!out.slice(gOpen, gEnd).includes('mm-feat')) out = out.slice(0, gEnd) + '  ' + card + '            ' + out.slice(gEnd);   // a hand-set card in Studio wins
+    }
+  }
+  const acc = out.search(/<button class="m-acc[^"]*"[^>]*>Projects\s*<span/);
+  if (acc >= 0) {  // phone: first thing in the Projects panel
+    const pStart = out.indexOf('<div class="m-panel', acc), pOpen = out.indexOf('>', pStart) + 1;
+    out = out.slice(0, pOpen) + `\n        <p class="m-latest-k">Latest project</p><a class="m-link m-latest block py-2.5" href="${e(x.file)}">${e(x.name)}</a>` + out.slice(pOpen);
+  }
+  return out;
+}
+const header = withLatestProject(withPillarProjects(headerBase));
 
 function parse(file) {
   const raw = readFileSync(join(PAGES_DIR, file), 'utf8');

@@ -10,6 +10,7 @@ import { FIELD_TYPES, allFields, analyze, brokenRuleIds, evaluate, optionLabel, 
 import { FieldView, type Lng } from './FieldView.tsx';
 import { FieldInspector, PageInspector, RuleInspector, SettingsInspector, findField, ruleSummary, slugId, type Sel } from './Inspector.tsx';
 import { SimpleEditor, newField } from './SimpleForm.tsx';
+import { Translate } from './Translate.tsx';
 import './builder.css';
 
 const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v));
@@ -37,7 +38,7 @@ export function Builder({ initial, rev: rev0, locked, title, subtitle, back, sav
   const [pageId, setPageId] = useState(initial.pages[0]?.id ?? '');
   const [device, setDevice] = useState<'desktop' | 'mobile'>('desktop');
   const [lang, setLang] = useState<Lng>('en');
-  const [mode, setMode] = useState<'edit' | 'test'>('edit');
+  const [mode, setMode] = useState<'edit' | 'test' | 'translate'>('edit');
   const [view, setViewState] = useState<'simple' | 'advanced'>('simple');
   const setView = (v: 'simple' | 'advanced') => { setViewState(v); setMode('edit'); };
   const [busy, setBusy] = useState(false); const [err, setErr] = useState<string[]>([]);
@@ -196,6 +197,8 @@ export function Builder({ initial, rev: rev0, locked, title, subtitle, back, sav
             </div>)}
           </div>}
         </div>}
+        {view === 'simple' && mode !== 'edit' && <div className="seg fb-langseg" role="group" aria-label={mode === 'test' ? 'Preview language' : 'Language to translate into'}>{(['en', 'ar', 'fr'] as Lng[]).map((l) => <button key={l} type="button" className={lang === l ? 'on' : ''} aria-pressed={lang === l} onClick={() => setLang(l)} title={l === 'en' ? 'English' : l === 'ar' ? 'Arabic' : 'French'}>{l.toUpperCase()}</button>)}</div>}
+        {view === 'simple' && <button type="button" className={`btn btn-sm${mode === 'translate' ? ' btn-primary' : ''}`} onClick={() => { if (mode !== 'translate' && lang === 'en') setLang(d.settings.languages.find((l) => l !== 'en') ?? 'ar'); setMode(mode === 'translate' ? 'edit' : 'translate'); }} aria-pressed={mode === 'translate'}><Icon n="globe" />{mode === 'translate' ? 'Back to editing' : 'Translate'}</button>}
         {view === 'simple' && <button type="button" className={`btn btn-sm${mode === 'test' ? ' btn-primary' : ''}`} onClick={() => setMode(mode === 'test' ? 'edit' : 'test')} aria-pressed={mode === 'test'}><Icon n="eye" />{mode === 'test' ? 'Back to editing' : 'Preview'}</button>}
         {menu}
         {autosave && !compact && <label className="fb-auto" title="Save the working form two seconds after each change. Publishing stays a separate step."><input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} />Autosave</label>}
@@ -207,7 +210,7 @@ export function Builder({ initial, rev: rev0, locked, title, subtitle, back, sav
     </header>
     {err.length > 0 && <div className="notice n-warn fb-err" role="alert"><div><ul style={{ margin: 0 }}>{err.map((x) => <li key={x}>{x}</li>)}</ul></div><button className="btn btn-ghost icon-btn btn-sm" onClick={() => setErr([])} aria-label="Dismiss"><Icon n="x" /></button></div>}
 
-    {view === 'simple' ? (mode === 'test'
+    {view === 'simple' ? (mode === 'translate' ? <Translate d={d} change={change} lang={lang} setLang={setLang} /> : mode === 'test'
       ? <div className="sf-preview-wrap"><div className="fb-sheet"><TestRun key={JSON.stringify(d)} d={d} lang={lang} /></div></div>
       : <SimpleEditor d={d} change={change} locked={locked} sel={sel} setSel={setSel} issues={issues} ruled={new Set([...shownByRule, ...hiddenByRule])}
           onAdvanced={(s) => { setSel(s); setMode('edit'); setView('advanced'); }} />) :

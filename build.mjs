@@ -54,7 +54,7 @@ function withPillarProjects(html) {
   const colour = (c) => (/^#[0-9a-f]{3,8}$/i.test(c ?? '') ? c : '#E5E5E5');
   const listOf = (key) => `projects.html?pillar=${encodeURIComponent(key)}#proj-grid`;
   const safeFile = (f) => (/^[a-z0-9-]+\.html$/.test(f ?? '') ? f : null);
-  const MAX = 4;
+  const MAX = 3;
   const cols = pillars.map((p) => {
     const mine = projects.filter((x) => x.pillar === p.key);
     const items = mine.slice(0, MAX).map((x) => `<li><a href="${e(safeFile(x.file) ?? listOf(p.key))}">${e(x.name)}</a></li>`).join('');

@@ -3562,3 +3562,24 @@ html[lang="en"] .nav-lang-cur::before { content: "EN"; } html[lang="fr"] .nav-la
 .pjc-arr { width: 26px; height: 26px; font-size: 12px; }
 .pjc-act .pjg-badge { height: 26px; padding: 0 10px 0 8px; font-size: 11px; }
 @media (max-width: 639px) { .pjc-title { font-size: 19px; } .pjc-body { padding-top: 14px; } }
+
+/* Projects menu, compact: the latest project as a small thumbnail beside its text, tighter intro, links and pillar boxes */
+#dd-projects > .wrap.grid { padding-top: 16px; padding-bottom: 14px; gap: 16px; }
+#dd-projects .mm-intro { padding: 16px 18px; border-radius: 16px; }
+#dd-projects .mm-intro > p:nth-child(2) { margin-top: 8px; font-size: 20px; }
+#dd-projects .mm-intro > p:nth-child(3) { margin-top: 6px; font-size: 13px; line-height: 1.5; }
+#dd-projects .mm-intro-link { padding-top: 10px; font-size: 13px; }
+#dd-projects .mm-latest { display: grid; grid-template-columns: 88px minmax(0, 1fr); grid-auto-rows: min-content; column-gap: 12px; align-content: start; padding: 10px; border-radius: 16px; }
+#dd-projects .mm-latest-pic { grid-row: 1 / span 3; aspect-ratio: 1 / 1; border-radius: 10px; }
+#dd-projects .mm-latest > p { grid-column: 2; }
+#dd-projects .mm-latest > p.label { margin-top: 2px; font-size: 10px; }
+#dd-projects .mm-latest-pillar { margin-top: 2px; font-size: 12px; }
+#dd-projects .mm-latest > p:last-child { margin-top: 2px; font-size: 14px; }
+#dd-projects .mm-pp { padding-bottom: 14px; }
+#dd-projects .mm-pp-h { margin-bottom: 8px; }
+#dd-projects .mm-pp-grid { gap: 10px; }
+#dd-projects .mm-pp-col { padding: 10px 12px; border-radius: 14px; }
+#dd-projects .mm-pp-name { font-size: 13.5px; }
+#dd-projects .mm-pp-list { margin-top: 8px; padding-top: 6px; }
+#dd-projects .mm-pp-list a { padding: 3px 8px; font-size: 12.5px; }
+#dd-projects .mm-pp-none { padding: 3px 0; font-size: 12.5px; }

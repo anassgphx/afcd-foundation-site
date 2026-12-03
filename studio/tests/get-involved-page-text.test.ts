@@ -39,7 +39,7 @@ describe('Get Involved page: fields', () => {
     expect(get('calls.text')!.default).toBe('Calls for youth and women’s programmes are published on News & Stories and in our newsletter.');
     expect(get('closing.cta2')).toMatchObject({ type: 'link', sectionId: 'closing', default: { label: 'About AFCD', href: 'about.html' } });
     expect(get('closing.way3.link')!.default).toBe('get-involved.html#partner');
-    expect(get('closing.way1.text')!.default).toBe('Give time to activities in Ait Ourir and beyond.');
+    expect(get('closing.way1.text')!.default).toBe('Contribute your time, skills and experience to support our community initiatives.');
   });
 
   it('a repeated text is one field, and the step showing the pillar count stays with the Pillars module', () => {

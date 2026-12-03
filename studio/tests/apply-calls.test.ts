@@ -152,8 +152,15 @@ describe('apply calls', () => {
     await runCallSchedule(h!.db, zonedToUtc('2099-01-10T09:00', 'Africa/Casablanca')!);
     r = await rowOf(id);
     expect(r.status).toBe('open');
-    // open: the opening is fixed, the deadline can move (recorded with from and to)
-    expect((await mgr.put(`/apply/calls/${id}`, { ...call({ opensLocal: '2099-01-08T09:00', closesLocal: '2099-02-15T23:59' }), rev: r.rev })).body.error).toMatch(/opening of a call that has opened/);
+    // open: the opening can still be corrected (never after the deadline) and is recorded; the deadline can move too
+    expect((await mgr.put(`/apply/calls/${id}`, { ...call({ opensLocal: '2099-03-01T09:00', closesLocal: '2099-02-15T23:59' }), rev: r.rev })).status).toBe(422);
+    expect((await mgr.put(`/apply/calls/${id}`, { ...call({ opensLocal: '2099-01-08T09:00', closesLocal: '2099-02-15T23:59' }), rev: r.rev })).status).toBe(200);
+    // a later opening than now closes the call until then: back to scheduled, with both moves in the history
+    expect((await detail(id)).history.events.slice(0, 2).map((e: { kind: string }) => e.kind).sort()).toEqual(['opening', 'status']);
+    r = await rowOf(id); expect(r.status).toBe('scheduled');
+    expect((await mgr.put(`/apply/calls/${id}`, { ...call({ opensLocal: '2099-01-09T09:00', closesLocal: '2099-02-15T23:59' }), rev: r.rev })).status).toBe(200);
+    await runCallSchedule(h!.db, zonedToUtc('2099-01-10T09:00', 'Africa/Casablanca')!);
+    r = await rowOf(id); expect(r.status).toBe('open');
     expect((await mgr.put(`/apply/calls/${id}`, { ...call({ opensLocal: '2099-01-09T09:00', closesLocal: '2099-02-20T23:59' }), rev: r.rev })).status).toBe(200);
     const moved = (await detail(id)).history.events[0];
     expect(moved.kind).toBe('deadline'); expect(moved.meta.from).toBeTruthy(); expect(moved.meta.to).toBe(zonedToUtc('2099-02-20T23:59', 'Africa/Casablanca')!.toISOString());

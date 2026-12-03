@@ -257,8 +257,8 @@ export function CallEditor({ id }: { id: string }) {
   const now = new Date(c.serverTime).getTime();
   const words = f.description.trim().split(/\s+/).filter(Boolean).length;
   // dates after release: a scheduled call can still move them all; an open one its deadline; a closed one none (Reopen)
-  const notOpenYet = status === 'scheduled', taking = ['scheduled', 'open', 'paused'].includes(status);
-  const opensLock = released && !notOpenYet ? 'The call has opened, so its opening date stays as it is.' : undefined;
+  const taking = ['scheduled', 'open', 'paused'].includes(status);
+  const opensHint = released && status === 'open' ? 'You can still change it. A later date closes the call until then; the change is kept in the call’s history.' : released ? 'A change is kept in the call’s history.' : undefined;
   const closesLock = released && !taking ? 'The call has closed. To take applications again, use Reopen (More) with a new deadline.' : undefined;
   const done: Record<string, boolean> = {
     basics: !!(f.title && f.summary), description: words >= 20 && f.eligibility.length > 0, when: !!(f.opensLocal && f.closesLocal),
@@ -275,7 +275,7 @@ export function CallEditor({ id }: { id: string }) {
       extra={editable && !auto && dirty ? <button className="btn btn-primary" onClick={() => save()} disabled={busy} title="Save (⌘S)">{busy ? 'Saving…' : 'Save'}</button> : null} />
     {errs.length > 0 && <div className="notice n-warn" role="alert"><div><ul style={{ margin: 0 }}>{errs.map((x) => <li key={x}>{x}</li>)}</ul></div><button className="btn btn-ghost icon-btn btn-sm" onClick={() => setErrs([])} aria-label="Dismiss"><Icon n="x" /></button></div>}
     {status === 'in_review' && <div className="notice n-info"><div>In review: read-only. {can('apply.call.manage') ? 'Use “Back to draft” (More) to edit.' : ''}</div></div>}
-    {released && editable && <div className="notice n-info"><div>This call is {CALL_STATUS[status].toLowerCase()}. Changes are saved with the Save button and each save is kept as a revision. {notOpenYet ? 'Its page address is fixed; its dates can still change.' : taking ? 'Its page address and opening date are fixed; the deadline can still move.' : 'Its page address and dates are fixed.'}</div></div>}
+    {released && editable && <div className="notice n-info"><div>This call is {CALL_STATUS[status].toLowerCase()}. Changes are saved with the Save button and each save is kept as a revision. {taking ? 'Its page address is fixed; its dates can still change.' : 'Its page address and deadline are fixed; the opening date can still be corrected.'}</div></div>}
     <div className="cdt">
       <nav className="cdt-steps" aria-label="Details steps">{STEPS5.map((x, i) => <button key={x.id} type="button" className={x.id === step ? 'on' : ''} aria-current={x.id === step ? 'step' : undefined} onClick={() => go(x.id)}>
         <span className={`cdt-dot${done[x.id] ? ' ok' : ''}`}>{done[x.id] ? <Icon n="check" width={12} height={12} /> : i + 1}</span><span>{x.label}{x.optional && <small>optional</small>}</span></button>)}</nav>
@@ -297,9 +297,9 @@ export function CallEditor({ id }: { id: string }) {
             <Field label="Who can apply" span={3} hint="One condition per line. Rules that check answers come with the application form."><ListEditor label="Who can apply" value={f.eligibility} max={15} placeholder="Aged 18 to 30" disabled={!editable} onChange={(v) => set('eligibility', v)} /></Field>
           </>}
           {step === 'when' && <>
-            <Field label="Opens" hint={opensLock}><input className="input" type="datetime-local" disabled={!!opensLock} value={f.opensLocal ?? ''} onChange={(x) => set('opensLocal', x.target.value || null)} aria-label="Opens" /></Field>
+            <Field label="Opens" hint={opensHint}><input className="input" type="datetime-local" max={f.closesLocal ?? undefined} value={f.opensLocal ?? ''} onChange={(x) => set('opensLocal', x.target.value || null)} aria-label="Opens" /></Field>
             <Field label="Deadline" hint={closesLock ?? (released ? 'Applications sent after this minute are refused. A change is kept in the call’s history.' : 'Applications sent after this minute are refused.')}><input className="input" type="datetime-local" disabled={!!closesLock} min={f.opensLocal ?? undefined} value={f.closesLocal ?? ''} onChange={(x) => set('closesLocal', x.target.value || null)} aria-label="Deadline" /></Field>
-            <Field label="Time zone"><select className="select" disabled={released && !notOpenYet} value={f.timeZone} onChange={(x) => set('timeZone', x.target.value)} aria-label="Time zone">{(ZONES.includes(f.timeZone) ? ZONES : [f.timeZone, ...ZONES]).map((z) => <option key={z}>{z}</option>)}</select></Field>
+            <Field label="Time zone"><select className="select" disabled={!!closesLock} value={f.timeZone} onChange={(x) => set('timeZone', x.target.value)} aria-label="Time zone">{(ZONES.includes(f.timeZone) ? ZONES : [f.timeZone, ...ZONES]).map((z) => <option key={z}>{z}</option>)}</select></Field>
             {(c.opensAt || c.closesAt) && <div className="ap-window s3" role="status"><Icon n="calendar" width={16} height={16} />
               <span>{c.opensAt && <>Opens <b>{inZone(c.opensAt, c.timeZone)}</b>{['draft', 'changes_requested', 'in_review', 'approved', 'scheduled'].includes(status) && ` · ${relative(c.opensAt, now)}`}. </>}
                 {c.closesAt && <>Deadline <b>{inZone(c.closesAt, c.timeZone)}</b>{!['closed', 'under_evaluation', 'completed', 'archived'].includes(status) && ` · ${relative(c.closesAt, now)}`}.</>}</span></div>}

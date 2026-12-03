@@ -202,26 +202,30 @@ export async function updateCall(db: DB, me: Me, id: string, raw: unknown) {
     const released = RELEASED.includes(cur.status);
     const opensMoved = !same(at.opensAt, cur.opensAt), closesMoved = !same(at.closesAt, cur.closesAt);
     if (released) {
-      const notOpenYet = cur.status === 'scheduled', taking = ['scheduled', 'open', 'paused'].includes(cur.status);
+      const taking = ['scheduled', 'open', 'paused'].includes(cur.status);
       if (input.slug !== cur.slug) throw new AppError(409, 'The address of a released call cannot change: applicants and links already use it.');
-      if (input.timeZone !== cur.timeZone && !notOpenYet) throw new AppError(409, 'The time zone of a call that has opened cannot change.');
-      if (opensMoved && !notOpenYet) throw new AppError(409, 'The opening of a call that has opened cannot change.');
+      // the opening date (and the time zone) can be corrected at any time; the deadline moves only while the call takes applications
       if (closesMoved && !taking) throw new AppError(409, 'This call has closed. To take applications again, use “Reopen” (More) with a new deadline.');
       const now = new Date();
-      if ((opensMoved || closesMoved) && (!at.closesAt || at.closesAt <= now)) throw new AppError(422, 'The deadline must be in the future.', [{ path: 'closesLocal', message: 'In the future' }]);
-      if (notOpenYet && (opensMoved || closesMoved) && (!at.opensAt || at.opensAt >= at.closesAt!)) throw new AppError(422, 'The opening must come before the deadline.', [{ path: 'opensLocal', message: 'Before the deadline' }]);
+      if (closesMoved && (!at.closesAt || at.closesAt <= now)) throw new AppError(422, 'The deadline must be in the future.', [{ path: 'closesLocal', message: 'In the future' }]);
+      if (opensMoved && !at.opensAt) throw new AppError(422, 'A released call needs an opening date.', [{ path: 'opensLocal', message: 'Required' }]);
+      if ((opensMoved || closesMoved) && at.opensAt && at.closesAt && at.opensAt >= at.closesAt) throw new AppError(422, 'The opening must come before the deadline.', [{ path: 'opensLocal', message: 'Before the deadline' }]);
     } else if (input.slug !== cur.slug) await assertSlugFree(t, input.slug, id);
     const before = toInput(await loadCall(t, id));
     const changed = (Object.keys(input) as (keyof CallInput)[]).filter((k) => JSON.stringify(input[k]) !== JSON.stringify(before[k]));
     if (!changed.length) return cur;
     const next: Partial<Call> = { ...columns(input), ...(await relations(t, input)), ...at, rev: cur.rev + 1, updatedBy: me.id, updatedAt: new Date() };
     if (cur.status === 'approved') Object.assign(next, { status: 'draft', approvedRevisionId: null });
+    // an open call whose opening moves to a later date waits again: the scheduler opens it at the new time
+    const waitsAgain = cur.status === 'open' && opensMoved && !!at.opensAt && at.opensAt > new Date();
+    if (waitsAgain) next.status = 'scheduled';
     const [c] = await t.update(applyCalls).set(next).where(eq(applyCalls.id, id)).returning();
     if (released) {
       await addRevision(t, id, input, 'live_edit', me.id);
       // a moved date gets its own line in the history (who, from, to); other edits one line together
       if (closesMoved) await event(t, id, me.id, 'deadline', { meta: { from: cur.closesAt?.toISOString() ?? null, to: at.closesAt?.toISOString() ?? null } });
       if (opensMoved) await event(t, id, me.id, 'opening', { meta: { from: cur.opensAt?.toISOString() ?? null, to: at.opensAt?.toISOString() ?? null } });
+      if (waitsAgain) await event(t, id, me.id, 'status', { from: 'open', to: 'scheduled', reason: 'Opening moved to a later date' });
       const rest = changed.filter((k) => !['opensLocal', 'closesLocal', 'timeZone'].includes(k));
       if (rest.length || (!closesMoved && !opensMoved)) await event(t, id, me.id, 'edit', { meta: { fields: rest.length ? rest : changed } });
     } else if (cur.status === 'approved') await event(t, id, me.id, 'status', { from: 'approved', to: 'draft', reason: 'Edited after approval', meta: { fields: changed } });

@@ -25,7 +25,7 @@ describe('mission & vision: everything editable', () => {
     expect(t['mission-vision'].overview).toMatchObject({ big: 'M·V', primary: { label: 'Read the path' }, secondary: { label: 'Our strategy', href: 'strategy.html' }, share: { label: 'Share this page' } });
     expect(t['mission-vision'].next).toMatchObject({ title: 'Strategy & Objectives', href: 'strategy.html' });
     expect(t.closing).toMatchObject({ kicker: 'Get involved', primary: { label: 'Get Involved', href: 'get-involved.html' }, secondary: { label: 'Partner With Us', href: 'get-involved.html#partner' } });
-    expect(t.closing.ways.map((w: any) => w.title)).toEqual(['Volunteer', 'Join a programme', 'Partner with us']);
+    expect(t.closing.ways.map((w: any) => w.title)).toEqual(['Volunteer', 'Join a Programme', 'Partner With Us']);
   });
 
   it('validates links and plain text', () => {
@@ -46,7 +46,7 @@ describe('mission & vision: everything editable', () => {
     const html = await aboutCanvas(h.db, { ...h.cfg, siteRoot: REPO }, 'mission-vision', parseContent('mission-vision', base()));
     for (const s of ['About · Mission &amp; Vision', '>M·V<', 'Read the path <span aria-hidden="true">↓</span>', 'Our strategy <span aria-hidden="true">↗</span>',
       '<span class="shr-k">Share this page</span>', 'class="plx-pns"', '<span class="plx-other-t">Strategy &amp; Objectives</span>', 'objectives, the people we serve and where we work.',
-      '</span>Get involved</span>', '>Get Involved ', '>Partner With Us ', 'Give time to activities in Ait Ourir and beyond.']) expect(html, s).toContain(s);
+      '</span>Get involved</span>', '>Get Involved ', '>Partner With Us ', 'Contribute your time, skills and experience to support our community initiatives.']) expect(html, s).toContain(s);
     expect(html).not.toMatch(/\{\{(opps_href|pubs_link)\}\}/);
   });
 

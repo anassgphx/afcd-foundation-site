@@ -285,9 +285,9 @@ def tag(text, dark=False):
     return f'<span class="label inline-flex rounded-full border {border} px-3 py-1.5">{text}</span>'
 
 
-CTA_WAYS = [('Volunteer', 'Give time to activities in Ait Ourir and beyond.', 'get-involved.html#volunteer'),
-            ('Join a programme', 'Apply when calls open for youth and women’s programmes.', 'get-involved.html#programs'),
-            ('Partner with us', 'Co-design and fund community initiatives.', 'get-involved.html#partner')]
+CTA_WAYS = [('Volunteer', 'Contribute your time, skills and experience to support our community initiatives.', 'get-involved.html#volunteer'),
+            ('Join a Programme', 'Explore opportunities to participate in programmes supporting youth, women and local communities.', 'get-involved.html#programs'),
+            ('Partner With Us', 'Collaborate with AFCD to develop initiatives and advance shared development priorities.', 'get-involved.html#partner')]
 
 
 def cta_band(title, text, primary, secondary, kicker='Get involved', ways=None):
@@ -2562,19 +2562,19 @@ GI_ICONS = {
 def involved():
     ways = [
         dict(id='volunteer', n='01', tone='#FFB2B9', t='Volunteer', topic='Volunteering',
-             d='Give time to activities in Ait Ourir and beyond, alongside AFCD’s team and participants.',
+             d='Contribute your time, skills and experience to support our community initiatives.',
              who='Students, professionals and community members who want to help locally.',
              items=['Help run workshops and community days', 'Support events and awareness campaigns', 'Bring your skills to a programme'],
              steps=['Tell us where you are and what you’d like to do', 'We match you with an activity or event', 'Join the team on the day'],
              cta='Become a volunteer'),
         dict(id='programs', n='02', tone='#A8DDFB', t='Join a Programme', topic='Joining a programme',
-             d='Apply when calls open for youth and women’s programmes in leadership, environment and digital skills.',
+             d='Explore opportunities to participate in programmes supporting youth, women and local communities.',
              who='Young people and women; criteria vary by programme and call.',
              items=['Leadership and entrepreneurship tracks', 'Environmental and climate projects', 'Digital skills workshops'],
              steps=['Watch News &amp; Stories for open calls', 'Apply following the call’s instructions', 'Take part and lead your own initiative'],
              cta='Ask about open calls'),
         dict(id='partner', n='03', tone='#82E591', t='Partner With Us', topic='Partnership',
-             d='Co-design and fund community initiatives with an organisation rooted in Moroccan communities since 2007.',
+             d='Collaborate with AFCD to develop initiatives and advance shared development priorities.',
              who='International, national and local organisations, institutions and companies.',
              items=['Fund a programme or a pillar', 'Co-design an initiative', 'Share expertise and mentoring'],
              steps=['Tell us about your organisation and goals', f'We explore fit with our {PILLARS_WORD} pillars together', 'Co-design, launch and report on the work'],
@@ -2713,8 +2713,8 @@ def careers():
     ways = [
         ('Jobs and staff roles', 'When AFCD opens a paid position, it is published as an open call with the role, the profile and how to apply.', '{{opps_href}}', 'See open calls'),
         ('Internships', 'Students and recent graduates can apply to internship calls, or write to us about an internship in one of our programmes.', 'contact.html?topic=General+question#message', 'Ask about an internship'),
-        ('Volunteering', 'Give time to activities in Ait Ourir and beyond, alongside AFCD’s team and participants.', 'get-involved.html#volunteer', 'Become a volunteer'),
-        ('Programmes', 'Young people and women can join AFCD’s programmes in leadership, environment and digital skills when calls open.', 'get-involved.html#programs', 'Join a programme'),
+        ('Volunteering', 'Contribute your time, skills and experience to support our community initiatives.', 'get-involved.html#volunteer', 'Become a volunteer'),
+        ('Programmes', 'Explore opportunities to participate in programmes supporting youth, women and local communities.', 'get-involved.html#programs', 'Join a programme'),
     ]
     tiles = ''.join(f'''
         <li><a href="{h}" class="gi-tile group">

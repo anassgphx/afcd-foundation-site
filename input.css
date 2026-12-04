@@ -3106,8 +3106,9 @@ a.abx-chip:hover { background: #000; color: #fff; border-color: #000; }
 .abx .plx-hero-main { background: #fff; color: #0A0A0A; border: 1px solid #E7E5E4; border-radius: 28px; padding: 28px; }
 @media (min-width: 768px) { .abx .plx-hero-main { padding: 40px 44px; } }
 .abx .plx-hero-top { align-items: center; }
-.abx .abx-big { display: inline-flex; align-items: center; height: 40px; padding: 0 16px; border-radius: 9999px; background: #0A0A0A; color: #fff; -webkit-text-stroke: 0;
-  font-size: 15px; font-weight: 600; line-height: 1; letter-spacing: .02em; }
+.abx .abx-big { display: inline-flex; align-items: center; min-height: 40px; max-width: 100%; padding: 9px 16px; border-radius: 9999px; background: #0A0A0A; color: #fff; -webkit-text-stroke: 0;
+  font-size: 15px; font-weight: 600; line-height: 1.2; letter-spacing: .02em; text-wrap: balance; }
+.abx .abx-big > span { margin-inline-start: .3em; }
 .abx .plx-pns { background: #F4F4F3; }
 .abx .plx-pn { color: #78716C; }
 .abx .plx-pn:hover { color: #000; background: #fff; }

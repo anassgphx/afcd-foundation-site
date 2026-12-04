@@ -822,7 +822,8 @@ def about():
     body = page_header([ABOUT, ('Strategy &amp; Objectives', 'strategy.html')], 'About · Strategy', _title(c['hero']), _esc(c['hero'].get('lead') or '')) + f'''
 <div class="plx abx abx-st2"{_rev(c)}>
 {abx_overview('strategy.html', about_badge('strategy', c), _esc(c.get('objectivesIntro') or ''), st_facts,
-              [('See the objectives <span aria-hidden="true">↓</span>', f'#{tabs[0][0]}' if tabs else '#overview'), ('Who we serve <span aria-hidden="true">↓</span>', '#who-we-serve')], '', 'Strategy &amp; Objectives')}
+              [('See the objectives <span aria-hidden="true">↓</span>', f'#{tabs[0][0]}' if tabs else '#overview'), ('Who we serve <span aria-hidden="true">↓</span>', '#who-we-serve')],
+              f'<figure class="plx-photo">{media_img(c["image"], "h-full w-full", "(min-width: 1024px) 40vw, 100vw", eager=True)}</figure>' if c.get('image') else '', 'Strategy &amp; Objectives')}
 {abx_tabs(tabs) if tabs else ''}
 {secs}
 </div>

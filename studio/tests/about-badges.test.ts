@@ -51,6 +51,16 @@ describe('overview badges', () => {
     expect(badge(page('partners.html'))).toMatch(/^\d{2} : <span>PARTNERS<\/span>$/);
   });
 
+  it('draws the Strategy photo chosen in Studio and counts it as used media', () => {
+    const image = { src: 'assets/media/strategy.jpg', srcset: '', w: 1200, h: 800, alt: 'Workshop participants', fx: 50, fy: 50 };
+    const page = build({ strategy: { ...SITE.strategy, image, revision: 'r4' } });
+    expect(page('strategy.html')).toContain('plx-hero has-side');
+    expect(page('strategy.html')).toContain('alt="Workshop participants"');
+    expect(build({ strategy: { ...SITE.strategy, revision: 'r5' } })('strategy.html')).not.toContain('plx-hero has-side');
+    const id = '00000000-0000-4000-8000-000000000002';
+    expect(contentMediaIds('strategy', { mediaId: id })).toContain(id);
+  });
+
   it('validates the badge and counts the Team photo as used media', () => {
     const id = '00000000-0000-4000-8000-000000000001';
     const team = parseContent('team', { ...SITE.team, overview: { big: 'OUR PEOPLE' }, mediaId: id });

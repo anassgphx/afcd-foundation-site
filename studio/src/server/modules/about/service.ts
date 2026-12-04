@@ -92,7 +92,7 @@ export const SCHEMAS = {
     closing, ...layout,
   }).strict(),
   strategy: z.object({
-    hero, objectivesIntro: opt(420), overview: z.object({ big: plain(40).optional() }).strict().prefault({}),
+    hero, objectivesIntro: opt(420), overview: z.object({ big: plain(40).optional() }).strict().prefault({}), mediaId,
     objectives: z.array(z.object({ ref: z.string().regex(/^SO-\d{2}$/), title: opt(180), text: opt(600) }).strict()).max(20).default([]),
     whoIntro: opt(320),
     summary: z.array(plain(1000)).max(5).default([]),
@@ -125,6 +125,7 @@ export function contentMediaIds(key: AboutKey, c: Record<string, unknown>): stri
   const out: (string | null | undefined)[] = [];
   if (key === 'our-story') { out.push(c.mediaId as string | null, (c.statement as { mediaId?: string | null } | undefined)?.mediaId); }
   if (key === 'team') { out.push(c.mediaId as string | null); for (const p of (c.people as { mediaId: string | null }[]) ?? []) out.push(p.mediaId); }
+  if (key === 'strategy') out.push(c.mediaId as string | null);
   if (key === 'mission-vision') out.push(c.mediaId as string | null, c.missionMediaId as string | null, c.visionMediaId as string | null);
   return [...new Set(out.filter(Boolean) as string[])];
 }

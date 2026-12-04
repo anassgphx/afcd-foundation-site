@@ -322,7 +322,8 @@ export function AboutEditor({ refKey }: { refKey: string; onChanged?: () => void
   const badge = (hint: string) => <><BText c={c} path={['overview', 'big']} def={texts[p.key]?.overview?.big ?? ''} label="Badge" max={40} hint={hint} />
     <ResetTexts c={c} paths={[['overview', 'big']]} /></>;
   if (p.key === 'strategy') Object.assign(panels, {
-    overview: <>{badge('The black label at the top left of the overview.')}<TextF c={c} path={['objectivesIntro']} label="Introduction" max={420} rows={4} hint="The large text in the black overview." /></>,
+    overview: <>{badge('The black label at the top left of the overview.')}<TextF c={c} path={['objectivesIntro']} label="Introduction" max={420} rows={4} hint="The large text in the black overview." />
+      <Field label="Photo on the right" hint="Optional. Without one, the overview shows no photo."><Photo c={c} path={['mediaId']} media={media} pick={setPicking} label="Choose a photo" /></Field></>,
     objectives: <><Repeat c={c} path={['objectives']} label="Strategic objectives" noun="Objective" max={20} fixed head={(it) => it.ref}
         fields={[{ k: 'title', label: 'Objective', max: 180, required: true }, { k: 'text', label: 'Explanation', max: 600, rows: 3 }]}
         extra={(it) => { const keys = p.context.objectives.find((o) => o.ref === it.ref)?.pillarKeys ?? []; return <small className="muted">{keys.length ? `Pillars: ${keys.map(pname).join(', ')}` : 'Cross-cutting, all pillars'}</small>; }} />

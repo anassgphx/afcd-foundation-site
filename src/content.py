@@ -2040,8 +2040,8 @@ def news_articles():
         body = it.get('bodyHtml') or ''
         # no body yet: the page shows the excerpt and (for blog stories) the link to the original, never filler text
         sample = not body.strip() and not (it.get('external') and it.get('url'))
-        hero = (media_img(it['hero'], 'aspect-[16/9] w-full rounded-[28px]', '(min-width:1280px) 1200px, 100vw', eager=True) if it.get('hero')
-                else ph(it['title'], 'aspect-[16/9] w-full rounded-[28px]', '#E2E2E2'))
+        hero = (media_img(it['hero'], 'aspect-[16/9] w-full rounded-[24px]', '(min-width:1100px) 1000px, 100vw', eager=True) if it.get('hero')
+                else ph(it['title'], 'aspect-[16/9] w-full rounded-[24px]', '#E2E2E2'))
         pills = it.get('pillars') or []
         pillar_html = ''.join(f'<a href="{p["file"]}" class="na-tag"><span class="pj-dot" style="--c:{p.get("colour") or "#111"}"></span>{p["name"]}</a>' for p in pills) \
             or (f'<span class="na-tag"><span class="pj-dot" style="--c:{it.get("colour") or "#111"}"></span>{it.get("pillar", "")}</span>' if it.get('pillar') else '')
@@ -2070,34 +2070,35 @@ def news_articles():
         minutes = it.get('readMinutes') or max(1, round(len((it.get('excerpt', '') + body).split()) / 200))
         body_html = page_header([('News &amp; Stories', 'news.html'), (it['title'], it['file'])], it.get('type') or 'Story', it['title'], it.get('excerpt', '')) + f'''
 
-<article class="na" data-studio-article-rev="{it.get('revision', '')}">
+<article class="na na-v2" data-studio-article-rev="{it.get('revision', '')}">
   <div class="wrap pt-8 lg:pt-10">
     <div class="na-hero">{hero}</div>
   </div>
 
-  <div class="wrap na-grid py-12 lg:py-16">
-    <aside class="na-rail">
-      {author}
-      <dl class="na-meta">
-        <div><dt>Published</dt><dd><time datetime="{it.get('date', '')}">{it.get('dateLabel', '')}</time></dd></div>
-        <div><dt>Type</dt><dd>{it.get('type') or 'Story'}</dd></div>
-        <div><dt>Reading time</dt><dd>{minutes} min</dd></div>
-      </dl>
-      <div class="na-tags">{pillar_html}{tags}</div>
-      <div class="na-share">
-        {share_bar(it['file'], it['title'], 'Share this story')}
+  <div class="wrap pb-14 pt-8 lg:pb-20 lg:pt-10">
+    <div class="na-col">
+      <div class="na-by">
+        {author}
+        <dl class="na-meta">
+          <div><dt>Published</dt><dd><time datetime="{it.get('date', '')}">{it.get('dateLabel', '')}</time></dd></div>
+          <div><dt>Type</dt><dd>{it.get('type') or 'Story'}</dd></div>
+          <div><dt>Reading time</dt><dd>{minutes} min</dd></div>
+        </dl>
+      </div>
+
+      <div class="na-body">
+        {'<p class="na-sample">The full story will be added here.</p>' if sample else ''}
+        {f'<div class="na-prose">{body}</div>' if body.strip() else ''}
+        {f'<div class="na-callout"><p class="text-[15px] font-semibold">First published on the AFCD blog</p><p class="mt-1 text-[14px] leading-relaxed text-ink-dark">Read the full original post on afcdfoundation.org.</p><a href="{it["url"]}" class="btn-dark btn-cta mt-4 min-h-[44px] px-5 text-[13.5px]">Read the original {ARR}</a></div>' if it.get('external') and it.get('url') else ''}
+        {ghtml}
+        <div class="na-end">
+          {f'<div class="na-tags">{pillar_html}{tags}</div>' if (pillar_html or tags) else ''}
+          <div class="na-share">{share_bar(it['file'], it['title'], 'Share this story')}</div>
+        </div>
+        {f'<div class="na-related-proj"><p class="label text-ink-mid">Related projects</p><ul class="mt-3 grid gap-2">{phtml}</ul></div>' if phtml else ''}
+        {pn}
         <a class="na-back" href="news.html">← All stories</a>
       </div>
-    </aside>
-
-    <div class="na-body">
-      {'<p class="na-sample">The full story will be added here.</p>' if sample else ''}
-      <p class="na-lead">{it.get('excerpt', '')}</p>
-      {f'<div class="na-prose">{body}</div>' if body.strip() else ''}
-      {f'<div class="na-callout"><p class="text-[15px] font-semibold">First published on the AFCD blog</p><p class="mt-1 text-[14px] leading-relaxed text-ink-dark">Read the full original post on afcdfoundation.org.</p><a href="{it["url"]}" class="btn-dark btn-cta mt-4 min-h-[44px] px-5 text-[13.5px]">Read the original {ARR}</a></div>' if it.get('external') and it.get('url') else ''}
-      {ghtml}
-      {f'<div class="na-related-proj"><p class="label text-ink-mid">Related projects</p><ul class="mt-3 grid gap-2">{phtml}</ul></div>' if phtml else ''}
-      {pn}
     </div>
   </div>
 </article>

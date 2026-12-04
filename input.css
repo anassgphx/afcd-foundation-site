@@ -3583,3 +3583,25 @@ html[lang="en"] .nav-lang-cur::before { content: "EN"; } html[lang="fr"] .nav-la
 #dd-projects .mm-pp-list { margin-top: 8px; padding-top: 6px; }
 #dd-projects .mm-pp-list a { padding: 3px 8px; font-size: 12.5px; }
 #dd-projects .mm-pp-none { padding: 3px 0; font-size: 12.5px; }
+
+/* Story pages, v2: a smaller centred cover, one reading column with a byline bar (author, facts, share), tags and links at the end */
+.na-v2 .na-hero { max-width: 1000px; margin-inline: auto; }
+.na-v2 .na-col { max-width: 720px; margin-inline: auto; }
+.na-v2 .na-by { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 24px; padding-bottom: 22px; border-bottom: 1px solid var(--light); }
+.na-v2 .na-author { padding: 0; background: none; border-radius: 0; }
+.na-v2 .na-meta { display: flex; flex-wrap: wrap; gap: 6px 22px; overflow: visible; border: 0; border-radius: 0; background: none; }
+.na-v2 .na-meta > div { padding: 0; background: none; }
+.na-v2 .na-meta dt { font-size: 10px; }
+.na-v2 .na-meta dd { margin-top: 2px; font-size: 13.5px; }
+.na-v2 .na-end { margin-top: 36px; padding-top: 22px; border-top: 1px solid var(--light); display: grid; gap: 18px; }
+.na-v2 .na-share .shr { width: auto; }
+.na-v2 .na-body { padding-top: 28px; }
+.na-v2 .na-prose { margin-top: 0; }
+.na-v2 .na-prose > p:first-child { font-size: 19px; line-height: 1.65; color: #000; }
+.na-v2 .na-related-proj { margin-top: 24px; }
+.na-v2 .na-pn { margin-top: 28px; padding-top: 24px; }
+.na-v2 .na-back { display: inline-block; margin-top: 22px; }
+@media (max-width: 767px) {
+  .na-v2 .na-hero img, .na-v2 .na-hero > * { border-radius: 18px; }
+  .na-v2 .na-prose > p:first-child { font-size: 17.5px; }
+}

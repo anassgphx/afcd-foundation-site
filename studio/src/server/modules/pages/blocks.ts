@@ -76,6 +76,14 @@ function secHead(p: { number?: string; label?: string; title: string; soft?: str
   return `<header class="sh">${top}<div class="sh-body"><h2 class="sh-title">${esc(p.title)}${p.soft ? ` <span class="sh-soft">${esc(p.soft)}</span>` : ''}</h2>${aside}</div></header>`;
 }
 
+// ---------------------------------------------------------------- Legal text (Privacy Policy, Terms & Conditions)
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const isoDay = (v: string) => { const d = new Date(`${v}T12:00:00Z`); return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v; };
+/** "4 December 2026", the month in its own span so the translated site translates it as one word. */
+const legalDate = (iso: string) => { const [y, m, d] = iso.split('-').map(Number); return `<time datetime="${iso}">${d} <span>${MONTHS[m - 1]}</span> ${y}</time>`; };
+/** [[text]] marks a gap AFCD still has to fill in: highlighted, so it can't be missed. Runs on escaped rich-text output. */
+const legalGaps = (html: string) => html.replace(/\[\[([^\]\n]{1,300})\]\]/g, '<mark class="legal-gap">$1</mark>');
+
 // ---------------------------------------------------------------- Blocks
 export const BLOCKS = [
   def({
@@ -283,6 +291,31 @@ export const BLOCKS = [
   ${p.text ? `<p class="mt-5 max-w-[52ch] text-[16px] leading-relaxed text-ink-dark md:text-[17px]">${esc(p.text)}</p>` : ''}
   <div class="mt-8 flex flex-wrap items-center gap-x-7 gap-y-4">${p.primaryText && p.primaryUrl ? `<a ${linkAttrs(p.primaryUrl)} class="btn-dark btn-cta min-h-[50px] px-7">${esc(p.primaryText)} ${ARR}</a>` : ''}${p.secondaryText && p.secondaryUrl ? `<a ${linkAttrs(p.secondaryUrl)} class="link-arrow">${esc(p.secondaryText)} ${ARR}</a>` : ''}</div>
 </div></div></div></section>`,
+  }),
+  def({
+    type: 'legal', version: 1, label: 'Legal text', group: 'Text', description: 'A policy or terms: last-updated date, a contents list and numbered sections.',
+    fields: [
+      { key: 'updated', label: 'Last updated', type: 'text', max: 10, required: true, hint: 'The date of this version, as YYYY-MM-DD, e.g. 2026-12-04. Change it whenever the text changes.' },
+      { key: 'draft', label: 'Show the “Draft for review” notice', type: 'toggle' },
+      { key: 'contents', label: 'Show a contents list', type: 'toggle' },
+      { key: 'sections', label: 'Sections', type: 'list', itemLabel: 'Section', min: 1, max: 30, hint: 'Sections are numbered automatically, in this order.', fields: [
+        { key: 'heading', label: 'Heading', type: 'text', max: 120, required: true },
+        { key: 'body', label: 'Text', type: 'richtext', max: 6000, required: true, hint: 'Blank line = new paragraph. Lines starting with "- " make a list. **bold**, *italic*, [link](contact.html). [[text]] marks a gap still to fill in (shown highlighted).' },
+      ] },
+    ],
+    schema: z.object({
+      updated: z.string().trim().refine(isoDay, 'Use a real date written as YYYY-MM-DD.'),
+      draft: z.boolean().default(true), contents: z.boolean().default(true),
+      sections: z.array(z.object({ heading: req(120, 'Add a heading to every section.'), body: req(6000, 'Add the text of every section.') })).min(1, 'Add at least one section.').max(30),
+    }),
+    defaults: { updated: new Date().toISOString().slice(0, 10), draft: true, contents: true, sections: [{ heading: 'Section heading', body: 'The text of this section.' }] },
+    render: (p) => `<section class="legal py-10 lg:py-14"><div class="wrap">
+  <div class="legal-top"><p class="legal-updated"><span>Last updated</span> ${legalDate(p.updated)}</p>${p.draft ? `<p class="legal-draft" role="note"><strong>Draft for review</strong> <span>This text has not yet been reviewed by a legal adviser and may change.</span></p>` : ''}</div>
+  <div class="legal-grid${p.contents ? '' : ' no-toc'}">
+    ${p.contents ? `<nav class="legal-toc" aria-label="Contents"><p class="legal-toc-h">Contents</p><ol>${p.sections.map((x, i) => `<li><a href="#section-${i + 1}">${esc(x.heading)}</a></li>`).join('')}</ol></nav>` : ''}
+    <div class="legal-body">${p.sections.map((x, i) => `<section id="section-${i + 1}" class="legal-sec"><h2 class="legal-h">${esc(x.heading)}</h2><div class="legal-text">${legalGaps(richText(x.body))}</div></section>`).join('\n')}</div>
+  </div>
+</div></section>`,
   }),
   def({
     type: 'divider', version: 1, label: 'Divider', group: 'Structure', description: 'A thin line between sections.',

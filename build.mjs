@@ -12,6 +12,7 @@ import { renderPage, closeIndex } from './lib/page-fields.mjs';
 import { sectionHeads } from './lib/section-heads.mjs';
 import { activeLangs, decorateEnglish, buildLanguages } from './lib/i18n.mjs';
 import { renderMenus } from './lib/menu.mjs';
+import { legalLinks } from './lib/legal-links.mjs';
 import { loadSiteSettings, applyHead, applyPage, applyOrg, PUBLIC_EMAILS } from './lib/site-settings.mjs';
 import { pillarStems, prettifyHtml, prettifyAbsolute } from './lib/urls.mjs';
 import { fillTopbar, topbarValues } from './lib/topbar.mjs';
@@ -37,7 +38,8 @@ const MENU_FILE = process.env.MENU_JSON || join(SRC, 'data', 'menu.json');
 const MENU = existsSync(MENU_FILE) ? JSON.parse(readFileSync(MENU_FILE, 'utf8')) : null;
 const menus = MENU ? renderMenus(partial('header'), partial('footer'), MENU) : null;
 const headerBase = menus ? menus.header : partial('header');
-const footer = menus ? menus.footer : partial('footer');
+// Footer links to the Privacy Policy and Terms & Conditions: only to pages that exist (lib/legal-links.mjs).
+const footer = legalLinks(menus ? menus.footer : partial('footer'), join(SRC, 'pages'));
 
 // Projects menu: a "Projects by pillar" row in the Projects dropdown and a "By pillar" list in its phone panel, from the
 // published data (src/data/pillars.json and src/data/projects.json, written by AFCD Studio). It is added after the Studio

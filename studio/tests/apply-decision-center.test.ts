@@ -84,6 +84,31 @@ describe('decision center', () => {
     expect((await admin.post('/apply/decisions/decide', { ids: [ids[1]], approve: true, note: 'Second place funded by a partner', overCapacity: true, confirm: 1 })).status).toBe(200);
   });
 
+  it('moves to any stage, decides from any open stage, and reopens a decision only with a reason', async () => {
+    const s = await apply(7), t = await apply(8);
+    const go = (id: string, to: string, reason = '') => admin.post(`/apply/submissions/${id}/status`, { to, reason });
+    expect((await admin.get(`/apply/submissions/${s.id}`)).body.moves).toEqual(['eligibility_review', 'under_evaluation', 'shortlisted', 'interview', 'withdrawn']);
+    for (const to of ['interview', 'submitted', 'shortlisted', 'eligibility_review', 'withdrawn', 'interview']) expect((await go(s.id, to, to === 'withdrawn' ? 'Asked to withdraw' : '')).status, to).toBe(200);
+    // many at once, from different stages
+    expect((await admin.post('/apply/submissions/bulk-status', { ids: [s.id, t.id], to: 'shortlisted', reason: 'Strong answers', confirm: 2 })).status).toBe(200);
+    // a decision straight from New
+    await go(t.id, 'submitted');
+    expect((await admin.post('/apply/decisions', { ids: [t.id], outcome: 'selected', reason: 'Clear fit', confirm: 1 })).status).toBe(201);
+    const p = (await admin.get(`/apply/decisions?call=${callId}&status=proposed`)).body[0];
+    expect((await admin.post('/apply/decisions/decide', { ids: [p.id], approve: true, note: '', confirm: 1 })).status).toBe(200);
+    let d = (await admin.get(`/apply/submissions/${t.id}`)).body;
+    expect(d).toMatchObject({ status: 'selected', call: { selected: 1 } });
+    expect(d.moves).toEqual(['submitted', 'eligibility_review', 'under_evaluation', 'shortlisted', 'interview', 'withdrawn']);
+    // reopening sets the decision aside, with its reason, and frees the place
+    expect((await go(t.id, 'shortlisted')).status).toBe(422);
+    expect((await go(t.id, 'shortlisted', 'Wrong person selected')).status).toBe(200);
+    d = (await admin.get(`/apply/submissions/${t.id}`)).body;
+    expect(d).toMatchObject({ status: 'shortlisted', call: { selected: 0 } });
+    expect(d.decisions[0]).toMatchObject({ status: 'withdrawn', outcome: 'selected', decisionNote: 'Reopened: Wrong person selected' });
+    // and it can be decided again
+    expect((await admin.post('/apply/decisions', { ids: [t.id], outcome: 'waitlisted', reason: 'Second choice', confirm: 1 })).status).toBe(201);
+  });
+
   it('moves an ineligible application forward only with a reason, and never makes it eligible', async () => {
     const s = await apply(5, { age: 45 });
     const [u] = await h!.db.select().from(users).where(eq(users.email, 'admin@afcd.test'));

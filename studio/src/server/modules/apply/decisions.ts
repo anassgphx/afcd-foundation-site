@@ -15,7 +15,8 @@ import { within } from './access.ts';
 
 type Me = NonNullable<Actor>;
 const OUTCOME_LABEL = { selected: OUTCOMES.selected.label, waitlisted: OUTCOMES.waitlisted.label, not_selected: OUTCOMES.not_selected.label } as const;
-const DECIDABLE = ['under_evaluation', 'shortlisted', 'interview'];
+/** Any stage before a decision can get one (New and Eligibility screening included). */
+const DECIDABLE = ['submitted', 'eligibility_review', 'under_evaluation', 'shortlisted', 'interview'];
 
 export async function propose(db: DB, me: Me, raw: unknown) {
   const b = z.object({ ids: z.array(z.string().uuid()).min(1).max(500), outcome: z.enum(DECISION_OUTCOMES), reason: z.string().trim().min(3, 'Give the reason for the record.').max(2000), confirm: z.number().int() }).strict().safeParse(raw);
@@ -29,7 +30,7 @@ export async function propose(db: DB, me: Me, raw: unknown) {
     const binned = subs.filter((s) => s.deletedAt);
     if (binned.length) throw new AppError(409, `In the bin: ${binned.map((s) => s.reference).join(', ')}. Restore first.`);
     const bad = subs.filter((s) => !DECIDABLE.includes(s.status));
-    if (bad.length) throw new AppError(409, `Only applications under evaluation, shortlisted or at interview can get a decision (${bad.map((s) => s.reference).join(', ')}).`);
+    if (bad.length) throw new AppError(409, `Withdrawn or already decided applications cannot get a new decision; reopen them first (${bad.map((s) => s.reference).join(', ')}).`);
     const open = await t2.select({ s: applyDecisions.submissionId }).from(applyDecisions).where(and(inArray(applyDecisions.submissionId, ids), eq(applyDecisions.status, 'proposed')));
     if (open.length) throw new AppError(409, 'Some applications already have a proposed decision waiting for approval.');
     await t2.insert(applyDecisions).values(subs.map((s) => ({ submissionId: s.id, callId: s.callId, outcome: b.data.outcome, reason: b.data.reason, proposedBy: me.id })));

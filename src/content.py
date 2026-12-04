@@ -426,7 +426,16 @@ ABOUT_TEXTS = {
                      'share': {'label': 'Share this page'}},
         'next': {'title': 'Strategy & Objectives', 'text': f'{len(OBJECTIVES)} objectives, the people we serve and where we work.', 'href': 'strategy.html'},
     },
+    # the black badge at the top of each overview (Partners: the live number of partners comes first, e.g. "18 : PARTNERSHIP")
+    'strategy': {'overview': {'big': 'ORGANISATIONAL APPROACH'}},
+    'team': {'overview': {'big': 'OUR PEOPLE'}},
+    'partners': {'overview': {'big': 'PARTNERSHIP'}},
 }
+
+
+def about_badge(key, c):
+    """The overview badge of an About page: Studio's text, else the built-in one. Escaped here."""
+    return _esc(((c.get('overview') or {}).get('big') or '').strip() or ABOUT_TEXTS[key]['overview']['big'])
 
 
 def about_button(own, default, arrow=False):
@@ -807,10 +816,14 @@ def about():
         'where-we-work': where_block,
     }
     secs, tabs = abx_build('strategy', c, blocks)
+    # the overview's counts, all from the content itself (a region named twice counts once)
+    n_regions = len({(r.get('name') or '').strip().lower() for r in regions if (r.get('name') or '').strip()})
+    st_facts = [(k, f'{v:02d}') for k, v in (('Objectives', len(OBJECTIVES)), ('Pillars', PILLAR_COUNT), ('Groups', len(BENEFICIARIES)), ('Regions', n_regions)) if v]
     body = page_header([ABOUT, ('Strategy &amp; Objectives', 'strategy.html')], 'About · Strategy', _title(c['hero']), _esc(c['hero'].get('lead') or '')) + f'''
-<div class="plx abx"{_rev(c)}>
-{abx_overview('strategy.html', 'SO', _esc(c.get('objectivesIntro') or ''), [],
-              [('See the objectives <span aria-hidden="true">↓</span>', f'#{tabs[0][0]}' if tabs else '#overview'), ('Who we serve <span aria-hidden="true">↓</span>', '#who-we-serve')], '', 'Strategy &amp; Objectives')}
+<div class="plx abx abx-st2"{_rev(c)}>
+{abx_overview('strategy.html', about_badge('strategy', c), _esc(c.get('objectivesIntro') or ''), st_facts,
+              [('See the objectives <span aria-hidden="true">↓</span>', f'#{tabs[0][0]}' if tabs else '#overview'), ('Who we serve <span aria-hidden="true">↓</span>', '#who-we-serve')],
+              f'<figure class="plx-photo">{media_img(c["image"], "h-full w-full", "(min-width: 1024px) 40vw, 100vw", eager=True)}</figure>' if c.get('image') else '', 'Strategy &amp; Objectives')}
 {abx_tabs(tabs) if tabs else ''}
 {secs}
 </div>
@@ -861,8 +874,9 @@ def about():
         tabs = [('people', _esc(ec.get('tab') or ec.get('label') or ''))]
     body = page_header([ABOUT, ('Our Team', 'team.html')], 'About · Our Team', _title(c['hero']), _esc(c['hero'].get('lead') or '')) + f'''
 <div class="plx abx"{_rev(c)}{team_attr}>
-{abx_overview('team.html', 'AFCD', _esc(c.get('intro') or ''), [],
-              [('Meet the team <span aria-hidden="true">↓</span>', f'#{tabs[0][0]}'), ('Join us <span aria-hidden="true">↗</span>', 'get-involved.html')], '', 'Our Team')}
+{abx_overview('team.html', about_badge('team', c), _esc(c.get('intro') or ''), [],
+              [('Meet the team <span aria-hidden="true">↓</span>', f'#{tabs[0][0]}'), ('Join us <span aria-hidden="true">↗</span>', 'get-involved.html')],
+              f'<figure class="plx-photo">{media_img(c["image"], "h-full w-full", "(min-width: 1024px) 40vw, 100vw", eager=True)}</figure>' if c.get('image') else '', 'Our Team')}
 {abx_tabs(tabs)}
 {groups_html}
 </div>
@@ -2540,7 +2554,7 @@ def partners():
     secs, tabs = abx_build('partners', pc, blocks)
     body = page_header([('Partners', 'partners.html')], 'Our Partners', _title(pc['hero']), '') + f'''
 <div class="plx abx"{_rev(pc)}>
-{abx_overview('partners.html', f'{total:02d}', _esc(pc['hero'].get('lead') or ''), facts,
+{abx_overview('partners.html', f'{total:02d} : <span>{about_badge("partners", pc)}</span>', _esc(pc['hero'].get('lead') or ''), facts,
               [('Browse partners <span aria-hidden="true">↓</span>', '#directory'), ('Partner with us <span aria-hidden="true">↗</span>', 'contact.html?topic=Partnership#message')], '', 'Our Partners')}
 {abx_tabs(tabs) if tabs else ''}
 {secs}

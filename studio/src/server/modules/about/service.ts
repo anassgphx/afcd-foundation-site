@@ -92,7 +92,7 @@ export const SCHEMAS = {
     closing, ...layout,
   }).strict(),
   strategy: z.object({
-    hero, objectivesIntro: opt(420),
+    hero, objectivesIntro: opt(420), overview: z.object({ big: plain(40).optional() }).strict().prefault({}), mediaId,
     objectives: z.array(z.object({ ref: z.string().regex(/^SO-\d{2}$/), title: opt(180), text: opt(600) }).strict()).max(20).default([]),
     whoIntro: opt(320),
     summary: z.array(plain(1000)).max(5).default([]),
@@ -102,10 +102,11 @@ export const SCHEMAS = {
   }).strict(),
   team: z.object({
     hero, intro: opt(700),
+    overview: z.object({ big: plain(40).optional() }).strict().prefault({}), mediaId,
     people: z.array(z.object({ name: opt(80), role: opt(100), group: z.enum(['board', 'executive', 'staff', 'volunteers']), bio: opt(700), mediaId }).strict()).max(120).default([]),
     closing, ...layout,
   }).strict(),
-  partners: z.object({ hero, directoryIntro: opt(260), models: z.array(item(40, 320)).max(6).default([]), steps: z.array(item(80, 320)).max(6).default([]), closing, ...layout }).strict(),
+  partners: z.object({ hero, overview: z.object({ big: plain(40).optional() }).strict().prefault({}), directoryIntro: opt(260), models: z.array(item(40, 320)).max(6).default([]), steps: z.array(item(80, 320)).max(6).default([]), closing, ...layout }).strict(),
 } as const;
 export type AboutContent<K extends AboutKey = AboutKey> = z.infer<(typeof SCHEMAS)[K]>;
 /** What a revision stores and the website receives (before media ids become image refs). */
@@ -123,7 +124,8 @@ export function parseContent(key: AboutKey, raw: unknown) {
 export function contentMediaIds(key: AboutKey, c: Record<string, unknown>): string[] {
   const out: (string | null | undefined)[] = [];
   if (key === 'our-story') { out.push(c.mediaId as string | null, (c.statement as { mediaId?: string | null } | undefined)?.mediaId); }
-  if (key === 'team') for (const p of (c.people as { mediaId: string | null }[]) ?? []) out.push(p.mediaId);
+  if (key === 'team') { out.push(c.mediaId as string | null); for (const p of (c.people as { mediaId: string | null }[]) ?? []) out.push(p.mediaId); }
+  if (key === 'strategy') out.push(c.mediaId as string | null);
   if (key === 'mission-vision') out.push(c.mediaId as string | null, c.missionMediaId as string | null, c.visionMediaId as string | null);
   return [...new Set(out.filter(Boolean) as string[])];
 }

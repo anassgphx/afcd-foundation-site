@@ -319,8 +319,11 @@ export function AboutEditor({ refKey }: { refKey: string; onChanged?: () => void
       <BText c={c} path={['next', 'href']} def={mv.next?.href ?? ''} label="Card link" max={200} hint={LINK_HINT} />
       <ResetTexts c={c} paths={[['next', 'title'], ['next', 'text'], ['next', 'href']]} /></>,
   });
+  const badge = (hint: string) => <><BText c={c} path={['overview', 'big']} def={texts[p.key]?.overview?.big ?? ''} label="Badge" max={40} hint={hint} />
+    <ResetTexts c={c} paths={[['overview', 'big']]} /></>;
   if (p.key === 'strategy') Object.assign(panels, {
-    overview: <TextF c={c} path={['objectivesIntro']} label="Introduction" max={420} rows={4} hint="The large text in the black overview." />,
+    overview: <>{badge('The black label at the top left of the overview.')}<TextF c={c} path={['objectivesIntro']} label="Introduction" max={420} rows={4} hint="The large text in the black overview." />
+      <Field label="Photo on the right" hint="Optional. Without one, the overview shows no photo."><Photo c={c} path={['mediaId']} media={media} pick={setPicking} label="Choose a photo" /></Field></>,
     objectives: <><Repeat c={c} path={['objectives']} label="Strategic objectives" noun="Objective" max={20} fixed head={(it) => it.ref}
         fields={[{ k: 'title', label: 'Objective', max: 180, required: true }, { k: 'text', label: 'Explanation', max: 600, rows: 3 }]}
         extra={(it) => { const keys = p.context.objectives.find((o) => o.ref === it.ref)?.pillarKeys ?? []; return <small className="muted">{keys.length ? `Pillars: ${keys.map(pname).join(', ')}` : 'Cross-cutting, all pillars'}</small>; }} />
@@ -332,14 +335,15 @@ export function AboutEditor({ refKey }: { refKey: string; onChanged?: () => void
       <TextF c={c} path={['coverage']} label="Coverage note" max={1000} rows={4} hint="The public city is Marrakech; the street address is never published." /></>,
   });
   if (p.key === 'team') Object.assign(panels, {
-    overview: <TextF c={c} path={['intro']} label="Introduction" max={700} rows={5} hint="The large text in the black overview." />,
+    overview: <>{badge('The black label at the top left of the overview.')}<TextF c={c} path={['intro']} label="Introduction" max={700} rows={5} hint="The large text in the black overview." />
+      <Field label="Photo on the right" hint="Optional. Without one, the overview shows no photo."><Photo c={c} path={['mediaId']} media={media} pick={setPicking} label="Choose a photo" /></Field></>,
     people: <p className="muted" style={{ margin: 0 }}>Shown instead of the groups while no one is on the page. The message is the section’s description.</p>,
     'team-groups': <><p className="muted" style={{ margin: 0 }}>The people, the groups (the page’s sections) and their order are managed in Team: one record per person, each reviewed and published on its own.</p>
       <Link className="btn btn-sm" to="/studio/team" style={{ justifySelf: 'start' }}><Icon n="users" />Open Team</Link>
       <Link className="btn btn-sm btn-ghost" to="/studio/team?view=order" style={{ justifySelf: 'start' }}>Order and groups</Link></>,
   });
   if (p.key === 'partners') Object.assign(panels, {
-    overview: <TextF c={c} path={['hero', 'lead']} label="Introduction" max={280} rows={4} hint="The large text in the black overview." />,
+    overview: <>{badge('The number of partners is added in front automatically, e.g. “18 : PARTNERSHIP”.')}<TextF c={c} path={['hero', 'lead']} label="Introduction" max={280} rows={4} hint="The large text in the black overview." /></>,
     directory: <><TextF c={c} path={['directoryIntro']} label="Line above the directory" max={260} rows={2} />
       <Link className="btn btn-sm" to="/studio/partners" style={{ justifySelf: 'start' }}><Icon n="partner" />Edit the organisations in Partners</Link></>,
     models: <Repeat c={c} path={['models']} label="Partnership models" noun="Model" max={6} fields={[{ k: 'title', label: 'Title', max: 40, required: true }, { k: 'text', label: 'Text', max: 320, rows: 2 }]} />,

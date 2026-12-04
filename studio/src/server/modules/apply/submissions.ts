@@ -22,16 +22,19 @@ type Status = (typeof APPLICATION_STATUSES)[number];
 const uuid = z.string().uuid();
 
 export const STATUS_LABEL = Object.fromEntries(Object.entries(STAGES).map(([k, d]) => [k, d.label])) as Record<Status, string>;
-/** Moves staff can make directly. Final outcomes (selected, waitlisted, not selected) only come from an approved
- *  decision (decisions.ts): someone proposes, someone else approves, and nothing is sent to applicants. */
-export const MOVES: Partial<Record<Status, Status[]>> = {
-  submitted: ['eligibility_review', 'under_evaluation', 'withdrawn'],
-  eligibility_review: ['submitted', 'under_evaluation', 'withdrawn'],
-  under_evaluation: ['eligibility_review', 'shortlisted', 'withdrawn'],
-  shortlisted: ['under_evaluation', 'interview', 'withdrawn'],
-  interview: ['shortlisted', 'withdrawn'],
-  withdrawn: ['submitted'],
-};
+/** The stages before a decision, in pipeline order. */
+export const OPEN_STAGES: Status[] = ['submitted', 'eligibility_review', 'under_evaluation', 'shortlisted', 'interview'];
+const OUTCOME_STAGES: Status[] = ['selected', 'waitlisted', 'not_selected'];
+/** Moves staff can make directly: from any open stage to any other, or withdrawn; a withdrawn application back to any
+ *  open stage; and a decided one reopened (back to an open stage, or withdrawn) with a reason, which sets its approved
+ *  decision aside. Final outcomes (selected, waitlisted, not selected) only come from an approved decision
+ *  (decisions.ts): someone proposes, someone else approves (or a Super Administrator, in one step), and nothing is sent
+ *  to applicants. */
+export const MOVES: Partial<Record<Status, Status[]>> = Object.fromEntries([
+  ...OPEN_STAGES.map((s) => [s, [...OPEN_STAGES.filter((x) => x !== s), 'withdrawn']]),
+  ['withdrawn', [...OPEN_STAGES]],
+  ...OUTCOME_STAGES.map((s) => [s, [...OPEN_STAGES, 'withdrawn']]),
+]);
 
 // ---------------------------------------------------------------- List
 const listSchema = z.object({
@@ -151,6 +154,12 @@ async function move(tx: DB, me: Me, s: typeof applySubmissions.$inferSelect, to:
   if (!(MOVES[s.status] ?? []).includes(to)) throw new AppError(409, `${s.reference}: cannot move from ${STATUS_LABEL[s.status]} to ${STATUS_LABEL[to]}.`);
   // an application marked ineligible moves forward only with a recorded reason (an override); it never becomes eligible by moving
   if (s.eligibility === 'ineligible' && FORWARD.includes(to) && reason.trim().length < 3) throw new AppError(422, `${s.reference} is marked ineligible: give the reason for moving it forward anyway.`);
+  // reopening a decided application: its approved decision no longer stands (kept in the history, marked withdrawn)
+  if (OUTCOME_STAGES.includes(s.status)) {
+    if (reason.trim().length < 3) throw new AppError(422, `${s.reference} has a decision (${STATUS_LABEL[s.status]}): give the reason for reopening it.`);
+    await tx.update(applyDecisions).set({ status: 'withdrawn', decidedBy: me.id, decidedAt: new Date(), decisionNote: `Reopened: ${reason.trim()}`.slice(0, 2000) })
+      .where(and(eq(applyDecisions.submissionId, s.id), eq(applyDecisions.status, 'approved')));
+  }
   await tx.update(applySubmissions).set({ status: to, updatedAt: new Date() }).where(eq(applySubmissions.id, s.id));
   await tx.insert(applySubmissionEvents).values({ submissionId: s.id, actorId: me.id, kind: 'status', fromValue: s.status, toValue: to, body: reason });
   await autoStageEmail(tx, me, s, to);   // when the call sends this stage's email automatically

@@ -35,8 +35,9 @@ const TABS = ['Overview', 'Answers', 'Documents', 'Eligibility', 'Evaluation', '
 type Tab = (typeof TABS)[number];
 const OUTCOME: Record<string, string> = Object.fromEntries(Object.entries(OUTCOMES).map(([k, d]) => [k, d.label]));
 const TEMPLATE_OF: Record<string, string> = { selected: 'decision_selected', waitlisted: 'decision_waitlisted', not_selected: 'decision_not_selected' };
-const DECIDABLE = ['under_evaluation', 'shortlisted', 'interview'];
+const DECIDABLE = ['submitted', 'eligibility_review', 'under_evaluation', 'shortlisted', 'interview'];
 const MOVE_LABEL: Record<string, string> = { eligibility_review: 'Send to eligibility screening', under_evaluation: 'Send to In review', shortlisted: 'Shortlist', interview: 'Invite to interview', submitted: 'Back to New', withdrawn: 'Withdraw' };
+const DECIDE_LABEL: Record<string, string> = { selected: 'Select', waitlisted: 'Put on the waiting list', not_selected: 'Mark not selected' };
 const LIFECYCLE: [string, string][] = [['submitted', 'New'], ['eligibility_review', 'Eligibility'], ['under_evaluation', 'In review'], ['shortlisted', 'Shortlist'], ['decision', 'Decision']];
 const errText = (e: unknown) => (e instanceof ApiError && e.details?.length ? `${e.message} ${e.details.map((d) => d.message).join(' ')}` : (e as Error).message);
 const pts = (bp: number | null | undefined) => (bp === null || bp === undefined ? '—' : (bp / 100).toFixed(1));
@@ -59,6 +60,7 @@ export function ApplicationDrawer({ id, ids, onClose, onNav, onChanged }: { id: 
   const can = useCan(); const me = useMe(); const toast = useToast();
   const [d, setD] = useState<Detail | null>(null); const [err, setErr] = useState('');
   const [tab, setTab] = useState<Tab>('Overview'); const [full, setFull] = useState(false);
+  const [preOutcome, setPreOutcome] = useState<string | null>(null);   // an outcome picked in Change status opens the Decision tab with it chosen
   const [dlg, setDlg] = useState<null | { kind: 'move'; to: string } | { kind: 'email'; preset: 'custom' | 'decision'; decisionId?: string }>(null);
   const panel = useRef<HTMLDivElement>(null); const tabs = useRef<HTMLElement>(null); const opener = useRef<Element | null>(null); const emailed = useRef(false);
   // decisions whose email is already in the outbox (queued, sending or accepted), so "Send" is not offered twice
@@ -131,7 +133,8 @@ export function ApplicationDrawer({ id, ids, onClose, onNav, onChanged }: { id: 
       </header>
       {d && manage && <div className="adr-actions">
         {next && <button type="button" className="btn btn-primary" onClick={next.run}>{next.label}</button>}
-        <MoveMenu moves={d.moves} onPick={(to) => setDlg({ kind: 'move', to })} />
+        <MoveMenu moves={d.moves} outcomes={DECIDABLE.includes(d.status) && !proposed ? Object.keys(DECIDE_LABEL) : []} onPick={(to) => setDlg({ kind: 'move', to })}
+          onDecide={(o) => { setPreOutcome(o); setTab('Decision'); }} />
         {can('apply.message') && <button type="button" className="btn" onClick={() => setDlg({ kind: 'email', preset: 'custom' })}><Icon n="mail" />Email</button>}
         <span className="adr-hint">{d.eligibility === 'ineligible' ? 'Marked ineligible: moving it forward needs a reason.' : d.eligibility === 'not_assessed' || d.eligibility === 'needs_review' ? 'Eligibility is not confirmed yet.' : ''}</span>
       </div>}
@@ -144,7 +147,7 @@ export function ApplicationDrawer({ id, ids, onClose, onNav, onChanged }: { id: 
           {tab === 'Documents' && <Documents d={d} />}
           {tab === 'Eligibility' && <Eligibility d={d} manage={manage} onDone={changed} />}
           {tab === 'Evaluation' && <Evaluation d={d} onDone={changed} />}
-          {tab === 'Decision' && <DecisionTab d={d} outbox={outbox} me={me.user.id} role={me.user.role} onDone={changed} onEmail={(decisionId) => setDlg({ kind: 'email', preset: 'decision', decisionId })} />}
+          {tab === 'Decision' && <DecisionTab key={preOutcome ?? ''} initial={preOutcome} d={d} outbox={outbox} me={me.user.id} role={me.user.role} onDone={changed} onEmail={(decisionId) => setDlg({ kind: 'email', preset: 'decision', decisionId })} />}
           {tab === 'Emails' && <section className="adr-card"><div className="adr-card-h"><ChipTitle icon="mail" tone="info">Emails to this applicant</ChipTitle>{can('apply.message') && <button type="button" className="btn btn-sm" onClick={() => setDlg({ kind: 'email', preset: 'custom' })}><Icon n="mail" />Write an email</button>}</div>
             <MessagesTable key={d.events.length} submissionId={d.id} /><p className="adr-note">“Accepted by the email server” means the server took the email; we do not receive delivery receipts, so nothing here claims it was delivered.</p></section>}
           {tab === 'Activity' && <Activity d={d} manage={manage} onDone={changed} />}
@@ -158,20 +161,31 @@ export function ApplicationDrawer({ id, ids, onClose, onNav, onChanged }: { id: 
   </div>, document.body);
 }
 
-function MoveMenu({ moves, onPick }: { moves: string[]; onPick: (to: string) => void }) {
+/** Change status: every stage the application can move to now, then the decisions it can get (they open the Decision
+ *  tab: a decision is proposed and approved, or approved at once by a Super Administrator). */
+function MoveMenu({ moves, outcomes, onPick, onDecide }: { moves: string[]; outcomes: string[]; onPick: (to: string) => void; onDecide: (outcome: string) => void }) {
   const [open, setOpen] = useState(false); const ref = useRef<HTMLDivElement>(null);
   useEffect(() => { if (!open) return; const m = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); }; document.addEventListener('mousedown', m); return () => document.removeEventListener('mousedown', m); }, [open]);
   return <div className="adr-menu" ref={ref}>
-    <button type="button" className="btn" disabled={!moves.length} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)} title={moves.length ? undefined : 'No status change from here: use the Decision tab'}>Change status<Icon n="chev" width={13} height={13} style={{ transform: 'rotate(90deg)' }} /></button>
-    {open && <div className="adr-menu-pop" role="menu">{moves.map((m) => <button key={m} type="button" role="menuitem" className={m === 'withdrawn' ? 'danger' : ''} onClick={() => { setOpen(false); onPick(m); }}>
-      <StatusBadge category="stage" status={m} size="sm" /><span>{MOVE_LABEL[m] ?? stageLabel(m)}</span></button>)}</div>}
+    <button type="button" className="btn" disabled={!moves.length && !outcomes.length} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)} title={moves.length || outcomes.length ? undefined : 'No status change from here: use the Decision tab'}>Change status<Icon n="chev" width={13} height={13} style={{ transform: 'rotate(90deg)' }} /></button>
+    {open && <div className="adr-menu-pop" role="menu">
+      {moves.filter((m) => m !== 'withdrawn').length > 0 && <small className="adr-menu-h" role="presentation">Move to a stage</small>}
+      {moves.filter((m) => m !== 'withdrawn').map((m) => <button key={m} type="button" role="menuitem" onClick={() => { setOpen(false); onPick(m); }}>
+        <StatusBadge category="stage" status={m} size="sm" /><span>{MOVE_LABEL[m] ?? stageLabel(m)}</span></button>)}
+      {outcomes.length > 0 && <small className="adr-menu-h" role="presentation">Decision</small>}
+      {outcomes.map((o) => <button key={o} type="button" role="menuitem" onClick={() => { setOpen(false); onDecide(o); }}>
+        <StatusBadge category="decision" status={o} size="sm" /><span>{DECIDE_LABEL[o]}</span></button>)}
+      {moves.includes('withdrawn') && <><span className="adr-menu-sep" role="separator" /><button type="button" role="menuitem" className="danger" onClick={() => { setOpen(false); onPick('withdrawn'); }}>
+        <StatusBadge category="stage" status="withdrawn" size="sm" /><span>{MOVE_LABEL.withdrawn}</span></button></>}
+    </div>}
   </div>;
 }
 
 function MoveDialog({ d, to, onClose, onDone }: { d: Detail; to: string; onClose: () => void; onDone: (msg: string) => void }) {
   const [reason, setReason] = useState(''); const [busy, setBusy] = useState(false); const [err, setErr] = useState('');
   const forward = ['under_evaluation', 'shortlisted', 'interview'].includes(to);
-  const needReason = to === 'withdrawn' || (forward && d.eligibility === 'ineligible');
+  const reopen = !!OUTCOME[d.status];   // a decided application goes back: its decision is set aside
+  const needReason = to === 'withdrawn' || reopen || (forward && d.eligibility === 'ineligible');
   async function run() {
     setBusy(true); setErr('');
     try { await post(`/apply/submissions/${d.id}/status`, { to, reason: reason.trim() }); onDone(`Moved to ${stageLabel(to)}. Recorded in the activity.`); }
@@ -181,6 +195,7 @@ function MoveDialog({ d, to, onClose, onDone }: { d: Detail; to: string; onClose
     <button className={`btn ${to === 'withdrawn' ? 'btn-danger' : 'btn-primary'}`} disabled={busy || (needReason && reason.trim().length < 3)} onClick={run}>{busy ? 'Saving…' : 'Confirm'}</button></>}>
     <div className="modal-b stack">
       <div className="adr-move"><StatusBadge category="stage" status={d.status} /><span aria-hidden="true">→</span><StatusBadge category="stage" status={to} /></div>
+      {reopen && <div className="notice n-warn"><div>This application has a decision: <b>{OUTCOME[d.status]}</b>. Moving it sets that decision aside (it stays in the history). {d.decisions.some((x) => x.status === 'approved' && x.notifiedAt) ? 'The applicant was already emailed the decision and is not told about this change.' : ''}</div></div>}
       {forward && d.eligibility === 'ineligible' && <div className="notice n-warn"><div>This application is marked <b>ineligible</b>. Moving it forward does not change that; say why you are doing it anyway.</div></div>}
       {forward && (d.eligibility === 'not_assessed' || d.eligibility === 'needs_review') && <div className="notice n-info"><div>Eligibility is {d.eligibility === 'needs_review' ? 'flagged for review' : 'not assessed'}. You can confirm it in the Eligibility tab first.</div></div>}
       <label className="field"><span>{needReason ? 'Reason (required, kept in the activity)' : 'Internal note (optional, kept in the activity)'}</span><textarea className="textarea" rows={3} maxLength={1000} value={reason} onChange={(e) => setReason(e.target.value)} autoFocus /></label>
@@ -343,9 +358,9 @@ function Evaluation({ d, onDone }: { d: Detail; onDone: (m: string) => void }) {
   </div>;
 }
 
-function DecisionTab({ d, outbox, me, role, onDone, onEmail }: { d: Detail; outbox: Set<string>; me: string; role: string; onDone: (m: string) => void; onEmail: (decisionId: string) => void }) {
+function DecisionTab({ d, outbox, me, role, initial, onDone, onEmail }: { d: Detail; outbox: Set<string>; me: string; role: string; initial?: string | null; onDone: (m: string) => void; onEmail: (decisionId: string) => void }) {
   const can = useCan(); const toast = useToast();
-  const [outcome, setOutcome] = useState('selected'); const [reason, setReason] = useState(''); const [sure, setSure] = useState(false); const [busy, setBusy] = useState(false);
+  const [outcome, setOutcome] = useState(initial && OUTCOME[initial] ? initial : 'selected'); const [reason, setReason] = useState(''); const [sure, setSure] = useState(false); const [busy, setBusy] = useState(false);
   const [over, setOver] = useState(false); const [note, setNote] = useState('');
   const proposed = d.decisions.find((x) => x.status === 'proposed');
   const decided = d.decisions.find((x) => x.status === 'approved');

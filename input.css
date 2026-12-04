@@ -3606,3 +3606,41 @@ html[lang="en"] .nav-lang-cur::before { content: "EN"; } html[lang="fr"] .nav-la
   .na-v2 .na-hero img, .na-v2 .na-hero > * { border-radius: 18px; }
   .na-v2 .na-prose > p:first-child { font-size: 17.5px; }
 }
+
+/* Strategy page, v2: objectives as a grid of cards, target groups as numbered tiles, regions as compact tiles */
+.abx-st2 .abx-sos { counter-reset: none; display: grid; gap: 14px; border-top: 0; }
+@media (min-width: 768px) { .abx-st2 .abx-sos { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 1200px) { .abx-st2 .abx-sos { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; } }
+.abx-st2 .abx-so, .abx-st2 .abx-so:last-child { display: flex; flex-direction: column; align-items: flex-start; gap: 0; padding: 24px; border: 1px solid #ECECEA; border-radius: 24px; background: #fff; transition: border-color .2s ease, transform .25s ease, box-shadow .25s ease; }
+.abx-st2 .abx-so:hover { border-color: #0A0A0A; transform: translateY(-2px); box-shadow: 0 14px 30px -22px rgba(0,0,0,.35); }
+.abx-st2 .abx-so:target { border-color: #0A0A0A; }
+.abx-st2 .abx-so-ref { display: inline-flex; align-items: center; height: 28px; padding: 0 12px; border-radius: 9999px; background: #0A0A0A; color: #fff; font-size: 11.5px; font-weight: 600; letter-spacing: .08em; }
+.abx-st2 .abx-so > .min-w-0 { display: block; margin-top: 18px; }
+.abx-st2 .abx-so-t { font-size: 19px; line-height: 1.3; }
+.abx-st2 .abx-so-d { margin-top: 10px; font-size: 14.5px; }
+.abx-st2 .abx-so-p { margin-top: auto; padding-top: 20px; justify-content: flex-start; }
+.abx-st2 .abx-so-p .abx-chip { min-height: 28px; padding: 0 11px; font-size: 12px; background: #F6F6F5; border-color: #F0F0EE; }
+.abx-st2 .abx-so-p a.abx-chip:hover { background: #000; color: #fff; border-color: #000; }
+
+.abx-st2 #who-we-serve .plx-who { counter-reset: who; display: grid; gap: 10px; }
+@media (min-width: 640px) { .abx-st2 #who-we-serve .plx-who { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.abx-st2 #who-we-serve .plx-who li, .abx-st2 #who-we-serve .plx-who li:last-child { counter-increment: who; display: flex; align-items: center; gap: 14px; min-height: 64px; padding: 14px 16px; border: 1px solid #ECECEA; border-radius: 18px; background: #fff; font-size: 14.5px; line-height: 1.4; }
+.abx-st2 #who-we-serve .plx-who li::before { content: counter(who, decimal-leading-zero); flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: #F4F4F3; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; color: #0A0A0A; }
+.abx-st2 #who-we-serve .plx-work > div:last-child { align-self: start; padding: 26px; border-radius: 24px; background: #F6F6F5; }
+.abx-st2 #who-we-serve .abx-paras-lg { font-size: 15.5px; }
+
+.abx-st2 .abx-regs2 { gap: 10px; }
+@media (min-width: 1024px) { .abx-st2 .abx-regs2 { gap: 12px; } }
+.abx-st2 .abx-reg2 { display: grid; grid-template-columns: 34px minmax(0, 1fr); align-items: center; gap: 2px 12px; padding: 14px 16px; border-radius: 18px; }
+.abx-st2 .abx-reg2:has(.abx-reg2-d) .abx-reg2-ico { grid-row: span 2; }
+.abx-st2 .abx-reg2-ico { width: 34px; height: 34px; margin: 0; border-radius: 10px; background: #F4F4F3; color: #0A0A0A; flex: none; }
+.abx-st2 .abx-reg2-ico svg { width: 17px; height: 17px; }
+.abx-st2 .abx-reg2:hover .abx-reg2-ico { background: #0A0A0A; color: #fff; }
+.abx-st2 .abx-reg2-t { font-size: 15.5px; }
+.abx-st2 .abx-reg2-d { grid-column: 2; font-size: 13px; }
+.abx-st2 .abx-regs2 + .abx-note { margin-top: 16px; }
+@media (max-width: 767px) {
+  .abx-st2 .abx-so, .abx-st2 .abx-so:last-child { padding: 20px; border-radius: 20px; }
+  .abx-st2 .abx-so-t { font-size: 18px; }
+  .abx-st2 #who-we-serve .plx-work > div:last-child { padding: 20px; }
+}

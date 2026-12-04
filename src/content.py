@@ -816,9 +816,12 @@ def about():
         'where-we-work': where_block,
     }
     secs, tabs = abx_build('strategy', c, blocks)
+    # the overview's counts, all from the content itself (a region named twice counts once)
+    n_regions = len({(r.get('name') or '').strip().lower() for r in regions if (r.get('name') or '').strip()})
+    st_facts = [(k, f'{v:02d}') for k, v in (('Objectives', len(OBJECTIVES)), ('Pillars', PILLAR_COUNT), ('Groups', len(BENEFICIARIES)), ('Regions', n_regions)) if v]
     body = page_header([ABOUT, ('Strategy &amp; Objectives', 'strategy.html')], 'About · Strategy', _title(c['hero']), _esc(c['hero'].get('lead') or '')) + f'''
-<div class="plx abx"{_rev(c)}>
-{abx_overview('strategy.html', about_badge('strategy', c), _esc(c.get('objectivesIntro') or ''), [],
+<div class="plx abx abx-st2"{_rev(c)}>
+{abx_overview('strategy.html', about_badge('strategy', c), _esc(c.get('objectivesIntro') or ''), st_facts,
               [('See the objectives <span aria-hidden="true">↓</span>', f'#{tabs[0][0]}' if tabs else '#overview'), ('Who we serve <span aria-hidden="true">↓</span>', '#who-we-serve')], '', 'Strategy &amp; Objectives')}
 {abx_tabs(tabs) if tabs else ''}
 {secs}

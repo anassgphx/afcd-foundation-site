@@ -12,7 +12,7 @@ import { renderPage, closeIndex } from './lib/page-fields.mjs';
 import { sectionHeads } from './lib/section-heads.mjs';
 import { activeLangs, decorateEnglish, buildLanguages } from './lib/i18n.mjs';
 import { renderMenus } from './lib/menu.mjs';
-import { legalLinks } from './lib/legal-links.mjs';
+import { legalLinks, legalPage } from './lib/legal-links.mjs';
 import { loadSiteSettings, applyHead, applyPage, applyOrg, PUBLIC_EMAILS } from './lib/site-settings.mjs';
 import { pillarStems, prettifyHtml, prettifyAbsolute } from './lib/urls.mjs';
 import { fillTopbar, topbarValues } from './lib/topbar.mjs';
@@ -351,7 +351,7 @@ for (const file of pages) {
     fillTopbar(markActive(header, meta.active), TOPBAR).trimEnd(),
     '',
     `<main id="main" data-page="${meta.active}">`,
-    sectionHeads(renderPage(body.trim(), FIELDS[file])).replace(/\{\{opps_href\}\}/g, OPPS_HREF),   // one section-header style on every page (lib/section-heads.mjs)
+    sectionHeads(renderPage(legalPage(body.trim(), join(SRC, 'pages')), FIELDS[file])).replace(/\{\{opps_href\}\}/g, OPPS_HREF),   // one section-header style on every page (lib/section-heads.mjs)
     '</main>',
     '',
     markActive(footer, meta.active).trimEnd(),

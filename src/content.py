@@ -1712,6 +1712,68 @@ def project_details():
         page(file, f'{d["name"]} · AFCD Foundation', f'{d["name"]}: {d["lede"]}', 'projects', body)
 
 
+# ---------------------------------------------------------------- Homepage stories (from Studio's news)
+def home_news():
+    """Writes the homepage's "Stories from our communities" from Studio's published stories: the featured story (else the
+    newest) as the large card, then the next two newest as the side cards, each linking to its own page. The "Have a story
+    to share?" card stays as it is. With no stories the slots stay empty (never sample stories)."""
+    idx = OUT / 'index.html'
+    if not idx.exists():
+        return
+    html = idx.read_text(encoding='utf-8')
+    marks = [('<!-- home-news-lead:start -->', '<!-- home-news-lead:end -->'), ('<!-- home-news-side:start -->', '<!-- home-news-side:end -->')]
+    if any(a not in html or b not in html for a, b in marks):
+        return
+    items = sorted(news_items(), key=lambda x: x.get('date') or '', reverse=True)
+    lead = next((x for x in items if x.get('featured')), items[0] if items else None)
+    side = [x for x in items if x is not lead][:2]
+    href = lambda x: x.get('file') or f"news-{x['slug']}.html"
+    arrow = '<svg class="h-4 w-4 rtl:-scale-x-100" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"/></svg>'
+    lead_html = ''
+    if lead:
+        pic = (media_img(lead['hero'], 'ns-feature-img absolute inset-0 h-full w-full', '(min-width:1024px) 58vw, 100vw') if lead.get('hero')
+               else '<div class="ns-feature-img ph is-dark absolute inset-0 rounded-none" style="--ph:#2E2E2E" aria-hidden="true"></div>')
+        badge = 'Latest' if lead is items[0] else 'Featured'
+        tag = f'<span class="rounded-full border border-white/25 px-3 py-1.5 text-[11px] font-medium uppercase tracking-[0.14em]">{lead["pillar"]}</span>' if lead.get('pillar') else ''
+        lead_html = f"""
+      <article class="ns-feature group relative min-h-[460px] overflow-hidden rounded-[28px] bg-ink-pure text-white on-dark lg:col-span-7 lg:min-h-[600px]" data-reveal>
+        <a href="{href(lead)}" class="absolute inset-0 flex flex-col justify-end">
+          {pic}
+          <div class="absolute inset-0 bg-gradient-to-t from-black/90 via-black/40 to-transparent" aria-hidden="true"></div>
+          <div class="relative p-6 md:p-9">
+            <div class="flex flex-wrap items-center gap-3"><span class="rounded-full bg-white px-3 py-1.5 text-[11px] font-medium uppercase tracking-[0.14em] text-ink">{badge}</span>{tag}<time class="text-[13px] text-white/70" datetime="{lead.get('date', '')}">{lead.get('dateLabel', '')}</time></div>
+            <h3 class="mt-5 max-w-[22ch] text-[30px] font-semibold leading-[1.08] tracking-[-0.035em] md:text-[44px]">{lead['title']}</h3>
+            {f'<p class="mt-4 line-clamp-2 max-w-[60ch] text-[15px] leading-relaxed text-white/75 md:text-base">{lead["excerpt"]}</p>' if lead.get('excerpt') else ''}
+            <span class="pc-btn mt-6 text-ink">Read story <span class="pc-arr" aria-hidden="true">→</span></span>
+          </div>
+        </a>
+      </article>"""
+
+    def card(x, i):
+        pic = (media_img(x['hero'], 'ns-thumb aspect-square w-full rounded-2xl', '(min-width:640px) 150px, 112px') if x.get('hero')
+               else '<div class="ns-thumb ph aspect-square w-full rounded-2xl" style="--ph:#D9D9D9" aria-hidden="true"></div>')
+        tag = f'<span class="ns-tag">{x["pillar"]}</span>' if x.get('pillar') else ''
+        return f"""
+        <article class="ns-card group" data-reveal style="--d:{100 + 80 * i}ms">
+          <a href="{href(x)}" class="grid grid-cols-[112px_1fr] items-start gap-4 sm:grid-cols-[150px_1fr] sm:gap-5">
+            {pic}
+            <div class="min-w-0">
+              <div class="flex flex-wrap items-center gap-x-3 gap-y-1">{tag}<time class="text-[12px] text-ink-mid" datetime="{x.get('date', '')}">{x.get('dateLabel', '')}</time></div>
+              <h3 class="mt-3 text-[18px] font-semibold leading-[1.25] tracking-[-0.02em] group-hover:underline md:text-[20px]">{x['title']}</h3>
+              {f'<p class="mt-2 line-clamp-2 text-[14px] leading-relaxed text-ink-dark">{x["excerpt"]}</p>' if x.get('excerpt') else ''}
+              <span class="ns-more mt-3 inline-flex items-center gap-2 text-[13px] font-medium">Read story {arrow}</span>
+            </div>
+          </a>
+        </article>"""
+
+    fill = {marks[0]: lead_html, marks[1]: ''.join(card(x, i) for i, x in enumerate(side))}
+    new = html
+    for (a, b), inner in fill.items():
+        new = new[:new.index(a)] + f'{a}{inner}\n      {b}' + new[new.index(b) + len(b):]
+    if new != html:
+        idx.write_text(new, encoding='utf-8')
+
+
 # ---------------------------------------------------------------- Homepage events list (from EVENTS)
 def home_events():
     """Writes the homepage's events (between the home-events markers) from Studio's events: the 3 soonest upcoming
@@ -2933,5 +2995,5 @@ def studio_contact_fields(s):
 
 
 if __name__ == '__main__':
-    about(); pillars(); projects(); project_details(); home_projects(); home_events(); home_partners(); home_pillars(); news(); news_articles(); events(); partners(); involved(); careers(); contact()
+    about(); pillars(); projects(); project_details(); home_projects(); home_events(); home_news(); home_partners(); home_pillars(); news(); news_articles(); events(); partners(); involved(); careers(); contact()
     print('pages written to', OUT)

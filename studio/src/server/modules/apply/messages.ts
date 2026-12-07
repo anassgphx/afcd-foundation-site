@@ -455,6 +455,16 @@ export async function processQueue(db: DB, cfg: Config, now = new Date(), limit 
   for (const m of due) {
     const [claimed] = await db.update(applyMessages).set({ status: 'sending', attempts: m.attempts + 1, updatedAt: now }).where(and(eq(applyMessages.id, m.id), eq(applyMessages.status, 'queued'))).returning();
     if (!claimed) continue;
+    // a decision email goes out only while its decision still stands and the application still carries that outcome:
+    // a reopened, withdrawn or binned application must not get "you were selected" from an old queue entry (audit A-03)
+    if (m.decisionId) {
+      const [d] = await db.select({ status: applyDecisions.status, outcome: applyDecisions.outcome, sub: applySubmissions.status, bin: applySubmissions.deletedAt })
+        .from(applyDecisions).innerJoin(applySubmissions, eq(applySubmissions.id, applyDecisions.submissionId)).where(eq(applyDecisions.id, m.decisionId));
+      if (!d || d.status !== 'approved' || d.sub !== d.outcome || d.bin) {
+        await db.update(applyMessages).set({ status: 'cancelled', lastError: 'Not sent: the decision no longer stands (reopened, withdrawn or in the bin).', updatedAt: new Date() }).where(eq(applyMessages.id, m.id));
+        continue;
+      }
+    }
     try {
       const lang = (['en', 'fr', 'ar'] as const).find((l) => l === m.lang) ?? 'en';
       // the receipt carries the applicant's private status link (status.ts)

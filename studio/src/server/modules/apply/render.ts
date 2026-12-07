@@ -21,6 +21,12 @@ const ARR_BACK = '<span aria-hidden="true">←</span>';
 const HOME_ICO = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 7.2 8 2.8l5.5 4.4V13a.8.8 0 0 1-.8.8H9.6V10H6.4v3.8H3.3a.8.8 0 0 1-.8-.8V7.2Z"/></svg>';
 const CHECK = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 10.5 3.2 3L15 6.5"/></svg>';
 const line = (v: string) => v.replace(/[\r\n<>]+/g, ' ').trim();
+/** The page title: a custom SEO title that already names AFCD is used as written; otherwise " · Apply · AFCD Foundation" is
+ *  added (audit W-02: "Apply to X | AFCD Foundation · Apply · AFCD Foundation" repeated the brand). */
+export const pageTitle = (c: { seoTitle?: string | null; title: string }) => {
+  const own = line(c.seoTitle ?? '');
+  return own && /\bAFCD\b/i.test(own) ? own : `${own || line(c.title)} · Apply · AFCD Foundation`;
+};
 /** JSON safe inside <script type="application/json">: nothing can close the tag or start a comment. */
 export const scriptJson = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
 const when = (d: Date, tz: string) => new Intl.DateTimeFormat('en-GB', { timeZone: tz, day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(d);
@@ -149,5 +155,5 @@ export async function pageSource(db: DB, cfg: Config, p: ApplyPage, now = new Da
 </section>
 ${form}`;
   const noindex = c.unlisted || st !== 'open';
-  return `---\ntitle: ${line(c.seoTitle || c.title)} · Apply · AFCD Foundation\ndescription: ${line(c.seoDescription || c.summary || c.title)}\nactive: involved\nparent: Get Involved|get-involved.html\n${noindex ? 'noindex: true\n' : ''}---\n<span id="top"></span>\n<article data-studio-apply="${c.id}" data-studio-apply-rev="${pageMarker(p, now)}" data-state="${st}">\n${body}\n</article>\n`;
+  return `---\ntitle: ${pageTitle(c)}\ndescription: ${line(c.seoDescription || c.summary || c.title)}\nactive: involved\nparent: Get Involved|get-involved.html\n${noindex ? 'noindex: true\n' : ''}---\n<span id="top"></span>\n<article data-studio-apply="${c.id}" data-studio-apply-rev="${pageMarker(p, now)}" data-state="${st}">\n${body}\n</article>\n`;
 }

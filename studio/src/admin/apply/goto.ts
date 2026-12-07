@@ -44,14 +44,16 @@ export function clearJumps(d: FormDef, field: string): void {
   d.rules = d.rules.filter((r) => { const j = asJump(r); return !(j && j.field === field && j.from === from); });
 }
 
-/** After any edit: a jump whose question, or whose answer of a choice question, is gone is removed, and a question moved to
- *  another section jumps from there. Rules on other kinds of questions are left to the form check. */
+/** After any edit: a jump whose question or answer is gone, or whose question no longer takes one choice (changed to
+ *  checkboxes or another type), is removed, and a question moved to another section jumps from there. Rules written by
+ *  hand in the detailed view are left to the form check. */
 export function syncJumps(d: FormDef): void {
   d.rules = d.rules.filter((r) => {
     const j = asJump(r); if (!j || !/^goto_\d+$/.test(r.id)) return true;   // only the jumps made here
     const f = d.pages.flatMap((p) => p.fields).find((x) => x.id === j.field);
     if (!f) return false;
-    if (f.type === 'single_choice' && !f.config?.options?.some((o) => o.value === j.value)) return false;
+    if (f.type !== 'single_choice') return false;                              // checkboxes or another type: no jumps (several answers, or none to pick)
+    if (!f.config?.options?.some((o) => o.value === j.value)) return false;
     const from = pageOfField(d, j.field)!;
     if (from !== j.from) (r.then[0] as Extract<Action, { type: 'skip_to' }>).from = from;
     return true;

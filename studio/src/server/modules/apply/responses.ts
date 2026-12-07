@@ -11,7 +11,7 @@ import { HTTPException } from 'hono/http-exception';
 import { pastParticipant } from './alumni.ts';
 import { AppError } from '../../http.ts';
 import { audit, type Actor } from '../../audit.ts';
-import { choiceList, FIELD_TYPES, kindOf, t, type FieldType, type FormDef } from './engine.ts';
+import { asChoices, choiceList, FIELD_TYPES, kindOf, t, type FieldType, type FormDef } from './engine.ts';
 import { eligibilityLabel, stageLabel } from './stages.ts';
 
 type Me = NonNullable<Actor>;
@@ -138,8 +138,9 @@ function leafSql(n: Leaf, c: Column, tz: string): SQL {
       return n.op === 'is_any' ? sql`(${any})` : sql`not (${any})`;
     }
     case 'multi': {
-      if (n.op === 'includes_all') return jsonOf(n.key, many);
-      const any = or(...many.map((x) => jsonOf(n.key, [x])))!;
+      // an answer given while the question took one choice is a string: it matches when it is that choice
+      if (n.op === 'includes_all') return many.length === 1 ? sql`(${jsonOf(n.key, many)} or ${jsonOf(n.key, many[0])})` : jsonOf(n.key, many);
+      const any = or(...many.flatMap((x) => [jsonOf(n.key, [x]), jsonOf(n.key, x)]))!;
       return n.op === 'includes_any' ? sql`(${any})` : sql`not (${any})`;
     }
     case 'bool': return jsonOf(n.key, n.op === 'is_true');
@@ -246,6 +247,7 @@ export async function queryResponses(db: DB, callId: string, raw: unknown, calls
   const where = and(...base, opts.statuses.length ? inArray(S.status, opts.statuses) : undefined);
   const order = orderOf(cols, opts.sort);
   const want = new Set(opts.keys ?? cols.filter((c) => !c.system && !c.sensitive).map((c) => c.key));
+  const multi = new Set(cols.filter((c) => c.kind === 'multi').map((c) => c.key));   // checkboxes: an older single answer shows as one chip
   const rows = await db.select({ id: S.id, reference: S.reference, name: S.applicantName, email: S.applicantEmail, status: S.status, eligibility: S.eligibility,
     scoreBp: S.scoreBp, submittedAt: S.submittedAt, lang: S.lang, answers: S.answers, past: pastParticipant(calls) }).from(S).where(where).orderBy(...order).limit(opts.limit).offset(opts.offset);
   const [{ total }] = await db.select({ total: count() }).from(S).where(where);
@@ -254,7 +256,7 @@ export async function queryResponses(db: DB, callId: string, raw: unknown, calls
     total, byStatus, offset: opts.offset, timeZone: call.timeZone,
     rows: rows.map((r) => ({ ...r, answers: Object.fromEntries(Object.entries(r.answers).filter(([k]) => want.has(k)).map(([k, v]) =>
       // files: names only in the table (downloads stay in the application, where each one is recorded)
-      [k, Array.isArray(v) && v.length && typeof v[0] === 'object' ? (v as { name: string }[]).map((x) => x.name) : v])) })),
+      [k, Array.isArray(v) && v.length && typeof v[0] === 'object' ? (v as { name: string }[]).map((x) => x.name) : multi.has(k) ? asChoices(v) : v])) })),
   };
 }
 

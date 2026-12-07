@@ -229,8 +229,8 @@ export function evalCond(c: Cond, get: (id: string) => Answer | undefined): bool
       return c.op === 'equals' ? !isEmpty(v) && same : isEmpty(v) || !same;
     }
     case 'contains': return typeof v === 'string' && String(w ?? '') !== '' && v.toLowerCase().includes(String(w).toLowerCase());
-    case 'includes': return Array.isArray(v) && (v as unknown[]).includes(String(w));
-    case 'not_includes': return !Array.isArray(v) || !(v as unknown[]).includes(String(w));
+    case 'includes': { const xs = asChoices(v); return Array.isArray(xs) && (xs as unknown[]).includes(String(w)); }
+    case 'not_includes': { const xs = asChoices(v); return !Array.isArray(xs) || !(xs as unknown[]).includes(String(w)); }
     case 'gt': case 'gte': case 'lt': case 'lte': {
       const a = num(v), b = num(w as Answer);
       if (a === null || b === null) return false;
@@ -393,6 +393,7 @@ export function checkAnswer(f: Field, v: Answer | undefined, required: boolean):
       return null;
     }
     case 'multi_choice': {
+      v = asChoices(v) as Answer;
       const own = Array.isArray(v) ? v.filter((x) => typeof x === 'string' && !(c.options ?? []).some((o) => o.value === x)) as string[] : [];
       if (takesOther(f) && own.length === 1 && !(own[0].trim() && own[0].length <= OTHER_MAX && !/[\r\n]/.test(own[0]))) return L(`Write your answer for “Other” (${OTHER_MAX} characters at most).`, `Écrivez votre réponse pour « Autre » (${OTHER_MAX} caractères au plus).`, `اكتب إجابتك لخيار «أخرى» (${OTHER_MAX} حرفًا على الأكثر).`);
       if (!Array.isArray(v) || v.some((x) => typeof x !== 'string') || own.length > (takesOther(f) ? 1 : 0) || new Set(v as string[]).size !== v.length) return L('Choose from the options.', 'Choisissez parmi les options.', 'اختر من الخيارات.');
@@ -653,7 +654,12 @@ export function analyze(def: FormDef): Issue[] {
 /** Answers to a question of type `from` still fit after it becomes `to`: the same type, or any text answer (short, paragraph,
  *  email, phone, web address) read as a short answer or a paragraph. Multiple choice ↔ drop-down is not a type change at all. */
 const TEXT_ANSWERS = new Set<FieldType>(['short_text', 'long_text', 'email', 'phone', 'url']);
-export const typeKeepsAnswers = (from: FieldType, to: FieldType) => from === to || (TEXT_ANSWERS.has(from) && (to === 'short_text' || to === 'long_text'));
+/** Answers already given still fit: the same type, text into a text box, or one choice into checkboxes (a single answer
+ *  reads as a one-item list everywhere: asChoices). Checkboxes back to one choice would lose answers, so it is not allowed. */
+export const typeKeepsAnswers = (from: FieldType, to: FieldType) => from === to || (TEXT_ANSWERS.has(from) && (to === 'short_text' || to === 'long_text'))
+  || (from === 'single_choice' && to === 'multi_choice');
+/** A checkboxes answer as a list: an answer given while the question took one choice (a string) is a one-item list. */
+export const asChoices = (v: unknown): unknown => (typeof v === 'string' && v !== '' ? [v] : v);
 
 /** Answers already received would no longer fit if `next` replaced `prev`: removed questions, changed types, removed options. */
 export function breakingChanges(prev: FormDef, next: FormDef): string[] {

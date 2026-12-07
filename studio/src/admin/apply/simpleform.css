@@ -75,6 +75,7 @@
 .sf-jump { flex: 0 1 260px; min-width: 0; height: 34px; padding: 0 28px 0 10px; border: 1px solid var(--line, #E7E5E4); border-radius: 6px; background: var(--surface, #fff); font: inherit; font-size: var(--fs-sm); color: var(--ink); }
 .sf-jump:focus-visible { outline: 2px solid var(--bar, #1C1917); outline-offset: 1px; }
 .sf-jump-note { margin: 2px 0 0 34px; font-size: var(--fs-sm); color: var(--muted, #78716C); }
+.sf-jump-note.sf-jump-gone { margin-left: 0; color: var(--warn-ink, #92400E); }
 @media (max-width: 640px) { .sf-opt-jump { flex-wrap: wrap; } .sf-opt-jump .sf-jump { flex: 1 1 100%; margin-left: 34px; } }
 .sf-opt-mark { flex: none; width: 22px; display: grid; place-items: center; color: color-mix(in srgb, var(--bar, #A8A29E) 70%, #fff); font-size: var(--fs-sm); }
 .sf-opt input { flex: 1; min-width: 0; font: inherit; font-size: var(--fs-md); padding: 6px 0; border: 0; border-bottom: 1px solid transparent; background: transparent; color: var(--ink); outline: none; }

@@ -4,6 +4,7 @@
 import { evaluate, FIELD_TYPES, FILE_TYPES, formMinutes, gridPair, optionLabel, otherOptionOf, scaleRange, t, validate, wordCount, type Answers, type Field, type FileRef, type FormDef, type Lang } from '../server/modules/apply/engine.ts';
 
 import { daysLeftText } from './days-left.ts';
+import { legalLinks, legalParts, unnamed, type LegalKind } from './legal.ts';
 type Lng = 'en' | 'fr' | 'ar';
 type DraftView = { id: string; rev: number; page: string | null; lang: Lng; answers: Answers; expiresAt: string; files: (FileRef & { field: string })[];
   call: { slug: string; title: string; state: string | null; closesAt: string | null; timeZone: string; contactEmail: string };
@@ -21,6 +22,8 @@ const UI: Record<string, Record<Lng, string>> = {
   conflict: { en: 'This application was changed in another window or device. Reload the page to continue with the latest answers.', fr: 'Cette candidature a été modifiée dans une autre fenêtre ou sur un autre appareil. Rechargez la page pour continuer.', ar: 'تم تعديل هذا الطلب في نافذة أو جهاز آخر. أعد تحميل الصفحة للمتابعة.' },
   reload: { en: 'Reload', fr: 'Recharger', ar: 'إعادة التحميل' },
   fix: { en: 'Please check these answers:', fr: 'Veuillez vérifier ces réponses :', ar: 'يرجى التحقق من هذه الإجابات:' },
+  lgPrivacy: { en: 'Privacy Notice', fr: 'Avis de confidentialité', ar: 'إشعار الخصوصية' }, lgTerms: { en: 'Terms and Conditions', fr: 'Conditions générales', ar: 'الشروط والأحكام' },
+  lgRead: { en: 'Read:', fr: 'À lire :', ar: 'للاطلاع:' }, lgNewTab: { en: '(opens in a new tab)', fr: '(s’ouvre dans un nouvel onglet)', ar: '(تُفتح في علامة تبويب جديدة)' },
   other: { en: 'Other:', fr: 'Autre :', ar: 'أخرى:' }, otherPh: { en: 'Please specify', fr: 'Précisez', ar: 'يرجى التحديد' }, otherChoice: { en: 'Other…', fr: 'Autre…', ar: 'أخرى…' },
   loading: { en: 'Loading…', fr: 'Chargement…', ar: 'جارٍ التحميل…' },
   trkTitle: { en: 'Your application', fr: 'Votre candidature', ar: 'طلبك' }, trkRef: { en: 'Reference', fr: 'Référence', ar: 'المرجع' },
@@ -417,7 +420,8 @@ function boot() {
       }
       case 'multi_choice': {
         const oo = otherOptionOf(f), opts = (c.options ?? []).filter((o) => o.value !== oo), hasOther = !!c.allowOther || !!oo;
-        const all = Array.isArray(val) ? (val as string[]) : [];
+        // a single answer saved while the question took one choice counts as one ticked box
+        const all = Array.isArray(val) ? (val as string[]) : typeof val === 'string' && val ? [val] : [];
         const cur = new Set(all.filter((x) => opts.some((o) => o.value === x)));
         const mine = all.find((x) => !opts.some((o) => o.value === x));
         let own = mine !== undefined && mine !== oo ? mine : '', ownOn = mine !== undefined;
@@ -441,7 +445,12 @@ function boot() {
       case 'consent': {
         const x = h('input', { type: 'checkbox', id, checked: val === true, 'aria-describedby': describedby });
         x.addEventListener('change', (e) => set((e.target as HTMLInputElement).checked ? true : null));
-        return { wrap: h('div', { className: 'ap-field ap-consent', id: `${id}-w` }, h('label', { className: 'ap-check' }, x, h('span', {}, t(f.label, lang), h('span', { className: 'ap-req' }, f.required ? ' *' : ''))), c.text && t(c.text, lang) ? h('p', { className: 'ap-help' }, t(c.text, lang)) : null, help, err), req: null, out: null, err };
+        // the Privacy Policy and Terms named in the text are links (new tab: the answers stay); one not named is offered below
+        const links = legalLinks(document), kinds = (['privacy', 'terms'] as LegalKind[]).filter((k) => links[k]);
+        const link = (k: LegalKind, text: string) => h('a', { className: 'ap-lg-a', href: links[k]!, target: '_blank', rel: 'noopener' }, text, h('span', { className: 'ap-lg-sr' }, ` ${u('lgNewTab')}`));
+        const parts = legalParts(t(f.label, lang), kinds), extra = unnamed(parts, kinds);
+        const more = extra.length ? h('p', { className: 'ap-lg-more' }, `${u('lgRead')} `, ...extra.flatMap((k, i) => [i ? ' · ' : '', link(k, u(k === 'privacy' ? 'lgPrivacy' : 'lgTerms'))])) : null;
+        return { wrap: h('div', { className: 'ap-field ap-consent', id: `${id}-w` }, h('label', { className: 'ap-check' }, x, h('span', {}, ...parts.map((p) => (p.kind ? link(p.kind, p.text) : p.text)), h('span', { className: 'ap-req' }, f.required ? ' *' : ''))), more, c.text && t(c.text, lang) ? h('p', { className: 'ap-help' }, t(c.text, lang)) : null, help, err), req: null, out: null, err };
       }
       case 'file': return fileField(f, id, label, help, err, describedby, changed);
       case 'statement':

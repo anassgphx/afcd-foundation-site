@@ -127,13 +127,14 @@ function useOutside(open: boolean, close: () => void) {
 }
 
 /** `from` is set for a question applicants may already have answered: only types those answers still fit can be picked. */
-function TypeMenu({ value, from, onPick }: { value: Kind; from?: FieldType; onPick: (k: Kind) => void }) {
+function TypeMenu({ value, from, jumps = 0, onPick }: { value: Kind; from?: FieldType; jumps?: number; onPick: (k: Kind) => void }) {
   const [open, setOpen] = useState(false); const ref = useOutside(open, () => setOpen(false));
   const cur = ALL_KINDS.find((x) => x.k === value)!;
   return <div className="sf-type" ref={ref}>
     <button type="button" className="sf-type-btn" aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen((v) => !v)}><KChip k={value} /><span>{cur.label}</span><Icon n="chev" width={14} height={14} style={{ transform: 'rotate(90deg)' }} /></button>
     {open && <div className="sf-type-pop" role="listbox" aria-label="Question type">
-      {from && <p className="sf-type-note">Applicants may already have answered this question, so only types that keep their answers can be picked. For another type, add a new question.</p>}
+      {from && <p className="sf-type-note">Applicants may already have answered this question, so only types that keep their answers can be picked{from === 'single_choice' ? ' (with Checkboxes, an answer already given counts as one ticked box)' : ''}. For another type, add a new question.</p>}
+      {jumps > 0 && <p className="sf-type-note">This question sends {jumps === 1 ? 'one answer' : `${jumps} answers`} to another section. Only Multiple choice and Drop-down can do that: another type removes {jumps === 1 ? 'that jump' : 'those jumps'}.</p>}
       {KINDS.map((g, i) => <div key={i} className="sf-type-g">{g.map((x) => { const off = !!from && !typeKeepsAnswers(from, typeOfKind(x.k));
       return <button key={x.k} type="button" role="option" aria-selected={x.k === value} aria-disabled={off || undefined} disabled={off} className={`apo-t-${toneOfKind(x.k)}${x.k === value ? ' on' : ''}`} onClick={() => { setOpen(false); if (x.k !== value) onPick(x.k); }}><KChip k={x.k} /><span>{x.label}</span></button>; })}</div>)}</div>}
   </div>;
@@ -158,6 +159,7 @@ export function SimpleEditor({ d, change, locked, sel, setSel, issues, ruled, on
   const selPage = sel?.kind === 'page' ? sel.id : null;
   const [showHelp, setShowHelp] = useState<Set<string>>(new Set());
   const [focusOpt, setFocusOpt] = useState<string | null>(null);
+  const [dropped, setDropped] = useState<Set<string>>(new Set());   // questions whose jumps went when their type changed (a note says so)
   const [jumpOn, setJumpOn] = useState<Set<string>>(new Set());   // "Go to section based on answer" switched on, before any jump is set
   const taken = () => new Set(allFields(d).map((f) => f.id));
   const pageOf = (id: string) => d.pages.find((p) => p.fields.some((f) => f.id === id));
@@ -279,12 +281,13 @@ export function SimpleEditor({ d, change, locked, sel, setSel, issues, ruled, on
                 <div className="sf-q-row">
                   <input className="sf-q-input" autoFocus={!f.label.en || f.label.en === UNTITLED} onFocus={(e) => { if (e.target.value === UNTITLED) e.target.select(); }} value={f.label.en ?? ''} placeholder="Question" aria-label="Question"
                     onChange={(e) => edit(f.id, (g) => { g.label = { ...g.label, en: e.target.value }; }, `${f.id}:label`)} />
-                  {k ? <TypeMenu value={k} from={isLocked ? f.type : undefined} onPick={(nk) => edit(f.id, (g) => setKind(g, nk))} />
+                  {k ? <TypeMenu value={k} from={isLocked ? f.type : undefined} jumps={jumps?.size ?? 0} onPick={(nk) => { if (jumps?.size && nk !== 'radio' && nk !== 'dropdown') setDropped((s) => new Set(s).add(f.id)); edit(f.id, (g) => setKind(g, nk)); }} />
                     : <span className="sf-fixed">Calculated <button type="button" className="linkish" onClick={() => onAdvanced({ kind: 'field', id: f.id })}>settings</button></span>}
                 </div>
                 {helpOpen && <input className="sf-help" value={f.help?.en ?? ''} placeholder="Description" aria-label="Question description"
                   onChange={(e) => edit(f.id, (g) => { const v = e.target.value; if (v) g.help = { ...(g.help ?? { en: '' }), en: v }; else delete g.help; }, `${f.id}:help`)} />}
                 <Body f={f} k={k} locked={isLocked} edit={edit} focusOpt={focusOpt} setFocusOpt={setFocusOpt} jump={jump} />
+                {dropped.has(f.id) && f.type !== 'single_choice' && <p className="sf-jump-note sf-jump-gone">This question’s “Go to section” jumps were removed: with {k === 'multi_choice' ? 'checkboxes an applicant can pick several answers' : 'this type there are no answers to choose from'}, so every applicant continues to the next section. Undo brings them back.</p>}
               </>}
               {probs.map((i, n) => <p key={n} className={`sf-issue ${i.level}`}>{i.message}</p>)}
               <div className="sf-foot">

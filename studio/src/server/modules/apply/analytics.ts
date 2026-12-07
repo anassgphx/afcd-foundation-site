@@ -63,7 +63,7 @@ export async function callAnalytics(db: DB, callId: string, raw: unknown) {
     const label = (v: string) => c.options?.find((o) => o.value === v)?.label.replace(/ \(old option\)$/, '') ?? v;
     if (c.kind === 'choice' || c.kind === 'multi' || c.kind === 'bool') {
       const rows = c.kind === 'multi'
-        ? await db.select({ v: sql<string>`x.v`, n: sql<number>`count(*)::int` }).from(sql`${S}, lateral jsonb_array_elements_text(case when jsonb_typeof(${A}) = 'array' then ${A} else '[]'::jsonb end) as x(v)`).where(where).groupBy(sql`x.v`)
+        ? await db.select({ v: sql<string>`x.v`, n: sql<number>`count(*)::int` }).from(sql`${S}, lateral jsonb_array_elements_text(case when jsonb_typeof(${A}) = 'array' then ${A} when jsonb_typeof(${A}) = 'string' and ${T} <> '' then jsonb_build_array(${A}) else '[]'::jsonb end) as x(v)`).where(where).groupBy(sql`x.v`)
         : await db.select({ v: sql<string>`${T}`, n: sql<number>`count(*)::int` }).from(S).where(and(where, answeredExpr)).groupBy(sql`1`);
       const counted = new Map(rows.map((r) => [String(r.v), r.n]));
       // every option shows, in the form's order, even with no answer; then answers that are not an option ("Other")

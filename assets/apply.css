@@ -155,6 +155,12 @@ select.ap-input { cursor: pointer; }
 .ap-choice input, .ap-check input { width: 20px; height: 20px; accent-color: var(--ac-tl); flex: none; margin: 0; }
 .ap-check { display: flex; gap: 14px; align-items: flex-start; font-size: 16px; line-height: 1.55; cursor: pointer; }
 .ap-check input { margin-top: 3px; }
+/* consent: links to the Privacy Policy and the Terms (open in a new tab) */
+.ap-lg-a { color: var(--ac-tl); text-decoration: underline; text-underline-offset: 2px; font-weight: 600; }
+.ap-lg-a:hover { text-decoration-thickness: 2px; }
+.ap-lg-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.ap-lg-more { margin: 8px 0 0 34px; font-size: 14px; color: var(--ac-ink-2); }
+[dir="rtl"] .ap-lg-more { margin: 8px 34px 0 0; }
 .ap-choice:focus-within, .ap-check:focus-within, .ap-file:focus-visible { outline: 2px solid var(--ac-ink); outline-offset: 2px; }
 .ap-calc { display: inline-block; min-width: 160px; padding: 12px 14px; border-radius: 12px; background: var(--ac-soft); border: 1px solid var(--ac-line); font-weight: 600; font-variant-numeric: tabular-nums; }
 .ap-statement { gap: 6px; }

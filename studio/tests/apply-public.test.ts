@@ -132,7 +132,8 @@ describe('apply: applicant API', () => {
     expect(s1.status).toBe(200);
     expect(s1.body.answers).toEqual({ full_name: 'Test Applicant', age: 24, education: 'master' });
     expect((await p.req('PUT', '/drafts/me', { rev: 1, answers: {} })).status).toBe(409);   // another tab saved first
-    expect((await p.req('PUT', '/drafts/me', { rev: 2, answers: { education: 'astronaut' } })).body.answers).toEqual({});
+    // education has an “Other” option: words that are not an option are the applicant’s own answer; a wrong shape is dropped
+    expect((await p.req('PUT', '/drafts/me', { rev: 2, answers: { education: 'astronaut', volunteered: 'maybe' } })).body.answers).toEqual({ education: 'astronaut' });
     const me = await p.req('GET', '/drafts/me');
     expect(me.body).toMatchObject({ rev: 3, lang: 'fr', page: null, version: { number: 1 } });
     p.setToken(`${d.body.token.split('.')[0]}.${'A'.repeat(43)}`);

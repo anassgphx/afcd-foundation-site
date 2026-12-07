@@ -50,7 +50,8 @@ export function CallFormBuilder({ callId, compact = false }: { callId: string; c
       : <div className="notice n-info"><div>This call has no form yet.</div></div>}
   </div>;
   const f = x.form;
-  const locked = new Set(x.publishedFields ?? []);
+  // before the call opens nobody has answered, so every question can still change; after, published ones keep what answers rely on
+  const locked = new Set(x.call.openedAt ? x.publishedFields ?? [] : []);
   const last = x.versions?.[0];
   const editable = can('apply.form.edit') && !['archived'].includes(x.call.status);
   const saveFn = async (def: FormDef, rev: number) => { const r = await put<{ rev: number }>(`/apply/calls/${callId}/form`, { definition: def, rev }); load().catch(() => {}); return r.rev; };

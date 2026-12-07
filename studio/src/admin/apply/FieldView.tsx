@@ -61,13 +61,15 @@ export function FieldView({ f, value, set, lang, error, required, value2, onLabe
       control = <input className="input fv-date" {...common} type="date" min={c.minDate} max={c.maxDate} value={typeof value === 'string' ? value : ''} onChange={(e) => set?.(e.target.value || null)} />; break;
     case 'single_choice': {
       const opts = c.options ?? [];
-      if (a.display === 'dropdown') control = <select className="select" {...common} value={typeof value === 'string' ? value : ''} onChange={(e) => set?.(e.target.value || null)}>
-        <option value="">{SELECT[lang]}</option>{opts.map((o) => <option key={o.value} value={o.value}>{t(o.label, lang)}</option>)}{c.allowOther && <option value="" disabled>{OTHER[lang]}…</option>}</select>;
+      if (a.display === 'dropdown') { const own = typeof value === 'string' && !opts.some((o) => o.value === value) ? value : null;
+        const sel = <select className="select" {...common} value={own !== null ? '__other' : typeof value === 'string' ? value : ''} onChange={(e) => set?.(e.target.value === '__other' ? ' ' : e.target.value || null)}>
+          <option value="">{SELECT[lang]}</option>{opts.map((o) => <option key={o.value} value={o.value}>{t(o.label, lang)}</option>)}{c.allowOther && <option value="__other">{OTHER[lang]}…</option>}</select>;
+        control = own !== null ? <div className="fv-other-wrap">{sel}<input className="input" type="text" maxLength={200} disabled={ro} placeholder={SPECIFY[lang]} aria-label={SPECIFY[lang]} value={own.trim() ? own : ''} onChange={(e) => set?.(e.target.value || ' ')} /></div> : sel; }
       else { const own = typeof value === 'string' && !opts.some((o) => o.value === value) ? value : null;
         control = <div className={`fv-choices${a.display === 'buttons' ? ' fv-buttons' : ''}`} role="radiogroup" aria-labelledby={`${id}-l`} aria-describedby={desc}>
         {opts.map((o) => <label key={o.value} className={value === o.value ? 'on' : ''}><input type="radio" name={id} disabled={ro} checked={value === o.value} onChange={() => set?.(o.value)} /><span>{t(o.label, lang)}</span></label>)}
-        {c.allowOther && <label className={`fv-other${own !== null ? ' on' : ''}`}><input type="radio" name={id} disabled={ro} checked={own !== null} onChange={() => set?.(own ?? ' ')} /><span>{OTHER[lang]}:</span>
-          <input className="input" type="text" maxLength={200} disabled={ro} placeholder={SPECIFY[lang]} value={own?.trim() ? own : ''} onChange={(e) => set?.(e.target.value || ' ')} /></label>}</div>; }
+        {c.allowOther && <label className={`fv-other${own !== null ? ' on' : ''}`}><input type="radio" name={id} disabled={ro} checked={own !== null} onChange={() => set?.(own ?? ' ')} /><span>{OTHER[lang]}{own !== null ? ':' : ''}</span>
+          {own !== null && <input className="input" type="text" maxLength={200} disabled={ro} placeholder={SPECIFY[lang]} aria-label={SPECIFY[lang]} value={own.trim() ? own : ''} onChange={(e) => set?.(e.target.value || ' ')} />}</label>}</div>; }
       break;
     }
     case 'multi_choice': {
@@ -76,8 +78,8 @@ export function FieldView({ f, value, set, lang, error, required, value2, onLabe
         {(c.options ?? []).map((o) => <label key={o.value} className={cur.includes(o.value) ? 'on' : ''}><input type="checkbox" disabled={ro} checked={cur.includes(o.value)}
           onChange={(e) => set?.(e.target.checked ? [...cur, o.value] : cur.filter((x) => x !== o.value))} /><span>{t(o.label, lang)}</span></label>)}
         {c.allowOther && (() => { const opts = c.options ?? []; const own = cur.find((x) => !opts.some((o) => o.value === x)); const rest = cur.filter((x) => x !== own);
-          return <label className={`fv-other${own !== undefined ? ' on' : ''}`}><input type="checkbox" disabled={ro} checked={own !== undefined} onChange={(e) => set?.(e.target.checked ? [...rest, ' '] : rest)} /><span>{OTHER[lang]}:</span>
-            <input className="input" type="text" maxLength={200} disabled={ro} placeholder={SPECIFY[lang]} value={own?.trim() ? own : ''} onChange={(e) => set?.([...rest, e.target.value || ' '])} /></label>; })()}</div>;
+          return <label className={`fv-other${own !== undefined ? ' on' : ''}`}><input type="checkbox" disabled={ro} checked={own !== undefined} onChange={(e) => set?.(e.target.checked ? [...rest, ' '] : rest)} /><span>{OTHER[lang]}{own !== undefined ? ':' : ''}</span>
+            {own !== undefined && <input className="input" type="text" maxLength={200} disabled={ro} placeholder={SPECIFY[lang]} aria-label={SPECIFY[lang]} value={own.trim() ? own : ''} onChange={(e) => set?.([...rest, e.target.value || ' '])} />}</label>; })()}</div>;
       break;
     }
     case 'yes_no':

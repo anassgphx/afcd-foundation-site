@@ -632,6 +632,11 @@ export function analyze(def: FormDef): Issue[] {
   return out;
 }
 
+/** Answers to a question of type `from` still fit after it becomes `to`: the same type, or any text answer (short, paragraph,
+ *  email, phone, web address) read as a short answer or a paragraph. Multiple choice ↔ drop-down is not a type change at all. */
+const TEXT_ANSWERS = new Set<FieldType>(['short_text', 'long_text', 'email', 'phone', 'url']);
+export const typeKeepsAnswers = (from: FieldType, to: FieldType) => from === to || (TEXT_ANSWERS.has(from) && (to === 'short_text' || to === 'long_text'));
+
 /** Answers already received would no longer fit if `next` replaced `prev`: removed questions, changed types, removed options. */
 export function breakingChanges(prev: FormDef, next: FormDef): string[] {
   const out: string[] = [];
@@ -640,7 +645,7 @@ export function breakingChanges(prev: FormDef, next: FormDef): string[] {
     if (!FIELD_TYPES[f.type]?.input) continue;
     const g = nf.get(f.id);
     if (!g) { out.push(`“${t(f.label) || f.id}” was removed.`); continue; }
-    if (g.type !== f.type) out.push(`“${t(f.label) || f.id}” changed from ${FIELD_TYPES[f.type].label} to ${FIELD_TYPES[g.type]?.label ?? g.type}.`);
+    if (!typeKeepsAnswers(f.type, g.type)) out.push(`“${t(f.label) || f.id}” changed from ${FIELD_TYPES[f.type].label} to ${FIELD_TYPES[g.type]?.label ?? g.type}.`);
     if (f.config?.options && g.config?.options) for (const o of f.config.options) if (!g.config.options.some((x) => x.value === o.value)) out.push(`Option “${t(o.label) || o.value}” of “${t(f.label) || f.id}” was removed.`);
     if (f.config?.rows) for (const o of f.config.rows) if (!(g.config?.rows ?? []).some((x) => x.value === o.value)) out.push(`Row “${t(o.label) || o.value}” of “${t(f.label) || f.id}” was removed.`);
   }

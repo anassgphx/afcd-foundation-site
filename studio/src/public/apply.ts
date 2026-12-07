@@ -400,11 +400,13 @@ function boot() {
           sel.addEventListener('change', () => { if (sel.value === '__other') { box!.hidden = false; set(box!.value.trim() ? box!.value : null); box!.focus(); } else { if (box) box.hidden = true; set(sel.value || null); } });
           control = box ? h('div', { className: 'ap-other-wrap' }, sel, box) : sel;
         } else {
-          const radios: HTMLElement[] = opts.map((o) => { const r = h('input', { type: 'radio', name: id, value: o.value, checked: val === o.value }); r.addEventListener('change', () => set(o.value)); return h('label', { className: 'ap-choice' }, r, h('span', {}, ...bi(t(o.label, lang)))); });
+          let ownBox: HTMLInputElement | null = null;
+          const radios: HTMLElement[] = opts.map((o) => { const r = h('input', { type: 'radio', name: id, value: o.value, checked: val === o.value }); r.addEventListener('change', () => { set(o.value); if (ownBox) ownBox.hidden = true; }); return h('label', { className: 'ap-choice' }, r, h('span', {}, ...bi(t(o.label, lang)))); });
           if (c.allowOther) {
             const r = h('input', { type: 'radio', name: id, value: '__other', checked: !!own }) as HTMLInputElement;
             const box = otherBox((v) => { r.checked = true; set(v.trim() ? v : null); });
-            r.addEventListener('change', () => { set(box.value.trim() ? box.value : null); box.focus(); });
+            ownBox = box; box.hidden = !own;   // the box shows once "Other" is picked
+            r.addEventListener('change', () => { box.hidden = false; set(box.value.trim() ? box.value : null); box.focus(); });
             radios.push(h('label', { className: 'ap-choice ap-other' }, r, h('span', {}, u('other')), box));
           }
           control = h('div', { className: `ap-choices${a.display === 'buttons' ? ' ap-row' : ''}`, role: 'radiogroup', 'aria-labelledby': `${id}-l`, 'aria-describedby': describedby, id }, ...radios);
@@ -421,7 +423,8 @@ function boot() {
         if (c.allowOther) {
           const x = h('input', { type: 'checkbox', value: '__other', checked: ownOn }) as HTMLInputElement;
           const box = h('input', { type: 'text', className: 'ap-input ap-other-input', maxlength: 200, placeholder: u('otherPh'), value: own, 'aria-label': `${t(f.label, lang)}: ${u('otherPh')}` }) as HTMLInputElement;
-          x.addEventListener('change', () => { ownOn = x.checked; push(); if (ownOn) box.focus(); });
+          box.hidden = !ownOn;   // the box shows once "Other" is ticked
+          x.addEventListener('change', () => { ownOn = x.checked; box.hidden = !ownOn; push(); if (ownOn) box.focus(); });
           box.addEventListener('input', () => { own = box.value; if (!ownOn && own.trim()) { ownOn = true; x.checked = true; } push(); });
           boxes.push(h('label', { className: 'ap-choice ap-other' }, x, h('span', {}, u('other')), box));
         }

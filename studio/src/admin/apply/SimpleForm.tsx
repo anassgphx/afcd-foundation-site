@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Icon, Modal } from '../ui.tsx';
 import type { Field, FieldType, FormDef, Issue } from '../../server/modules/apply/engine.ts';
-import { FILE_TYPES, allFields, rulesUsing } from '../../server/modules/apply/engine.ts';
+import { FILE_TYPES, allFields, rulesUsing, typeKeepsAnswers } from '../../server/modules/apply/engine.ts';
 import { FieldView } from './FieldView.tsx';
 import { findField, slugId, type Sel } from './Inspector.tsx';
 import type { Tone } from './kit.tsx';
@@ -87,6 +87,8 @@ const KChip = ({ k, size = 18 }: { k: string; size?: number }) => <span classNam
 const kindOfField = (f: Field): Kind | null => f.type === 'single_choice' ? (f.appearance?.display === 'dropdown' ? 'dropdown' : 'radio')
   : f.type === 'statement' || f.type === 'calculated' ? null : f.type as Kind;
 const isChoice = (k: Kind | null) => k === 'radio' || k === 'multi_choice' || k === 'dropdown';
+const typeOfKind = (k: Kind): FieldType => (k === 'radio' || k === 'dropdown' ? 'single_choice' : k);
+const isText = (k: Kind | null) => k === 'short_text' || k === 'long_text';
 
 /** Switches a question to another type, keeping what still makes sense (label, help, required, options between choice types). */
 function setKind(f: Field, k: Kind) {
@@ -97,7 +99,10 @@ function setKind(f: Field, k: Kind) {
   const app = { ...(f.appearance ?? {}) }; delete app.display;
   if (k === 'dropdown') app.display = 'dropdown';
   f.appearance = Object.keys(app).length ? app : undefined;
-  if (isChoice(k)) f.config = { options: isChoice(was) && options?.length ? options : [{ value: 'option_1', label: { en: 'Option 1' } }] };
+  if (isChoice(k) && isChoice(was) && options?.length) {   // between choice types: keep the options and "Other"
+    const keep = { ...(f.config ?? {}) }; if (k !== 'multi_choice') { delete keep.minSelected; delete keep.maxSelected; } f.config = keep;
+  } else if (isText(k) && isText(was)) { /* short answer ↔ paragraph: keep the limits */ }
+  else if (isChoice(k)) f.config = { options: [{ value: 'option_1', label: { en: 'Option 1' } }] };
   else if (k === 'file') f.config = { accept: ['pdf'], maxMb: 5, maxFiles: 1 };
   else if (k === 'consent') { f.config = { text: { en: '' } }; f.required = true; }
   else if (k === 'linear_scale') f.config = { min: 1, max: 5, minLabel: { en: 'Not at all' }, maxLabel: { en: 'Very much' } };
@@ -120,14 +125,16 @@ function useOutside(open: boolean, close: () => void) {
   return ref;
 }
 
-function TypeMenu({ value, disabled, onPick }: { value: Kind; disabled?: boolean; onPick: (k: Kind) => void }) {
+/** `from` is set for a question applicants may already have answered: only types those answers still fit can be picked. */
+function TypeMenu({ value, from, onPick }: { value: Kind; from?: FieldType; onPick: (k: Kind) => void }) {
   const [open, setOpen] = useState(false); const ref = useOutside(open, () => setOpen(false));
   const cur = ALL_KINDS.find((x) => x.k === value)!;
   return <div className="sf-type" ref={ref}>
-    <button type="button" className="sf-type-btn" disabled={disabled} aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen((v) => !v)}
-      title={disabled ? 'This question is in a published version, so its type is fixed.' : undefined}><KChip k={value} /><span>{cur.label}</span><Icon n="chev" width={14} height={14} style={{ transform: 'rotate(90deg)' }} /></button>
-    {open && <div className="sf-type-pop" role="listbox" aria-label="Question type">{KINDS.map((g, i) => <div key={i} className="sf-type-g">{g.map((x) =>
-      <button key={x.k} type="button" role="option" aria-selected={x.k === value} className={`apo-t-${toneOfKind(x.k)}${x.k === value ? ' on' : ''}`} onClick={() => { setOpen(false); if (x.k !== value) onPick(x.k); }}><KChip k={x.k} /><span>{x.label}</span></button>)}</div>)}</div>}
+    <button type="button" className="sf-type-btn" aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen((v) => !v)}><KChip k={value} /><span>{cur.label}</span><Icon n="chev" width={14} height={14} style={{ transform: 'rotate(90deg)' }} /></button>
+    {open && <div className="sf-type-pop" role="listbox" aria-label="Question type">
+      {from && <p className="sf-type-note">Applicants may already have answered this question, so only types that keep their answers can be picked. For another type, add a new question.</p>}
+      {KINDS.map((g, i) => <div key={i} className="sf-type-g">{g.map((x) => { const off = !!from && !typeKeepsAnswers(from, typeOfKind(x.k));
+      return <button key={x.k} type="button" role="option" aria-selected={x.k === value} aria-disabled={off || undefined} disabled={off} className={`apo-t-${toneOfKind(x.k)}${x.k === value ? ' on' : ''}`} onClick={() => { setOpen(false); if (x.k !== value) onPick(x.k); }}><KChip k={x.k} /><span>{x.label}</span></button>; })}</div>)}</div>}
   </div>;
 }
 
@@ -267,7 +274,7 @@ export function SimpleEditor({ d, change, locked, sel, setSel, issues, ruled, on
                 <div className="sf-q-row">
                   <input className="sf-q-input" autoFocus={!f.label.en || f.label.en === UNTITLED} onFocus={(e) => { if (e.target.value === UNTITLED) e.target.select(); }} value={f.label.en ?? ''} placeholder="Question" aria-label="Question"
                     onChange={(e) => edit(f.id, (g) => { g.label = { ...g.label, en: e.target.value }; }, `${f.id}:label`)} />
-                  {k ? <TypeMenu value={k} disabled={isLocked} onPick={(nk) => edit(f.id, (g) => setKind(g, nk))} />
+                  {k ? <TypeMenu value={k} from={isLocked ? f.type : undefined} onPick={(nk) => edit(f.id, (g) => setKind(g, nk))} />
                     : <span className="sf-fixed">Calculated <button type="button" className="linkish" onClick={() => onAdvanced({ kind: 'field', id: f.id })}>settings</button></span>}
                 </div>
                 {helpOpen && <input className="sf-help" value={f.help?.en ?? ''} placeholder="Description" aria-label="Question description"

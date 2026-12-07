@@ -5,7 +5,7 @@
 // announce the file is removed, so the popup is gone with the next build. The call closing first is shown; the dates are
 // written for the script, which shows the popup only between opening and deadline (in the visitor's clock) and fills in
 // the date and "x days left" in the page's language. A visitor who closes it does not see it again for that call.
-import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { dirname, resolve } from 'node:path';
 import { publicRef } from '../media/service.ts';
@@ -56,6 +56,13 @@ export function announceSource(items: ListItem[]): string {
   </section>
 </div>
 ${Object.keys(tr).length ? `<script type="application/json" id="acp-i18n">${scriptJson(tr)}</script>` : ''}`.replace(/\n\s*\n/g, '\n');
+}
+
+/** Does the popup file on disk differ from what Studio would write now? (a call changed, or the popup's own markup did) */
+export function announceStale(siteRoot: string, items: ListItem[]) {
+  const file = resolve(siteRoot, ANNOUNCE_PARTIAL), src = announceSource(items);
+  if (!src) return existsSync(file);
+  return !existsSync(file) || readFileSync(file, 'utf8') !== `${src}\n`;
 }
 
 /** Writes (or removes) the popup's partial in the site folder. */

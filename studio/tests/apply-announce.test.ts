@@ -2,14 +2,14 @@
 // one closing first), its markup and wording in three languages (Studio's translations win), the file Studio writes for
 // the build (and removes when there is nothing to announce), the per-call setting, and when the script shows it.
 import { describe, it, expect, afterEach, beforeEach } from 'vitest';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { makeApp, addUser, client } from './helpers.ts';
 import { applyCalls } from '../src/server/db/schema.ts';
 import { listSource } from '../src/server/modules/apply/listing.ts';
-import { ANNOUNCE_PARTIAL, announceSource, same, writeAnnounce } from '../src/server/modules/apply/announce.ts';
-import { writeApplyPages } from '../src/server/modules/apply/publish.ts';
+import { ANNOUNCE_PARTIAL, announceSource, announceStale, same, writeAnnounce } from '../src/server/modules/apply/announce.ts';
+import { applyPagesStale, writeApplyPages } from '../src/server/modules/apply/publish.ts';
 import { dateText, langOf, shouldShow } from '../src/public/announce.ts';
 import { translatePage } from '../../lib/i18n.mjs';
 import { ANNOUNCE_STRINGS } from '../../lib/i18n-apply.mjs';
@@ -74,6 +74,12 @@ describe('open-call popup', () => {
     const pages = join(h!.cfg.siteRoot, 'src/pages'), file = join(h!.cfg.siteRoot, ANNOUNCE_PARTIAL);
     await writeApplyPages(h!.db, h!.cfg, pages, [h!.cfg.siteRoot], NOW);
     expect(readFileSync(file, 'utf8')).toContain('>Only call</h2>');
+    // an older popup on disk (say, written before its markup changed) makes the site out of date, so it is rebuilt
+    expect(announceStale(h!.cfg.siteRoot, (await listSource(h!.db, h!.cfg, NOW)).items)).toBe(false);
+    writeFileSync(file, '<div class="acp" id="acp">old markup</div>\n');
+    expect(announceStale(h!.cfg.siteRoot, (await listSource(h!.db, h!.cfg, NOW)).items)).toBe(true);
+    expect(await applyPagesStale(h!.db, h!.cfg, NOW)).toBe(true);
+    await writeApplyPages(h!.db, h!.cfg, pages, [h!.cfg.siteRoot], NOW);
     await writeApplyPages(h!.db, h!.cfg, join(h!.cfg.siteRoot, 'preview-pages'), [], NOW);   // a preview never touches it
     expect(existsSync(file)).toBe(true);
     await h!.db.update(applyCalls).set({ announce: false });

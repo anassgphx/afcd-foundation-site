@@ -67,7 +67,7 @@ export function FieldInspector({ d, f, change, locked, kept, onSelect, onDelete 
   const c = f.config ?? {};
   return <div className="in">
     <div className="in-h"><span className="pill">{FIELD_TYPES[f.type].label}</span><b className="mono">{f.id}</b><span style={{ flex: 1 }} />
-      <button type="button" className="btn btn-ghost btn-sm btn-danger" onClick={onDelete} title={locked.has(f.id) ? lockedWhy(kept?.[f.id]?.n ?? 0) : 'Delete question'}><Icon n="x" />{locked.has(f.id) ? 'Hide' : 'Delete'}</button></div>
+      <button type="button" className="btn btn-ghost btn-sm btn-danger" onClick={onDelete} title={locked.has(f.id) ? lockedWhy(kept?.[f.id]?.n ?? 0) : 'Delete question'}><Icon n="x" />Delete</button></div>
     <Tabs tabs={tabs} value={tabs.includes(tab) ? tab : 'Content'} set={setTab} />
     {tab === 'Content' && <div className="in-b">
       <LangText label={f.type === 'statement' ? 'Heading (optional)' : 'Question'} langs={langs} value={f.label} max={500} onChange={(v) => up((x) => { x.label = v ?? { en: '' }; }, 'label')} />

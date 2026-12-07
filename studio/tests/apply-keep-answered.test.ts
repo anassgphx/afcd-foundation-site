@@ -1,10 +1,11 @@
-// AFCD Apply → once a call is open, only questions that applications already answer are locked: they cannot be deleted
-// (or change type / lose options), and the builder offers to hide them instead. Questions no one has answered yet can
-// still go. The builder learns how many applications answer each published question (counts only).
+// AFCD Apply → once a call is open, questions that applications already answer keep their type and options, but can be
+// deleted (their answers stay with the version they were given in) or hidden. Their IDs stay reserved: a new question
+// never takes one. The builder learns how many applications answer each published question (counts only).
 import { describe, it, expect, afterEach, beforeEach } from 'vitest';
 import { makeApp, addUser, client } from './helpers.ts';
 import type { FormDef } from '../src/server/modules/apply/engine.ts';
-import { hideQuestion, hiddenForGood, lockedWhy } from '../src/admin/apply/KeepQuestion.tsx';
+import { deleteQuestion, hideQuestion, hiddenForGood, lockedWhy } from '../src/admin/apply/KeepQuestion.tsx';
+import { applySubmissions } from '../src/server/db/schema.ts';
 
 let h: Awaited<ReturnType<typeof makeApp>> | undefined;
 afterEach(async () => { await h?.close(); h = undefined; });
@@ -49,11 +50,14 @@ describe('questions applications already answer', () => {
     expect(x.publishedLabels.motivation.en).toBeTruthy();
     const def = x.form.definition as FormDef;
 
-    // removing an answered question: refused, with the reason
-    let rev = (await mgr.put(`/apply/calls/${id}/form`, { definition: without(def, 'motivation'), rev: x.form.rev })).body.rev;
+    expect(x.reservedIds).toContain('motivation');
+
+    // changing the type of an answered question: refused, with the reason
+    const retyped = structuredClone(def); retyped.pages.flatMap((p) => p.fields).find((f) => f.id === 'motivation')!.type = 'date';
+    let rev = (await mgr.put(`/apply/calls/${id}/form`, { definition: retyped, rev: x.form.rev })).body.rev;
     const no = await mgr.post(`/apply/calls/${id}/form/publish`, { rev });
     expect(no.status).toBe(409);
-    expect(JSON.stringify(no.body)).toMatch(/was removed/);
+    expect(JSON.stringify(no.body)).toMatch(/changed from/);
 
     // removing a question no one has answered: fine
     rev = (await mgr.put(`/apply/calls/${id}/form`, { definition: without(def, 'volunteer_details'), rev })).body.rev;
@@ -73,10 +77,35 @@ describe('questions applications already answer', () => {
     rev = (await mgr.put(`/apply/calls/${id}/form`, { definition: d2, rev: y.form.rev })).body.rev;
     const hid = await mgr.post(`/apply/calls/${id}/form/publish`, { rev });
     expect(hid.status, JSON.stringify(hid.body)).toBe(200);
+
+    // deleting the answered one, with its rules: published; the answer stays saved with the application
+    const z = (await mgr.get(`/apply/calls/${id}/form`)).body;
+    const d3 = structuredClone(z.form.definition) as FormDef;
+    deleteQuestion(d3, 'motivation');
+    expect(d3.pages.flatMap((p) => p.fields).some((f) => f.id === 'motivation')).toBe(false);
+    expect(JSON.stringify(d3.rules)).not.toContain('"motivation"');
+    rev = (await mgr.put(`/apply/calls/${id}/form`, { definition: d3, rev: z.form.rev })).body.rev;
+    const del = await mgr.post(`/apply/calls/${id}/form/publish`, { rev });
+    expect(del.status, JSON.stringify(del.body)).toBe(200);
+    const [s] = await h!.db.select().from(applySubmissions);
+    expect(String(s.answers.motivation)).toMatch(/^Test motivation text/);
+    const cols = (await mgr.get(`/apply/calls/${id}/responses/columns`)).body;
+    const list = (Array.isArray(cols) ? cols : cols.columns) as { key: string; removed?: boolean }[];
+    expect(list.find((c) => c.key === 'motivation')?.removed).toBe(true);     // Responses still lists it, marked removed
+
+    // its ID stays reserved: a new question of another type may not take it
+    const w = (await mgr.get(`/apply/calls/${id}/form`)).body;
+    expect(w.reservedIds).toContain('motivation');
+    const d4 = structuredClone(w.form.definition) as FormDef;
+    d4.pages[0].fields.push({ id: 'motivation', type: 'number', label: { en: 'How many hours a week?' } });
+    rev = (await mgr.put(`/apply/calls/${id}/form`, { definition: d4, rev: w.form.rev })).body.rev;
+    const re = await mgr.post(`/apply/calls/${id}/form/publish`, { rev });
+    expect(re.status).toBe(409);
+    expect(JSON.stringify(re.body)).toMatch(/removed question of another type/);
   });
 
-  it('say why they cannot be deleted', () => {
-    expect(lockedWhy(1)).toBe('1 application already answers this question, so it cannot be deleted. Click to hide it instead.');
-    expect(lockedWhy(3)).toMatch(/^3 applications already answer this question/);
+  it('say what deleting them means', () => {
+    expect(lockedWhy(1)).toBe('1 application answers this question. You can delete it: their answers stay saved.');
+    expect(lockedWhy(3)).toMatch(/^3 applications answer this question/);
   });
 });

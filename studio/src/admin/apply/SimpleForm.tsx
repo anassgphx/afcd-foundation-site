@@ -152,8 +152,8 @@ function Menu({ items, label }: { items: ({ label: string; run: () => void; on?:
 }
 
 // ---------------------------------------------------------------- the editor
-export function SimpleEditor({ d, change, locked, kept, onLocked, sel, setSel, issues, ruled, onAdvanced }: {
-  d: FormDef; change: Change; locked: Set<string>; kept?: Kept; onLocked?: (id: string) => void; sel: Sel; setSel: (s: Sel) => void; issues: Issue[]; ruled: Set<string>;
+export function SimpleEditor({ d, change, locked, kept, reserved, onLocked, sel, setSel, issues, ruled, onAdvanced }: {
+  d: FormDef; change: Change; locked: Set<string>; kept?: Kept; reserved?: Set<string>; onLocked?: (id: string) => void; sel: Sel; setSel: (s: Sel) => void; issues: Issue[]; ruled: Set<string>;
   onAdvanced: (s: Sel) => void;
 }) {
   const selId = sel?.kind === 'field' ? sel.id : null;
@@ -162,7 +162,7 @@ export function SimpleEditor({ d, change, locked, kept, onLocked, sel, setSel, i
   const [focusOpt, setFocusOpt] = useState<string | null>(null);
   const [dropped, setDropped] = useState<Set<string>>(new Set());   // questions whose jumps went when their type changed (a note says so)
   const [jumpOn, setJumpOn] = useState<Set<string>>(new Set());   // "Go to section based on answer" switched on, before any jump is set
-  const taken = () => new Set(allFields(d).map((f) => f.id));
+  const taken = () => new Set([...allFields(d).map((f) => f.id), ...(reserved ?? [])]);   // never an ID a published version used
   const pageOf = (id: string) => d.pages.find((p) => p.fields.some((f) => f.id === id));
 
   // new items go after the selected question, or at the end of the selected (or last) section
@@ -199,7 +199,7 @@ export function SimpleEditor({ d, change, locked, kept, onLocked, sel, setSel, i
   // deleting a question that rules use: ask first, and take those rules away with it (no rule left pointing to nothing)
   const [del, setDel] = useState<{ f: Field; rules: { id: string; name: string }[] } | null>(null);
   const remove = (f: Field, withRules = false) => {
-    if (locked.has(f.id)) { onLocked?.(f.id); return; }       // answered already: explain, offer to hide
+    if (locked.has(f.id)) { onLocked?.(f.id); return; }       // answered already: confirm (answers stay saved), or hide
     const using = rulesUsing(d, f.id);
     if (using.length && !withRules) { setDel({ f, rules: using.map((r) => ({ id: r.id, name: r.name || r.id })) }); return; }
     const ids = using.map((r) => r.id);
@@ -296,7 +296,7 @@ export function SimpleEditor({ d, change, locked, kept, onLocked, sel, setSel, i
                 {ruled.has(f.id) && <button type="button" className="sf-chip" onClick={() => onAdvanced({ kind: 'field', id: f.id })}>Logic</button>}
                 <span style={{ flex: 1 }} />
                 <button type="button" className="sf-icon" onClick={() => dup(f)} aria-label="Duplicate" title="Duplicate"><G n="copy" /></button>
-                <button type="button" className={`sf-icon${isLocked ? ' sf-kept' : ''}`} onClick={() => remove(f)} aria-label={isLocked ? 'Delete (not possible: answered already)' : 'Delete'} title={isLocked ? lockedWhy(kept?.[f.id]?.n ?? 0) : 'Delete'}><G n="trash" /></button>
+                <button type="button" className={`sf-icon${isLocked ? ' sf-kept' : ''}`} onClick={() => remove(f)} aria-label="Delete" title={isLocked ? lockedWhy(kept?.[f.id]?.n ?? 0) : 'Delete'}><G n="trash" /></button>
                 {f.type !== 'statement' && f.type !== 'calculated' && <><span className="sf-sep" />
                   <label className="sf-req"><span>Required</span><input type="checkbox" role="switch" checked={!!f.required} onChange={(e) => edit(f.id, (g) => { if (e.target.checked) g.required = true; else delete g.required; })} /><i aria-hidden="true" /></label></>}
                 <Menu label="More options" items={[

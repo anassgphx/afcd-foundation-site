@@ -663,20 +663,31 @@ export const asChoices = (v: unknown): unknown => (typeof v === 'string' && v !=
 
 /** Answers already received would no longer fit if `next` replaced `prev`: removed questions, changed types, removed options. */
 /** What a new version would break for answers already given. With `answered` (questions at least one application holds
- *  an answer to), a question no one has answered yet may still change type, lose options or go. */
-export function breakingChanges(prev: FormDef, next: FormDef, answered?: Set<string>): string[] {
+ *  an answer to), a question no one has answered yet may still change type, lose options or go. With `allowRemoval`, a
+ *  removed question is fine too: answers are kept with the version they were given in (Responses lists it as removed). */
+export function breakingChanges(prev: FormDef, next: FormDef, answered?: Set<string>, allowRemoval = false): string[] {
   const out: string[] = [];
   const nf = new Map(allFields(next).map((f) => [f.id, f]));
   for (const f of allFields(prev)) {
     if (!FIELD_TYPES[f.type]?.input) continue;
     if (answered && !answered.has(f.id)) continue;
     const g = nf.get(f.id);
-    if (!g) { out.push(`“${t(f.label) || f.id}” was removed.`); continue; }
+    if (!g) { if (!allowRemoval) out.push(`“${t(f.label) || f.id}” was removed.`); continue; }
     if (!typeKeepsAnswers(f.type, g.type)) out.push(`“${t(f.label) || f.id}” changed from ${FIELD_TYPES[f.type].label} to ${FIELD_TYPES[g.type]?.label ?? g.type}.`);
     if (f.config?.options && g.config?.options) for (const o of f.config.options) if (!g.config.options.some((x) => x.value === o.value)) out.push(`Option “${t(o.label) || o.value}” of “${t(f.label) || f.id}” was removed.`);
     if (f.config?.rows) for (const o of f.config.rows) if (!(g.config?.rows ?? []).some((x) => x.value === o.value)) out.push(`Row “${t(o.label) || o.value}” of “${t(f.label) || f.id}” was removed.`);
   }
   return out;
+}
+
+/** A question of `next` that takes the ID of a question an earlier version removed, as another kind of question: its
+ *  answers would be mixed with the old ones (Responses, exports and filters go by ID). */
+export function reusedIds(earlier: FormDef[], latest: FormDef | null, next: FormDef): string[] {
+  const now = new Set(latest ? allFields(latest).map((f) => f.id) : []);
+  const old = new Map<string, Field>();
+  for (const d of earlier) for (const f of allFields(d)) if (!now.has(f.id) && FIELD_TYPES[f.type]?.input) old.set(f.id, f);
+  return allFields(next).filter((g) => { const f = old.get(g.id); return !!f && !typeKeepsAnswers(f.type, g.type); })
+    .map((g) => `“${t(g.label) || g.id}” uses the ID “${g.id}” of a removed question of another type: give it a new ID (Advanced).`);
 }
 
 /** A new, empty form. */

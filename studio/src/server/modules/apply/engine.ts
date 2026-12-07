@@ -76,8 +76,26 @@ export function choiceList(f: Field, lang: 'en' | 'fr' | 'ar' = 'en'): { value: 
   if (f.type === 'grid') return (f.config?.rows ?? []).flatMap((r) => (f.config?.options ?? []).map((o) => ({ value: gridPair(r.value, o.value), label: `${tt(r.label)}: ${tt(o.label)}` })));
   return (f.config?.options ?? []).map((o) => ({ value: o.value, label: tt(o.label) }));
 }
-/** The words for one chosen value (an option, or a grid's "Row: Column"); the value itself when unknown. */
-export const optionLabel = (f: Field, v: string, lang: 'en' | 'fr' | 'ar' = 'en') => choiceList(f, lang).find((o) => o.value === v)?.label || v;
+/** An option the team labelled "Other" (Autre, أخرى…), written as an ordinary option instead of the built-in “Other”. */
+const OTHER_LABEL = /^(other|others|autre|autres|أخرى|اخرى|آخر|غير ذلك)\s*(\(.*\)|[:：.…]+)?$/i;
+/** "Other", "Other (please specify)", "Autre :", "أخرى", or two of them in one line ("Other / أخرى"). */
+export const isOtherLabel = (l: Lang | undefined) => !!l && [l.en, l.fr, l.ar].some((x) => {
+  const parts = (x ?? '').replace(/please specify|précisez|يرجى التحديد/gi, '').split(/\s[\/|·–-]\s/).map((y) => y.trim()).filter(Boolean);
+  return parts.length > 0 && parts.every((y) => OTHER_LABEL.test(y));
+});
+/** The value of that option on a one- or several-choice question, else null. It then works like the built-in “Other”:
+ *  the applicant writes their own answer, which is what is saved (an earlier answer that is just this option stays valid). */
+export function otherOptionOf(f: Field): string | null {
+  if (f.type !== 'single_choice' && f.type !== 'multi_choice') return null;
+  return f.config?.options?.find((o) => isOtherLabel(o.label))?.value ?? null;
+}
+/** The question lets the applicant write their own answer: the built-in “Other”, or an option labelled “Other”. */
+export const takesOther = (f: Field) => !!f.config?.allowOther || !!otherOptionOf(f);
+const OTHER_WORD = { en: 'Other', fr: 'Autre', ar: 'أخرى' } as const;
+/** The words for one chosen value (an option, or a grid's "Row: Column"); an applicant's own “Other” answer as
+ *  “Other: their words”; the value itself when unknown. */
+export const optionLabel = (f: Field, v: string, lang: 'en' | 'fr' | 'ar' = 'en') => choiceList(f, lang).find((o) => o.value === v)?.label
+  || (takesOther(f) && v.trim() ? `${OTHER_WORD[lang]}: ${v.trim()}` : v);
 /** What a question can say about the applicant, and the question types that fit each. */
 export const APPLICANT_ROLES: Record<ApplicantRole, { label: string; types: FieldType[] }> = {
   name: { label: 'Full name', types: ['short_text'] },
@@ -370,14 +388,14 @@ export function checkAnswer(f: Field, v: Answer | undefined, required: boolean):
     }
     case 'single_choice': {
       // with "Other", the applicant's own words are the answer (one line, 200 characters at most)
-      if (typeof v === 'string' && c.allowOther && !(c.options ?? []).some((o) => o.value === v)) return v.trim() && v.length <= OTHER_MAX && !/[\r\n]/.test(v) ? null : L(`Write your answer for “Other” (${OTHER_MAX} characters at most).`, `Écrivez votre réponse pour « Autre » (${OTHER_MAX} caractères au plus).`, `اكتب إجابتك لخيار «أخرى» (${OTHER_MAX} حرفًا على الأكثر).`);
+      if (typeof v === 'string' && takesOther(f) && !(c.options ?? []).some((o) => o.value === v)) return v.trim() && v.length <= OTHER_MAX && !/[\r\n]/.test(v) ? null : L(`Write your answer for “Other” (${OTHER_MAX} characters at most).`, `Écrivez votre réponse pour « Autre » (${OTHER_MAX} caractères au plus).`, `اكتب إجابتك لخيار «أخرى» (${OTHER_MAX} حرفًا على الأكثر).`);
       if (typeof v !== 'string' || !(c.options ?? []).some((o) => o.value === v)) return L('Choose one of the options.', 'Choisissez une des options.', 'اختر أحد الخيارات.');
       return null;
     }
     case 'multi_choice': {
       const own = Array.isArray(v) ? v.filter((x) => typeof x === 'string' && !(c.options ?? []).some((o) => o.value === x)) as string[] : [];
-      if (c.allowOther && own.length === 1 && !(own[0].trim() && own[0].length <= OTHER_MAX && !/[\r\n]/.test(own[0]))) return L(`Write your answer for “Other” (${OTHER_MAX} characters at most).`, `Écrivez votre réponse pour « Autre » (${OTHER_MAX} caractères au plus).`, `اكتب إجابتك لخيار «أخرى» (${OTHER_MAX} حرفًا على الأكثر).`);
-      if (!Array.isArray(v) || v.some((x) => typeof x !== 'string') || own.length > (c.allowOther ? 1 : 0) || new Set(v as string[]).size !== v.length) return L('Choose from the options.', 'Choisissez parmi les options.', 'اختر من الخيارات.');
+      if (takesOther(f) && own.length === 1 && !(own[0].trim() && own[0].length <= OTHER_MAX && !/[\r\n]/.test(own[0]))) return L(`Write your answer for “Other” (${OTHER_MAX} characters at most).`, `Écrivez votre réponse pour « Autre » (${OTHER_MAX} caractères au plus).`, `اكتب إجابتك لخيار «أخرى» (${OTHER_MAX} حرفًا على الأكثر).`);
+      if (!Array.isArray(v) || v.some((x) => typeof x !== 'string') || own.length > (takesOther(f) ? 1 : 0) || new Set(v as string[]).size !== v.length) return L('Choose from the options.', 'Choisissez parmi les options.', 'اختر من الخيارات.');
       if (c.minSelected && v.length < c.minSelected) return L(`Choose at least ${c.minSelected}.`, `Choisissez-en au moins ${c.minSelected}.`, `اختر ${c.minSelected} على الأقل.`);
       if (c.maxSelected && v.length > c.maxSelected) return L(`Choose at most ${c.maxSelected}.`, `Choisissez-en au plus ${c.maxSelected}.`, `اختر ${c.maxSelected} على الأكثر.`);
       return null;

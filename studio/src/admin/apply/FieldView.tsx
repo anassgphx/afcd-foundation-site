@@ -1,7 +1,7 @@
 // One question as applicants will see it. Used by the builder canvas (edit and test modes); the public form (phase 3)
 // renders the same structure in plain HTML. Texts are React text nodes, so nothing an editor types is ever run as HTML.
 import type { Answer, Field, FileRef, Lang } from '../../server/modules/apply/engine.ts';
-import { FILE_TYPES, gridPair, scaleRange, t } from '../../server/modules/apply/engine.ts';
+import { FILE_TYPES, gridPair, otherOptionOf, scaleRange, t } from '../../server/modules/apply/engine.ts';
 
 export type Lng = 'en' | 'fr' | 'ar';
 const YES: Record<Lng, [string, string]> = { en: ['Yes', 'No'], fr: ['Oui', 'Non'], ar: ['نعم', 'لا'] };
@@ -60,26 +60,29 @@ export function FieldView({ f, value, set, lang, error, required, value2, onLabe
     case 'date':
       control = <input className="input fv-date" {...common} type="date" min={c.minDate} max={c.maxDate} value={typeof value === 'string' ? value : ''} onChange={(e) => set?.(e.target.value || null)} />; break;
     case 'single_choice': {
-      const opts = c.options ?? [];
-      if (a.display === 'dropdown') { const own = typeof value === 'string' && !opts.some((o) => o.value === value) ? value : null;
+      // "Other" (built in, or an option labelled "Other") opens a box for the applicant's own answer
+      const oo = otherOptionOf(f), opts = (c.options ?? []).filter((o) => o.value !== oo), hasOther = !!c.allowOther || !!oo;
+      const otherText = oo ? t(c.options!.find((o) => o.value === oo)!.label, lang) : OTHER[lang];
+      if (a.display === 'dropdown') { const own = typeof value === 'string' && !opts.some((o) => o.value === value) ? (value === oo ? ' ' : value) : null;
         const sel = <select className="select" {...common} value={own !== null ? '__other' : typeof value === 'string' ? value : ''} onChange={(e) => set?.(e.target.value === '__other' ? ' ' : e.target.value || null)}>
-          <option value="">{SELECT[lang]}</option>{opts.map((o) => <option key={o.value} value={o.value}>{t(o.label, lang)}</option>)}{c.allowOther && <option value="__other">{OTHER[lang]}…</option>}</select>;
+          <option value="">{SELECT[lang]}</option>{opts.map((o) => <option key={o.value} value={o.value}>{t(o.label, lang)}</option>)}{hasOther && <option value="__other">{oo ? otherText : `${OTHER[lang]}…`}</option>}</select>;
         control = own !== null ? <div className="fv-other-wrap">{sel}<input className="input" type="text" maxLength={200} disabled={ro} placeholder={SPECIFY[lang]} aria-label={SPECIFY[lang]} value={own.trim() ? own : ''} onChange={(e) => set?.(e.target.value || ' ')} /></div> : sel; }
-      else { const own = typeof value === 'string' && !opts.some((o) => o.value === value) ? value : null;
+      else { const own = typeof value === 'string' && !opts.some((o) => o.value === value) ? (value === oo ? ' ' : value) : null;
         control = <div className={`fv-choices${a.display === 'buttons' ? ' fv-buttons' : ''}`} role="radiogroup" aria-labelledby={`${id}-l`} aria-describedby={desc}>
         {opts.map((o) => <label key={o.value} className={value === o.value ? 'on' : ''}><input type="radio" name={id} disabled={ro} checked={value === o.value} onChange={() => set?.(o.value)} /><span>{t(o.label, lang)}</span></label>)}
-        {c.allowOther && <label className={`fv-other${own !== null ? ' on' : ''}`}><input type="radio" name={id} disabled={ro} checked={own !== null} onChange={() => set?.(own ?? ' ')} /><span>{OTHER[lang]}{own !== null ? ':' : ''}</span>
+        {hasOther && <label className={`fv-other${own !== null ? ' on' : ''}`}><input type="radio" name={id} disabled={ro} checked={own !== null} onChange={() => set?.(own ?? ' ')} /><span>{otherText}{own !== null ? ':' : ''}</span>
           {own !== null && <input className="input" type="text" maxLength={200} disabled={ro} placeholder={SPECIFY[lang]} aria-label={SPECIFY[lang]} value={own.trim() ? own : ''} onChange={(e) => set?.(e.target.value || ' ')} />}</label>}</div>; }
       break;
     }
     case 'multi_choice': {
       const cur = Array.isArray(value) ? (value as string[]) : [];
+      const oo = otherOptionOf(f), hasOther = !!c.allowOther || !!oo, otherText = oo ? t(c.options!.find((o) => o.value === oo)!.label, lang) : OTHER[lang];
       control = <div className="fv-choices" role="group" aria-describedby={desc}>
-        {(c.options ?? []).map((o) => <label key={o.value} className={cur.includes(o.value) ? 'on' : ''}><input type="checkbox" disabled={ro} checked={cur.includes(o.value)}
+        {(c.options ?? []).filter((o) => o.value !== oo).map((o) => <label key={o.value} className={cur.includes(o.value) ? 'on' : ''}><input type="checkbox" disabled={ro} checked={cur.includes(o.value)}
           onChange={(e) => set?.(e.target.checked ? [...cur, o.value] : cur.filter((x) => x !== o.value))} /><span>{t(o.label, lang)}</span></label>)}
-        {c.allowOther && (() => { const opts = c.options ?? []; const own = cur.find((x) => !opts.some((o) => o.value === x)); const rest = cur.filter((x) => x !== own);
-          return <label className={`fv-other${own !== undefined ? ' on' : ''}`}><input type="checkbox" disabled={ro} checked={own !== undefined} onChange={(e) => set?.(e.target.checked ? [...rest, ' '] : rest)} /><span>{OTHER[lang]}{own !== undefined ? ':' : ''}</span>
-            {own !== undefined && <input className="input" type="text" maxLength={200} disabled={ro} placeholder={SPECIFY[lang]} aria-label={SPECIFY[lang]} value={own.trim() ? own : ''} onChange={(e) => set?.([...rest, e.target.value || ' '])} />}</label>; })()}</div>;
+        {hasOther && (() => { const opts = (c.options ?? []).filter((o) => o.value !== oo); const own = cur.find((x) => !opts.some((o) => o.value === x)); const rest = cur.filter((x) => x !== own);
+          return <label className={`fv-other${own !== undefined ? ' on' : ''}`}><input type="checkbox" disabled={ro} checked={own !== undefined} onChange={(e) => set?.(e.target.checked ? [...rest, ' '] : rest)} /><span>{otherText}{own !== undefined ? ':' : ''}</span>
+            {own !== undefined && <input className="input" type="text" maxLength={200} disabled={ro} placeholder={SPECIFY[lang]} aria-label={SPECIFY[lang]} value={own.trim() && own !== oo ? own : ''} onChange={(e) => set?.([...rest, e.target.value || ' '])} />}</label>; })()}</div>;
       break;
     }
     case 'yes_no':

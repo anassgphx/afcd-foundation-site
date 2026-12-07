@@ -1,7 +1,7 @@
 // AFCD Apply public form (built to ../assets/apply.js by `npm run build:apply`). Renders the call's published form with
 // the same engine the server runs, saves a draft as the applicant types, and never says "submitted" unless the server
 // answered with a reference. Plain DOM, text nodes only: nothing from the form or the server is inserted as HTML.
-import { evaluate, FIELD_TYPES, FILE_TYPES, formMinutes, gridPair, optionLabel, scaleRange, t, validate, wordCount, type Answers, type Field, type FileRef, type FormDef, type Lang } from '../server/modules/apply/engine.ts';
+import { evaluate, FIELD_TYPES, FILE_TYPES, formMinutes, gridPair, optionLabel, otherOptionOf, scaleRange, t, validate, wordCount, type Answers, type Field, type FileRef, type FormDef, type Lang } from '../server/modules/apply/engine.ts';
 
 import { daysLeftText } from './days-left.ts';
 type Lng = 'en' | 'fr' | 'ar';
@@ -387,46 +387,49 @@ function boot() {
         break;
       }
       case 'single_choice': {
-        // "Other": the applicant writes their own answer, which is the value saved
-        const opts = c.options ?? [];
-        const own = typeof val === 'string' && !opts.some((o) => o.value === val) ? val : '';
+        // "Other" (built in, or an option labelled "Other"): the applicant writes their own answer, which is the value saved
+        const oo = otherOptionOf(f), opts = (c.options ?? []).filter((o) => o.value !== oo), hasOther = !!c.allowOther || !!oo;
+        const otherWords = (): (Node | string)[] => (oo ? bi(t(c.options!.find((o) => o.value === oo)!.label, lang)) : [u('other')]);
+        const picked = typeof val === 'string' && !opts.some((o) => o.value === val);   // "Other" is the current answer
+        const own = picked && val !== oo ? (val as string) : '';
         const otherBox = (onType: (v: string) => void) => { const x = h('input', { type: 'text', className: 'ap-input ap-other-input', maxlength: 200, placeholder: u('otherPh'), value: own, 'aria-label': `${t(f.label, lang)}: ${u('otherPh')}` }) as HTMLInputElement;
           x.addEventListener('input', () => onType(x.value)); return x; };
         if (a.display === 'dropdown') {
           const sel = h('select', { id, className: 'ap-input', 'aria-describedby': describedby }, h('option', { value: '' }, u('choose')), ...opts.map((o) => h('option', { value: o.value, selected: val === o.value }, t(o.label, lang))),
-            ...(c.allowOther ? [h('option', { value: '__other', selected: !!own }, u('otherChoice'))] : [])) as HTMLSelectElement;
-          const box = c.allowOther ? otherBox((v) => set(v.trim() ? v : null)) : null;
-          if (box) box.hidden = !own;
+            ...(hasOther ? [h('option', { value: '__other', selected: picked }, oo ? t(c.options!.find((o) => o.value === oo)!.label, lang) : u('otherChoice'))] : [])) as HTMLSelectElement;
+          const box = hasOther ? otherBox((v) => set(v.trim() ? v : null)) : null;
+          if (box) box.hidden = !picked;
           sel.addEventListener('change', () => { if (sel.value === '__other') { box!.hidden = false; set(box!.value.trim() ? box!.value : null); box!.focus(); } else { if (box) box.hidden = true; set(sel.value || null); } });
           control = box ? h('div', { className: 'ap-other-wrap' }, sel, box) : sel;
         } else {
           let ownBox: HTMLInputElement | null = null;
           const radios: HTMLElement[] = opts.map((o) => { const r = h('input', { type: 'radio', name: id, value: o.value, checked: val === o.value }); r.addEventListener('change', () => { set(o.value); if (ownBox) ownBox.hidden = true; }); return h('label', { className: 'ap-choice' }, r, h('span', {}, ...bi(t(o.label, lang)))); });
-          if (c.allowOther) {
-            const r = h('input', { type: 'radio', name: id, value: '__other', checked: !!own }) as HTMLInputElement;
+          if (hasOther) {
+            const r = h('input', { type: 'radio', name: id, value: '__other', checked: picked }) as HTMLInputElement;
             const box = otherBox((v) => { r.checked = true; set(v.trim() ? v : null); });
-            ownBox = box; box.hidden = !own;   // the box shows once "Other" is picked
+            ownBox = box; box.hidden = !picked;   // the box shows once "Other" is picked
             r.addEventListener('change', () => { box.hidden = false; set(box.value.trim() ? box.value : null); box.focus(); });
-            radios.push(h('label', { className: 'ap-choice ap-other' }, r, h('span', {}, u('other')), box));
+            radios.push(h('label', { className: 'ap-choice ap-other' }, r, h('span', {}, ...otherWords()), box));
           }
           control = h('div', { className: `ap-choices${a.display === 'buttons' ? ' ap-row' : ''}`, role: 'radiogroup', 'aria-labelledby': `${id}-l`, 'aria-describedby': describedby, id }, ...radios);
         }
         break;
       }
       case 'multi_choice': {
-        const opts = c.options ?? [];
+        const oo = otherOptionOf(f), opts = (c.options ?? []).filter((o) => o.value !== oo), hasOther = !!c.allowOther || !!oo;
         const all = Array.isArray(val) ? (val as string[]) : [];
         const cur = new Set(all.filter((x) => opts.some((o) => o.value === x)));
-        let own = all.find((x) => !opts.some((o) => o.value === x)) ?? '', ownOn = !!own;
+        const mine = all.find((x) => !opts.some((o) => o.value === x));
+        let own = mine !== undefined && mine !== oo ? mine : '', ownOn = mine !== undefined;
         const push = () => set([...cur, ...(ownOn && own.trim() ? [own] : [])]);
         const boxes: HTMLElement[] = opts.map((o) => { const x = h('input', { type: 'checkbox', value: o.value, checked: cur.has(o.value) }); x.addEventListener('change', (e) => { if ((e.target as HTMLInputElement).checked) cur.add(o.value); else cur.delete(o.value); push(); }); return h('label', { className: 'ap-choice' }, x, h('span', {}, ...bi(t(o.label, lang)))); });
-        if (c.allowOther) {
+        if (hasOther) {
           const x = h('input', { type: 'checkbox', value: '__other', checked: ownOn }) as HTMLInputElement;
           const box = h('input', { type: 'text', className: 'ap-input ap-other-input', maxlength: 200, placeholder: u('otherPh'), value: own, 'aria-label': `${t(f.label, lang)}: ${u('otherPh')}` }) as HTMLInputElement;
           box.hidden = !ownOn;   // the box shows once "Other" is ticked
           x.addEventListener('change', () => { ownOn = x.checked; box.hidden = !ownOn; push(); if (ownOn) box.focus(); });
           box.addEventListener('input', () => { own = box.value; if (!ownOn && own.trim()) { ownOn = true; x.checked = true; } push(); });
-          boxes.push(h('label', { className: 'ap-choice ap-other' }, x, h('span', {}, u('other')), box));
+          boxes.push(h('label', { className: 'ap-choice ap-other' }, x, h('span', {}, ...(oo ? bi(t(c.options!.find((o) => o.value === oo)!.label, lang)) : [u('other')])), box));
         }
         control = h('div', { className: 'ap-choices', role: 'group', 'aria-labelledby': `${id}-l`, 'aria-describedby': describedby, id }, ...boxes);
         break;

@@ -21,7 +21,10 @@ html.acp-lock { overflow: hidden; }
 .acp-x:focus-visible { outline: 2px solid var(--acp-ink); outline-offset: 2px; }
 
 .acp-media { position: relative; min-height: 100%; background: var(--acp-soft); overflow: hidden; }
-.acp-media img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+/* the whole picture (often a poster with text), on a soft blurred copy of itself that fills the frame */
+.acp-media img { position: absolute; inset: 0; width: 100%; height: 100%; }
+.acp-media-bg { object-fit: cover; filter: blur(22px) saturate(1.1); transform: scale(1.15); opacity: .55; }
+.acp-media-pic { object-fit: contain; padding: 18px; }
 
 .acp-body { display: flex; flex-direction: column; gap: 14px; padding: 34px 34px 30px; }
 .acp-kicker { display: inline-flex; align-items: center; gap: 9px; margin: 0; padding-inline-end: 44px; font-size: 12.5px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--acp-ink); }
@@ -54,7 +57,8 @@ html.acp-lock { overflow: hidden; }
   .acp { align-items: flex-end; padding: 0; }
   .acp-panel, .acp.has-media .acp-panel { width: 100%; grid-template-columns: 1fr; max-height: 88dvh; border-radius: 24px 24px 0 0; transform: translateY(40px); padding-bottom: env(safe-area-inset-bottom); }
   .acp-panel::before { content: ''; position: absolute; top: 8px; left: 50%; width: 38px; height: 4px; margin-left: -19px; border-radius: 999px; background: var(--acp-line-2); z-index: 2; }
-  .acp-media { min-height: 0; aspect-ratio: 16 / 8; }
+  .acp-media { min-height: 0; aspect-ratio: 16 / 10; }
+  .acp-media-pic { padding: 12px; }
   .acp-body { padding: 26px 22px 24px; gap: 12px; }
   .acp-title { font-size: 24px; }
   .acp-sum { -webkit-line-clamp: 3; font-size: 15px; }

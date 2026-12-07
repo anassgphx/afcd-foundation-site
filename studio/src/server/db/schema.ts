@@ -973,6 +973,7 @@ export const applyCalls = pgTable('apply_calls', {
   seoTitle: text('seo_title').notNull().default(''),
   seoDescription: text('seo_description').notNull().default(''),
   unlisted: boolean('unlisted').notNull().default(false),      // reachable by link only: noindex, not in the sitemap
+  announce: boolean('announce').notNull().default(true),       // while open, a popup on the website announces it (0049)
   receiptEnabled: boolean('receipt_enabled').notNull().default(true),    // email a receipt after each application (0032; on by default since 0039)
   maxApplications: integer('max_applications'),                 // null = no cap; when reached the form stops taking new applications (0042)
   onePerEmail: boolean('one_per_email').notNull().default(false), // refuse a second application from the same email address (0042)

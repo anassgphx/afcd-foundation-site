@@ -18,7 +18,7 @@ import { applyFile, ICO } from './render.ts';
 
 export const LIST_FILE = 'apply.html';
 // goes up when the page's markup changes, so the built page is rebuilt once after a deploy
-const LIST_TEMPLATE = 4;
+const LIST_TEMPLATE = 5;   // 5: the website popup (announce.ts) is written with this page
 const FORMAT: Record<string, string> = { in_person: 'In person', online: 'Online', hybrid: 'In person and online' };
 const HOME_ICO = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 7.2 8 2.8l5.5 4.4V13a.8.8 0 0 1-.8.8H9.6V10H6.4v3.8H3.3a.8.8 0 0 1-.8-.8V7.2Z"/></svg>';
 const line = (v: string) => v.replace(/[\r\n<>]+/g, ' ').trim();
@@ -49,12 +49,12 @@ export async function listItems(db: DB, now = new Date()): Promise<ListItem[]> {
   });
 }
 
-const byDeadline = (a: ListItem, b: ListItem) => (a.call.closesAt?.getTime() ?? Infinity) - (b.call.closesAt?.getTime() ?? Infinity) || a.call.title.localeCompare(b.call.title);
+export const byDeadline = (a: ListItem, b: ListItem) => (a.call.closesAt?.getTime() ?? Infinity) - (b.call.closesAt?.getTime() ?? Infinity) || a.call.title.localeCompare(b.call.title);
 const byOpening = (a: ListItem, b: ListItem) => (a.call.opensAt?.getTime() ?? Infinity) - (b.call.opensAt?.getTime() ?? Infinity) || a.call.title.localeCompare(b.call.title);
 
 /** What the page shows; any change (a call opens, closes, is edited or gets a form) makes Studio rebuild it. */
 export function listMarker(items: ListItem[]) {
-  const key = items.map((x) => `${x.call.id}:${x.call.rev}:${x.state}:${x.hasForm ? 1 : 0}:${x.pillar ?? ''}:${x.cover?.id ?? ''}:${x.logo?.id ?? ''}:${x.programme ?? ''}`).sort().join('|');
+  const key = items.map((x) => `${x.call.id}:${x.call.rev}:${x.state}:${x.hasForm ? 1 : 0}:${x.pillar ?? ''}:${x.cover?.id ?? ''}:${x.logo?.id ?? ''}:${x.programme ?? ''}:${x.call.announce ? 1 : 0}`).sort().join('|');
   return `${createHash('sha1').update(key).digest('hex').slice(0, 16)}:t${LIST_TEMPLATE}`;
 }
 

@@ -188,9 +188,9 @@ function NewCall({ onClose }: { onClose: () => void }) {
 type Tr = { title?: string; summary?: string; description?: string };
 type Form = { title: string; slug: string; summary: string; description: string; i18n: { fr?: Tr; ar?: Tr }; callType: string; audience: string; eligibility: string[]; location: string;
   format: string; language: string; pillarKey: string | null; projectSlug: string | null; heroMediaId: string | null; opensLocal: string | null; closesLocal: string | null; timeZone: string;
-  places: number | null; contactEmail: string; terms: string; privacyNotice: string; seoTitle: string; seoDescription: string; unlisted: boolean };
+  places: number | null; contactEmail: string; terms: string; privacyNotice: string; seoTitle: string; seoDescription: string; unlisted: boolean; announce: boolean };
 const KEYS: (keyof Form)[] = ['title', 'slug', 'summary', 'description', 'i18n', 'callType', 'audience', 'eligibility', 'location', 'format', 'language', 'pillarKey', 'projectSlug', 'heroMediaId',
-  'opensLocal', 'closesLocal', 'timeZone', 'places', 'contactEmail', 'terms', 'privacyNotice', 'seoTitle', 'seoDescription', 'unlisted'];
+  'opensLocal', 'closesLocal', 'timeZone', 'places', 'contactEmail', 'terms', 'privacyNotice', 'seoTitle', 'seoDescription', 'unlisted', 'announce'];
 type Loaded = Form & { id: string; reference: string; status: string; rev: number; opensAt: string | null; closesAt: string | null; openedAt: string | null; closedAt: string | null;
   media: MediaItem | null; problems: string[]; actions: Act[]; serverTime: string;
   page: null | { file: string; expected: boolean; onSite: boolean; current: boolean; hasForm?: boolean }; history: { events: Ev[]; revisions: { id: string; number: number; reason: string; createdAt: string }[] } };
@@ -319,6 +319,8 @@ export function CallEditor({ id }: { id: string }) {
             <Field label="Program (project)" span={2} hint="Calls of a program are grouped in analytics and alumni, and limit who can see them."><select className="select" value={f.projectSlug ?? ''} onChange={(x) => set('projectSlug', x.target.value || null)} aria-label="Project"><option value="">None</option>{projects.map((p) => <option key={p.slug} value={p.slug}>{p.name}</option>)}</select></Field>
             <Field label="Page address" span={2} hint={released ? 'Fixed once the call is released.' : undefined}><div className="ed-slug"><span>apply-</span><input className="input mono" aria-label="Page address" disabled={released} value={f.slug} onChange={(x) => set('slug', slugify(x.target.value))} /></div></Field>
             <Field label="Visibility"><label className="ap-check"><input type="checkbox" checked={f.unlisted} onChange={(x) => set('unlisted', x.target.checked)} />Unlisted: only people with the link</label></Field>
+            <Field label="Website popup" span={2} hint={f.unlisted ? 'Unlisted calls are never announced.' : 'While the call is open, visitors see a short announcement with an Apply button on the website’s pages. With several open calls, the one closing first is shown. Each visitor can close it for good.'}>
+              <label className="ap-check"><input type="checkbox" checked={f.announce && !f.unlisted} disabled={f.unlisted} onChange={(x) => set('announce', x.target.checked)} />Announce with a popup</label></Field>
             <Field label="Title for search engines" span={3} count={[f.seoTitle.length, 70]}><input className="input" maxLength={70} value={f.seoTitle} onChange={(x) => set('seoTitle', x.target.value)} aria-label="SEO title" placeholder={f.title} /></Field>
             <Field label="Description for search engines" span={3} count={[f.seoDescription.length, 170]}><textarea className="textarea" rows={2} maxLength={170} value={f.seoDescription} onChange={(x) => set('seoDescription', x.target.value)} aria-label="Meta description" placeholder={f.summary} /></Field>
             {(['fr', 'ar'] as const).map((l) => <details key={l} className="s3 cdt-tr" open={!!(f.i18n[l]?.title || f.i18n[l]?.description)}><summary>{l === 'fr' ? 'French version' : 'Arabic version'} <small>empty fields show the English text</small></summary>

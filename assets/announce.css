@@ -1,0 +1,70 @@
+/* The popup announcing an open call (markup: studio/src/server/modules/apply/announce.ts; behaviour: assets/announce.js).
+   Black and white like the site: a quiet card centred on wide screens, a bottom sheet on phones. Prefix: acp- */
+.acp { --acp-ink: #0C0A09; --acp-ink-2: #44403C; --acp-muted: #78716C; --acp-line: #E7E5E4; --acp-line-2: #D6D3D1; --acp-soft: #FAFAF9;
+  position: fixed; inset: 0; z-index: 90; display: flex; align-items: center; justify-content: center; padding: 24px; }
+.acp[hidden] { display: none; }
+html.acp-lock { overflow: hidden; }
+.acp-backdrop { position: absolute; inset: 0; background: rgba(12, 10, 9, .46); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); opacity: 0; transition: opacity .24s ease; }
+.acp-panel { position: relative; display: grid; grid-template-columns: 1fr; width: min(100%, 520px); max-height: calc(100dvh - 48px); overflow: auto; overscroll-behavior: contain;
+  background: #fff; color: var(--acp-ink); border-radius: 26px; box-shadow: 0 30px 80px -24px rgba(12, 10, 9, .45), 0 0 0 1px rgba(12, 10, 9, .06);
+  opacity: 0; transform: translateY(14px) scale(.985); transition: opacity .24s ease, transform .3s cubic-bezier(.2, .8, .2, 1); }
+.acp.has-media .acp-panel { width: min(100%, 820px); grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); }
+.acp.is-on .acp-backdrop { opacity: 1; }
+.acp.is-on .acp-panel { opacity: 1; transform: none; }
+.acp-panel:focus { outline: none; }
+.acp-panel:focus-visible { outline: 2px solid var(--acp-ink); outline-offset: 3px; }
+
+.acp-x { position: absolute; top: 14px; inset-inline-end: 14px; z-index: 2; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 999px; border: 1px solid var(--acp-line);
+  background: rgba(255, 255, 255, .92); color: var(--acp-ink); cursor: pointer; transition: background .15s, border-color .15s; }
+.acp-x svg { width: 18px; height: 18px; }
+.acp-x:hover { background: #fff; border-color: var(--acp-ink); }
+.acp-x:focus-visible { outline: 2px solid var(--acp-ink); outline-offset: 2px; }
+
+.acp-media { position: relative; min-height: 100%; background: var(--acp-soft); overflow: hidden; }
+.acp-media img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+
+.acp-body { display: flex; flex-direction: column; gap: 14px; padding: 34px 34px 30px; }
+.acp-kicker { display: inline-flex; align-items: center; gap: 9px; margin: 0; padding-inline-end: 44px; font-size: 12.5px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--acp-ink); }
+.acp-dot { position: relative; width: 8px; height: 8px; border-radius: 999px; background: #16A34A; flex: none; }
+.acp-dot::after { content: ''; position: absolute; inset: -4px; border-radius: inherit; border: 1.5px solid #16A34A; opacity: .35; animation: acp-pulse 2.4s ease-out infinite; }
+@keyframes acp-pulse { from { transform: scale(.6); opacity: .5; } to { transform: scale(1.6); opacity: 0; } }
+.acp-kind { margin: -6px 0 0; font-size: 14px; color: var(--acp-muted); }
+.acp-title { margin: 2px 0 0; font-size: clamp(24px, 2.6vw, 30px); font-weight: 650; line-height: 1.14; letter-spacing: -0.03em; text-wrap: balance; overflow-wrap: anywhere; }
+.acp-sum { margin: 0; font-size: 15.5px; line-height: 1.6; color: var(--acp-ink-2); display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.acp-when { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 4px 0 0; padding-top: 16px; border-top: 1px solid var(--acp-line); font-size: 15px; }
+.acp-when-l { font-size: 12.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--acp-muted); }
+.acp-when time { font-weight: 600; }
+.acp-left:not(:empty) { display: inline-flex; align-items: center; padding: 3px 10px; border-radius: 999px; background: var(--acp-ink); color: #fff; font-size: 12.5px; font-weight: 600; }
+
+.acp-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 22px; margin-top: 8px; }
+.acp-btn { display: inline-flex; align-items: center; justify-content: center; gap: 9px; min-height: 48px; padding: 0 26px; border-radius: 999px; background: var(--acp-ink); color: #fff;
+  font-size: 15.5px; font-weight: 600; text-decoration: none; transition: background .15s; }
+.acp-btn:hover { background: #292524; }
+.acp-btn span { transition: transform .2s; }
+.acp-btn:hover span { transform: translateX(3px); }
+[dir="rtl"] .acp-btn span { transform: scaleX(-1); }
+[dir="rtl"] .acp-btn:hover span { transform: scaleX(-1) translateX(3px); }
+.acp-more { display: inline-flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; color: var(--acp-ink); text-decoration: underline; text-decoration-color: var(--acp-line-2); text-underline-offset: 4px; }
+.acp-more:hover { text-decoration-color: currentColor; }
+.acp-n { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 999px; border: 1px solid var(--acp-line-2); font-size: 12px; text-decoration: none; }
+.acp-btn:focus-visible, .acp-more:focus-visible { outline: 2px solid var(--acp-ink); outline-offset: 3px; }
+
+/* phones: a sheet from the bottom, the picture as a band on top */
+@media (max-width: 640px) {
+  .acp { align-items: flex-end; padding: 0; }
+  .acp-panel, .acp.has-media .acp-panel { width: 100%; grid-template-columns: 1fr; max-height: 88dvh; border-radius: 24px 24px 0 0; transform: translateY(40px); padding-bottom: env(safe-area-inset-bottom); }
+  .acp-panel::before { content: ''; position: absolute; top: 8px; left: 50%; width: 38px; height: 4px; margin-left: -19px; border-radius: 999px; background: var(--acp-line-2); z-index: 2; }
+  .acp-media { min-height: 0; aspect-ratio: 16 / 8; }
+  .acp-body { padding: 26px 22px 24px; gap: 12px; }
+  .acp-title { font-size: 24px; }
+  .acp-sum { -webkit-line-clamp: 3; font-size: 15px; }
+  .acp-acts { flex-direction: column; align-items: stretch; gap: 14px; }
+  .acp-btn { width: 100%; }
+  .acp-more { justify-content: center; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .acp-backdrop, .acp-panel { transition: none; }
+  .acp-panel { transform: none; }
+  .acp-dot::after { animation: none; }
+}
+@media print { .acp { display: none !important; } }

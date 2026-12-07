@@ -65,6 +65,7 @@ export const callSchema = z.object({
   seoTitle: plain(70).default(''),
   seoDescription: plain(170).default(''),
   unlisted: z.boolean().default(false),
+  announce: z.boolean().default(true),      // while open (and listed), a popup on the website announces it
 }).strict();
 export type CallInput = z.infer<typeof callSchema>;
 
@@ -158,7 +159,7 @@ export const toInput = (c: FullCall): CallInput => ({
   title: c.title, slug: c.slug, summary: c.summary, description: c.description, i18n: c.i18n, callType: c.callType as CallInput['callType'], audience: c.audience,
   eligibility: c.eligibility, location: c.location, format: c.format as CallInput['format'], language: c.language as CallInput['language'], pillarKey: c.pillarKey,
   projectSlug: c.projectSlug, heroMediaId: c.heroMediaId, opensLocal: c.opensLocal, closesLocal: c.closesLocal, timeZone: c.timeZone, places: c.places,
-  contactEmail: c.contactEmail, terms: c.terms, privacyNotice: c.privacyNotice, seoTitle: c.seoTitle, seoDescription: c.seoDescription, unlisted: c.unlisted,
+  contactEmail: c.contactEmail, terms: c.terms, privacyNotice: c.privacyNotice, seoTitle: c.seoTitle, seoDescription: c.seoDescription, unlisted: c.unlisted, announce: c.announce,
 });
 
 /** What still stops this call from going to review / opening. Plain sentences for the editor. */

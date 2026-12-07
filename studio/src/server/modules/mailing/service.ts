@@ -101,6 +101,8 @@ export const listQuery = z.object({
   lang: z.enum(['', ...LANGS]).catch(''),
   source: z.string().max(200).optional().default(''),
   tag: z.string().max(40).optional().default(''),
+  from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).catch('').optional().default(''),   // date added, inclusive (UTC days)
+  to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).catch('').optional().default(''),
   sort: z.enum(['newest', 'oldest', 'email']).catch('newest'),
   page: z.coerce.number().int().min(1).max(10_000).catch(1),
 });
@@ -111,7 +113,10 @@ function where(q: ListQuery): SQL | undefined {
   const parts: SQL[] = [];
   if (q.status) parts.push(eq(S.status, q.status));
   if (q.lang) parts.push(eq(S.lang, q.lang));
+  // source: 'website' (any page of the site), 'import', 'studio' (added by a teammate), or one exact page
   if (q.source) parts.push(q.source === 'website' ? sql`${S.source} like '/%'` : eq(S.source, q.source));
+  if (q.from && !Number.isNaN(Date.parse(q.from))) parts.push(gte(S.createdAt, new Date(`${q.from}T00:00:00Z`)));
+  if (q.to && !Number.isNaN(Date.parse(q.to))) parts.push(lt(S.createdAt, new Date(Date.parse(`${q.to}T00:00:00Z`) + 864e5)));
   if (q.tag) parts.push(sql`${S.tags} @> ${JSON.stringify([q.tag])}::jsonb`);
   if (q.q.length >= 2) parts.push(or(ilike(S.email, like(q.q)), ilike(S.name, like(q.q)))!);
   return parts.length ? and(...parts) : undefined;
@@ -143,11 +148,13 @@ export async function facets(db: DB) {
   const st = await db.select({ status: S.status, n: count() }).from(S).groupBy(S.status);
   const lg = await db.select({ lang: S.lang, n: count() }).from(S).where(eq(S.status, 'subscribed')).groupBy(S.lang);
   const src = await db.select({ source: S.source, n: count() }).from(S).groupBy(S.source).orderBy(desc(count())).limit(30);
+  const kinds = await db.select({ kind: sql<string>`case when ${S.source} like '/%' then 'website' when ${S.source} = 'import' then 'import' when ${S.source} = 'studio' then 'studio' when ${S.source} = 'application' then 'application' else 'other' end`, n: count() }).from(S).groupBy(sql`1`);
   const tags = (await db.execute(sql`select t as tag, count(*)::int as n from ${S}, jsonb_array_elements_text(${S.tags}) as t group by t order by t`)).rows as { tag: string; n: number }[];
   return {
     statuses: Object.fromEntries(SUBSCRIBER_STATUSES.map((s) => [s, st.find((x) => x.status === s)?.n ?? 0])) as Record<SubscriberStatus, number>,
     langs: Object.fromEntries(LANGS.map((l) => [l, lg.find((x) => x.lang === l)?.n ?? 0])) as Record<Lang, number>,
     sources: src.map((r) => ({ source: r.source, n: r.n })),
+    sourceKinds: Object.fromEntries(['website', 'import', 'studio', 'application', 'other'].map((k) => [k, kinds.find((x) => x.kind === k)?.n ?? 0])) as Record<'website' | 'import' | 'studio' | 'application' | 'other', number>,
     tags: tags.map((t) => ({ tag: t.tag, n: Number(t.n) })),
   };
 }
@@ -262,14 +269,33 @@ export function parseCsv(text: string): string[][] {
   return rows.filter((r) => r.some((c) => c.trim()));
 }
 
+/** Addresses typed or pasted in any common form: one per line, separated by commas, semicolons or spaces, or as
+ *  "Name <email>" (what email apps copy). Returns CSV-like rows [email, name]. Text that is not an address is reported. */
+export function parsePasted(text: string): { rows: string[][]; junk: string[] } {
+  const rows: string[][] = [], junk: string[] = [];
+  for (const raw of text.replace(/\r\n?/g, '\n').split(/[\n,;]+/)) {
+    const line = raw.trim(); if (!line) continue;
+    const named = /^"?([^"<>]*?)"?\s*<\s*([^<>\s]+)\s*>$/.exec(line);
+    if (named) { rows.push([named[2], named[1].trim()]); continue; }
+    const tokens = line.split(/\s+/).map((t) => t.replace(/^[<("'\[]+|[>)"'\].]+$/g, ''));
+    const mails = tokens.filter((t) => t.includes('@'));
+    if (!mails.length) { junk.push(line.slice(0, 80)); continue; }
+    const name = mails.length === 1 ? tokens.filter((t) => !t.includes('@')).join(' ') : '';
+    for (const m of mails) rows.push([m, name]);
+  }
+  return { rows, junk };
+}
+
 const importSchema = z.object({
-  csv: z.string().min(1, 'The file is empty.').max(2_000_000, 'The file is too large (2 MB at most).'),
+  csv: z.string().max(2_000_000, 'The file is too large (2 MB at most).').optional(),
+  text: z.string().max(500_000, 'That is too much text: paste at most 5,000 addresses at a time.').optional(),
   mode: z.enum(['confirm', 'consented']),
   note: z.string().trim().max(300).optional().default(''),
   lang: z.enum(LANGS).default('en'),
   tags: tagsSchema.optional().default([]),
   dryRun: z.boolean().optional().default(true),
-}).strict().refine((v) => v.mode === 'confirm' || v.note.length >= 3, { message: 'Say how these people agreed to receive the newsletter.', path: ['note'] });
+}).strict().refine((v) => v.mode === 'confirm' || v.note.length >= 3, { message: 'Say how these people agreed to receive the newsletter.', path: ['note'] })
+  .refine((v) => !!(v.csv?.trim() || v.text?.trim()), { message: 'Paste some email addresses or choose a CSV file.', path: ['text'] });
 export const IMPORT_MAX = 5000;
 
 /** Imports people from a CSV (columns: email, and optionally name, lang/language, tags). Never changes anyone already
@@ -278,8 +304,9 @@ export async function importCsv(db: DB, cfg: Config, me: Me, raw: unknown, ip: s
   const r = importSchema.safeParse(raw);
   if (!r.success) throw new AppError(422, r.error.issues[0]?.message ?? 'Check the import.');
   const d = r.data;
-  const rows = parseCsv(d.csv);
-  if (!rows.length) throw new AppError(422, 'The file has no rows.');
+  const pasted = !d.csv?.trim() && d.text ? parsePasted(d.text) : null;
+  const rows = pasted ? [['email', 'name'], ...pasted.rows] : parseCsv(d.csv ?? '');
+  if (rows.length <= (pasted ? 1 : 0)) throw new AppError(422, pasted ? 'No email address found in what you pasted.' : 'The file has no rows.');
   const head = rows[0].map((h) => h.trim().toLowerCase());
   const hasHead = head.some((h) => ['email', 'e-mail', 'email address', 'mail'].includes(h));
   const col = (names: string[]) => head.findIndex((h) => names.includes(h));
@@ -290,7 +317,8 @@ export async function importCsv(db: DB, cfg: Config, me: Me, raw: unknown, ip: s
   const body = hasHead ? rows.slice(1) : rows;
   if (body.length > IMPORT_MAX) throw new AppError(422, `Import at most ${IMPORT_MAX} people at a time.`);
   const seen = new Set<string>();
-  const report = { rows: body.length, added: 0, invalid: [] as { row: number; value: string }[], duplicates: 0, existing: 0, unsubscribed: 0 };
+  const report = { rows: body.length, added: 0, invalid: [] as { row: number; value: string }[], duplicates: 0, existing: 0, unsubscribed: 0,
+    existingByStatus: { subscribed: 0, unconfirmed: 0, bounced: 0 }, notAddresses: pasted?.junk.slice(0, 20) ?? [], source: pasted ? 'pasted' as const : 'csv' as const };
   const fresh: { email: string; name: string; lang: Lang; tags: string[] }[] = [];
   const emails = body.map((r) => (r[ci] ?? '').trim().toLowerCase());
   const known = new Map<string, string>();
@@ -300,18 +328,18 @@ export async function importCsv(db: DB, cfg: Config, me: Me, raw: unknown, ip: s
   }
   body.forEach((row, i) => {
     const email = emails[i];
-    if (!EMAIL.test(email) || email.length > 160) { if (report.invalid.length < 50) report.invalid.push({ row: i + (hasHead ? 2 : 1), value: (row[ci] ?? '').slice(0, 80) }); else report.invalid.push({ row: -1, value: '' }); return; }
+    if (!EMAIL.test(email) || email.length > 160) { if (report.invalid.length < 50) report.invalid.push({ row: i + (pasted ? 1 : hasHead ? 2 : 1), value: (row[ci] ?? '').slice(0, 80) }); else report.invalid.push({ row: -1, value: '' }); return; }
     if (seen.has(email)) { report.duplicates++; return; }
     seen.add(email);
     const st = known.get(email);
     if (st === 'unsubscribed') { report.unsubscribed++; return; }
-    if (st) { report.existing++; return; }
+    if (st) { report.existing++; if (st in report.existingByStatus) report.existingByStatus[st as 'subscribed']++; return; }
     const lang = (li >= 0 ? (row[li] ?? '').trim().toLowerCase().slice(0, 2) : '') as Lang;
     const extra = ti >= 0 ? (row[ti] ?? '').split(/[|;,]/).map((t) => tagSchema.safeParse(t)).filter((x) => x.success).map((x) => x.data!) : [];
     fresh.push({ email, name: ni >= 0 ? (row[ni] ?? '').trim().slice(0, 120) : '', lang: isLang(lang) ? lang : d.lang, tags: [...new Set([...d.tags, ...extra])].slice(0, 20) });
   });
   report.added = fresh.length;
-  const result = { ...report, invalid: report.invalid.filter((x) => x.row > 0), invalidCount: report.invalid.length, dryRun: d.dryRun, mode: d.mode };
+  const result = { ...report, invalid: report.invalid.filter((x) => x.row > 0), invalidCount: report.invalid.length, dryRun: d.dryRun, mode: d.mode, people: fresh.slice(0, 8).map((p) => ({ email: p.email, name: p.name, lang: p.lang })) };
   if (d.dryRun) return result;
   const now = new Date();
   for (const p of fresh) {
@@ -323,7 +351,7 @@ export async function importCsv(db: DB, cfg: Config, me: Me, raw: unknown, ip: s
         consent: { method: 'import', at: now.toISOString(), by: me.email, note: d.note, lang: p.lang, text: CONSENT_TEXT } }).onConflictDoNothing();
     }
   }
-  await audit(db, me, 'mailing.import', { type: 'mailing' }, `Imported ${fresh.length} subscriber(s) from CSV (${d.mode === 'confirm' ? 'confirmation emails queued' : 'already agreed'}); skipped ${report.existing} already on the list, ${report.unsubscribed} unsubscribed, ${report.invalid.length} invalid`, { mode: d.mode, note: d.note || null }, ip);
+  await audit(db, me, 'mailing.import', { type: 'mailing' }, `Imported ${fresh.length} subscriber(s) ${pasted ? 'from pasted addresses' : 'from CSV'} (${d.mode === 'confirm' ? 'confirmation emails queued' : 'already agreed'}); skipped ${report.existing} already on the list, ${report.unsubscribed} unsubscribed, ${report.invalid.length} invalid`, { mode: d.mode, note: d.note || null }, ip);
   return result;
 }
 
@@ -352,4 +380,37 @@ export async function growth(db: DB, weeks = 12, now = new Date()) {
   for (const j of joined) { const i = idx(j.at!); if (out[i]) out[i].joined++; }
   for (const l of left) { const i = idx(l.at!); if (out[i]) out[i].left++; }
   return out;
+}
+
+/** The dashboard: real counts only. Subscribed over time is rebuilt from each person's confirmation, unsubscribe and
+ *  bounce dates (week by week, Monday to Sunday, UTC); confirmation rate = sign-ups in the last 30 days that confirmed. */
+export async function dashboard(db: DB, weeks = 26, now = new Date()) {
+  const rows = await db.select({ status: S.status, createdAt: S.createdAt, confirmedAt: S.confirmedAt, unsubscribedAt: S.unsubscribedAt, bouncedAt: S.bouncedAt, consent: S.consent })
+    .from(S);
+  const start = new Date(now); start.setUTCHours(0, 0, 0, 0); start.setUTCDate(start.getUTCDate() - ((start.getUTCDay() + 6) % 7) - (weeks - 1) * 7);
+  const series = Array.from({ length: weeks }, (_, i) => {
+    const from = new Date(start.getTime() + i * 7 * 864e5), to = new Date(from.getTime() + 7 * 864e5);
+    const end = to > now ? now : to;
+    const left = (r: typeof rows[number]) => [r.unsubscribedAt, r.bouncedAt].filter(Boolean).map((d) => d!.getTime()).sort((a, b) => a - b)[0];
+    let total = 0, joined = 0, lost = 0;
+    for (const r of rows) {
+      if (!r.confirmedAt) continue;
+      const c = r.confirmedAt.getTime(), l = left(r);
+      if (c < end.getTime() && (l === undefined || l >= end.getTime())) total++;
+      if (c >= from.getTime() && c < to.getTime()) joined++;
+      if (l !== undefined && l >= from.getTime() && l < to.getTime()) lost++;
+    }
+    return { week: from.toISOString().slice(0, 10), joined, left: lost, total };
+  });
+  const d30 = now.getTime() - 30 * 864e5;
+  const in30 = (d: Date | null) => !!d && d.getTime() >= d30;
+  const signups30 = rows.filter((r) => in30(r.createdAt) && r.consent?.method === 'double_opt_in');
+  const confirmed30 = signups30.filter((r) => r.confirmedAt).length;
+  const joined30 = rows.filter((r) => in30(r.confirmedAt)).length;
+  const left30 = rows.filter((r) => in30(r.unsubscribedAt) || in30(r.bouncedAt)).length;
+  return {
+    series, joined30, left30, net30: joined30 - left30,
+    signups30: signups30.length, confirmed30, confirmRate: signups30.length ? Math.round((confirmed30 / signups30.length) * 100) : null,
+    subscribedNow: rows.filter((r) => r.status === 'subscribed').length,
+  };
 }

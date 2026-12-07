@@ -25,8 +25,8 @@ export function registerMailingRoutes(api: Hono<Env>) {
     const recent = await db.select().from(newsletterCampaigns).orderBy(desc(newsletterCampaigns.updatedAt)).limit(5);
     const st = await CP.stats(db, recent.map((r) => r.id));
     return c.json({
-      facets: await MS.facets(db), growth: await MS.growth(db), queue: await Q.queueState(db, c.var.cfg),
-      campaigns: recent.map((r) => ({ id: r.id, title: r.title, status: r.status, scheduledAt: r.scheduledAt, startedAt: r.startedAt, finishedAt: r.finishedAt, updatedAt: r.updatedAt, versions: CP.versions(r), stats: st.get(r.id) ?? null })),
+      facets: await MS.facets(db), growth: await MS.growth(db), queue: await Q.queueState(db, c.var.cfg), dashboard: await MS.dashboard(db),
+      campaigns: await Promise.all(recent.map(async (r) => ({ id: r.id, title: r.title, status: r.status, scheduledAt: r.scheduledAt, startedAt: r.startedAt, finishedAt: r.finishedAt, updatedAt: r.updatedAt, versions: CP.versions(r), stats: st.get(r.id) ?? null, report: await CP.report(db, r) }))),
     });
   });
 

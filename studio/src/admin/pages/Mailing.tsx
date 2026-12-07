@@ -20,18 +20,29 @@ const CONSENT_LABEL: Record<string, string> = {
   staff_added: 'Added by a teammate who says they agreed', import: 'Imported by a teammate who says they agreed',
   application: 'Ticked the newsletter question in an application (selected participant)',
 };
-type Facets = { statuses: Record<SubStatus, number>; langs: Record<Lang, number>; sources: { source: string; n: number }[]; tags: { tag: string; n: number }[] };
+type Facets = { statuses: Record<SubStatus, number>; langs: Record<Lang, number>; sources: { source: string; n: number }[]; sourceKinds?: Record<'website' | 'import' | 'studio' | 'application' | 'other', number>; tags: { tag: string; n: number }[] };
 type Sub = { id: string; email: string; name: string; status: SubStatus; lang: Lang; tags: string[]; source: string; consent: Record<string, string | null> | null; consentAt: string; confirmedAt: string | null; confirmSentAt: string | null; unsubscribedAt: string | null; unsubscribeReason: string | null; bouncedAt: string | null; lastError: string | null; createdAt: string };
 type Stats = { total: number; queued: number; sending: number; sent: number; failed: number; skipped: number; cancelled: number; bounced: number };
 type Version = { subject: string; preheader: string; heading: string; body: string; buttonLabel: string; buttonUrl: string };
 type Campaign = { id: string; title: string; status: 'draft' | 'scheduled' | 'sending' | 'sent' | 'cancelled'; content: Partial<Record<Lang, Version>>; audience: { langs: Lang[]; tags: string[] }; scheduledAt: string | null; startedAt: string | null; finishedAt: string | null; updatedAt: string; versions: Lang[]; problems: string[]; stats: Stats; audienceCount?: { total: number; byLang: Record<Lang, number> } };
 type Queue = { queued: number; failedThisWeek: number; sentLast24h: number; pace: { perMinute: number; perDay: number }; mailReady: boolean; etaMinutes: number };
-type Overview = { facets: Facets; growth: { week: string; joined: number; left: number }[]; queue: Queue; campaigns: (Pick<Campaign, 'id' | 'title' | 'status' | 'scheduledAt' | 'startedAt' | 'finishedAt' | 'updatedAt' | 'versions'> & { stats: Stats | null })[] };
+type Overview = { facets: Facets; growth: { week: string; joined: number; left: number }[]; queue: Queue; campaigns: (Pick<Campaign, 'id' | 'title' | 'status' | 'scheduledAt' | 'startedAt' | 'finishedAt' | 'updatedAt' | 'versions'> & { stats: Stats | null; report?: { unsubscribes: number } | null })[] };
 
 const C_LABEL: Record<Campaign['status'], string> = { draft: 'Draft', scheduled: 'Scheduled', sending: 'Sending', sent: 'Sent', cancelled: 'Stopped' };
 const n = (x: number) => x.toLocaleString('en-GB');
 const plural = (x: number, one: string, many = `${one}s`) => `${n(x)} ${x === 1 ? one : many}`;
-const sourceLabel = (s: string) => (s === 'studio' ? 'Added in Studio' : s === 'import' ? 'Imported' : s ? `Website · ${s.replace(/^\/(fr|ar)\//, '$1 · ').replace(/\.html$/, '').replace(/^\//, '') || 'home'}` : '—');
+const sourceLabel = (s: string) => (s === 'studio' ? 'Added in Studio' : s === 'import' ? 'Imported' : s === 'application' ? 'From an application' : s ? `Website · ${s.replace(/^\/(fr|ar)\//, '$1 · ').replace(/\.html$/, '').replace(/^\//, '') || 'home'}` : '—');
+const SOURCE_KIND: Record<string, string> = { website: 'Website form', import: 'Imported', studio: 'Added in Studio', application: 'From an application' };
+const DATE_PRESETS: [string, string][] = [['7', 'Last 7 days'], ['30', 'Last 30 days'], ['90', 'Last 90 days'], ['year', 'This year']];
+const isoDay = (d: Date) => d.toISOString().slice(0, 10);
+function presetRange(k: string): [string, string] {
+  const today = new Date(); if (!k) return ['', ''];
+  if (k === 'year') return [`${today.getUTCFullYear()}-01-01`, isoDay(today)];
+  const days = Number(k); if (!days) return ['', ''];
+  return [isoDay(new Date(today.getTime() - (days - 1) * 864e5)), isoDay(today)];
+}
+const dayLabel = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+const dateLabel = (a: string, b: string) => { const p = DATE_PRESETS.find(([k]) => presetRange(k).join() === [a, b].join()); return p ? p[1].toLowerCase() : a && b ? `${dayLabel(a)} – ${dayLabel(b)}` : a ? `since ${dayLabel(a)}` : `until ${dayLabel(b)}`; };
 const eta = (min: number) => (min < 60 ? `${Math.max(1, min)} min` : min < 24 * 60 ? `${Math.round(min / 60)} h` : 'more than a day (daily limit)');
 
 const G: Record<string, string> = {
@@ -70,68 +81,114 @@ function MailNotice({ q }: { q: Queue }) {
 }
 
 // ================================================================ Overview
+type Dash = { series: { week: string; joined: number; left: number; total: number }[]; joined30: number; left30: number; net30: number; signups30: number; confirmed30: number; confirmRate: number | null; subscribedNow: number };
+const wk = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+
+/** Subscribed people over time (line) with weekly joins and departures (bars). Real dates only. */
+function GrowthChart({ series }: { series: Dash['series'] }) {
+  const W = 720, H = 220, P = { l: 36, r: 12, t: 14, b: 26 };
+  const [hover, setHover] = useState<number | null>(null);
+  const maxT = Math.max(4, ...series.map((s) => s.total)), maxB = Math.max(2, ...series.map((s) => Math.max(s.joined, s.left)));
+  const x = (i: number) => P.l + ((W - P.l - P.r) * (i + 0.5)) / series.length;
+  const y = (v: number) => P.t + (H - P.t - P.b) * (1 - v / maxT);
+  const bw = Math.max(3, ((W - P.l - P.r) / series.length) * 0.28);
+  const by = (v: number) => (v / maxB) * (H - P.t - P.b) * 0.35;
+  const line = series.map((s, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(s.total).toFixed(1)}`).join(' ');
+  const area = `${line} L${x(series.length - 1).toFixed(1)},${H - P.b} L${x(0).toFixed(1)},${H - P.b} Z`;
+  const ticks = [0, Math.round(maxT / 2), maxT];
+  const h = hover !== null ? series[hover] : null;
+  return <div className="nl-gchart">
+    <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Subscribed people over ${series.length} weeks: from ${series[0]?.total ?? 0} to ${series[series.length - 1]?.total ?? 0}`} onMouseLeave={() => setHover(null)}>
+      {ticks.map((t) => <g key={t}><line x1={P.l} x2={W - P.r} y1={y(t)} y2={y(t)} className="gl" /><text x={P.l - 8} y={y(t) + 4} className="gt" textAnchor="end">{t}</text></g>)}
+      {series.map((s, i) => <g key={s.week}>
+        <rect x={x(i) - bw - 1} y={H - P.b - by(s.joined)} width={bw} height={by(s.joined)} className="bj" rx="1.5" />
+        <rect x={x(i) + 1} y={H - P.b - by(s.left)} width={bw} height={by(s.left)} className="bl" rx="1.5" />
+        {(i % Math.ceil(series.length / 6) === 0 || i === series.length - 1) && <text x={x(i)} y={H - 8} className="gt" textAnchor="middle">{wk(s.week)}</text>}
+        <rect x={x(i) - (W - P.l - P.r) / series.length / 2} y={P.t} width={(W - P.l - P.r) / series.length} height={H - P.t - P.b} fill="transparent" onMouseEnter={() => setHover(i)} />
+      </g>)}
+      <path d={area} className="ga" /><path d={line} className="gline" />
+      {h && hover !== null && <g><line x1={x(hover)} x2={x(hover)} y1={P.t} y2={H - P.b} className="gh" /><circle cx={x(hover)} cy={y(h.total)} r="4" className="gd" /></g>}
+    </svg>
+    <div className="nl-gtip" aria-live="polite">{h ? <><b>Week of {wk(h.week)}</b><span>{n(h.total)} subscribed</span><span className="j">+{n(h.joined)} confirmed</span><span className="l">−{n(h.left)} left</span></>
+      : <span className="muted">Point at a week to see its numbers.</span>}</div>
+    <div className="nl-legend"><span><i className="line" />Subscribed</span><span><i className="j" />Confirmed that week</span><span><i className="l" />Unsubscribed or bounced</span></div>
+  </div>;
+}
+function Bars({ rows, total }: { rows: [string, number, string?][]; total: number }) {
+  return <div className="nl-bars-list">{rows.map(([label, v, cls]) => <div key={label} className="nl-bar-row"><span>{label}</span><div className="nl-meter"><i className={cls} style={{ width: `${total ? (v / total) * 100 : 0}%` }} /></div><b>{n(v)}</b><em>{total ? `${Math.round((v / total) * 100)}%` : '—'}</em></div>)}</div>;
+}
+
 function OverviewTab() {
-  const toast = useToast();
-  const [o, setO] = useState<Overview | null>(null);
-  useEffect(() => { api<Overview>('/mailing/overview').then(setO).catch((e) => toast(e.message, true)); }, []);
+  const toast = useToast(); const can = useCan();
+  const [o, setO] = useState<(Overview & { dashboard: Dash }) | null>(null);
+  useEffect(() => { api<Overview & { dashboard: Dash }>('/mailing/overview').then(setO).catch((e) => toast(e.message, true)); }, []);
   if (!o) return <div className="card"><Loading /></div>;
-  const f = o.facets, total = Object.values(f.statuses).reduce((a, b) => a + b, 0);
-  const joined = o.growth.reduce((a, g) => a + g.joined, 0), left = o.growth.reduce((a, g) => a + g.left, 0);
-  const max = Math.max(1, ...o.growth.map((g) => Math.max(g.joined, g.left)));
+  const f = o.facets, d = o.dashboard, total = Object.values(f.statuses).reduce((a, b) => a + b, 0);
   const subs = f.statuses.subscribed;
-  return <div className="nl-stack">
+  const kinds = f.sourceKinds ?? { website: 0, import: 0, studio: 0, application: 0, other: 0 };
+  return <div className="nl-stack nl-dash">
     <MailNotice q={o.queue} />
-    <div className="kpis nl-kpis">
-      <Link to="/studio/mailing/subscribers?status=subscribed" className="kpi nl-kpi-main"><span>Subscribed</span><b>{n(subs)}</b><small>{total ? `of ${plural(total, 'address', 'addresses')} on file` : 'Nobody yet'}</small></Link>
-      <Link to="/studio/mailing/subscribers?status=unconfirmed" className="kpi"><span>Awaiting confirmation</span><b>{n(f.statuses.unconfirmed)}</b><small>Deleted after 30 days if not confirmed</small></Link>
-      <Link to="/studio/mailing/subscribers?status=unsubscribed" className="kpi"><span>Unsubscribed</span><b>{n(f.statuses.unsubscribed)}</b><small>Never emailed again</small></Link>
-      <Link to="/studio/mailing/subscribers?status=bounced" className="kpi"><span>Bounced</span><b>{n(f.statuses.bounced)}</b><small>Addresses the mail server refused</small></Link>
+    <div className="nl-hero">
+      <Link to="/studio/mailing/subscribers?status=subscribed" className="nl-hero-main">
+        <span>Subscribed</span><b>{n(subs)}</b>
+        <small className={d.net30 > 0 ? 'up' : d.net30 < 0 ? 'down' : ''}>{d.net30 > 0 ? '▲' : d.net30 < 0 ? '▼' : '•'} {d.net30 > 0 ? '+' : ''}{n(d.net30)} in the last 30 days</small>
+      </Link>
+      <div className="nl-hero-kpis">
+        <div><span>Joined, 30 days</span><b>{n(d.joined30)}</b><small>confirmed their address</small></div>
+        <div><span>Left, 30 days</span><b>{n(d.left30)}</b><small>unsubscribed or bounced</small></div>
+        <div><span>Confirmation rate</span><b>{d.confirmRate === null ? '—' : `${d.confirmRate}%`}</b><small>{d.signups30 ? `${n(d.confirmed30)} of ${plural(d.signups30, 'sign-up')} in 30 days` : 'no website sign-ups in 30 days'}</small></div>
+        <Link to="/studio/mailing/subscribers?status=unconfirmed"><span>Awaiting confirmation</span><b>{n(f.statuses.unconfirmed)}</b><small>deleted after 30 days if not confirmed</small></Link>
+      </div>
+    </div>
+    <section className="card">
+      <div className="card-h"><h2 className="nl-h2">Subscribers over time</h2><span className="muted">Last {d.series.length} weeks</span></div>
+      <div className="card-b">{total === 0 ? <EmptyState icon="mail" text="No subscribers yet" sub="The chart fills in as people confirm their sign-up." /> : <GrowthChart series={d.series} />}</div>
+    </section>
+    <div className="nl-grid3">
+      <section className="card"><div className="card-h"><h2 className="nl-h2">By status</h2><span className="muted">{plural(total, 'address', 'addresses')}</span></div>
+        <div className="card-b"><div className="nl-stackbar" aria-hidden="true">{(['subscribed', 'unconfirmed', 'unsubscribed', 'bounced'] as SubStatus[]).map((k) => <i key={k} className={`s-${k}`} style={{ width: `${total ? (f.statuses[k] / total) * 100 : 0}%` }} />)}</div>
+          <Bars total={total} rows={(['subscribed', 'unconfirmed', 'unsubscribed', 'bounced'] as SubStatus[]).map((k) => [SUB_LABEL[k], f.statuses[k], `s-${k}`])} /></div></section>
+      <section className="card"><div className="card-h"><h2 className="nl-h2">By language</h2><span className="muted">subscribed people</span></div>
+        <div className="card-b"><Bars total={subs} rows={LANGS.map(([l, label]) => [label, f.langs[l]])} /></div></section>
+      <section className="card"><div className="card-h"><h2 className="nl-h2">How they joined</h2><span className="muted">all addresses</span></div>
+        <div className="card-b"><Bars total={total} rows={[['Website form', kinds.website], ['Imported', kinds.import], ['Added in Studio', kinds.studio], ['From an application', kinds.application], ...(kinds.other ? [['Other', kinds.other]] as [string, number][] : [])]} /></div></section>
     </div>
     <div className="nl-grid">
       <section className="card">
-        <div className="card-h"><h2 className="nl-h2">Growth</h2><span className="muted">Last 12 weeks · <b className="nl-up">+{n(joined)}</b> confirmed · <b className="nl-down">−{n(left)}</b> left</span></div>
-        <div className="card-b">
-          {joined + left === 0 ? <p className="muted nl-empty-line">No confirmations or unsubscribes in the last 12 weeks.</p> : null}
-          <div className="nl-chart" role="img" aria-label={`Weekly confirmations and unsubscribes over 12 weeks: ${n(joined)} confirmed, ${n(left)} left`}>
-            {o.growth.map((g) => <div key={g.week} className="nl-col" title={`Week of ${new Date(g.week).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}: +${g.joined} / −${g.left}`}>
-              <div className="nl-bars"><i className="j" style={{ height: `${(g.joined / max) * 100}%` }} /><i className="l" style={{ height: `${(g.left / max) * 100}%` }} /></div>
-              <small>{new Date(g.week).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</small>
-            </div>)}
-          </div>
-          <div className="nl-legend"><span><i className="j" />Confirmed</span><span><i className="l" />Unsubscribed</span></div>
-        </div>
+        <div className="card-h"><h2 className="nl-h2">Recent campaigns</h2><Link to="/studio/mailing/campaigns" className="btn btn-sm btn-ghost">All campaigns</Link></div>
+        {o.campaigns.length ? <div className="nl-table-wrap"><table className="table nl-table nl-ctable">
+          <thead><tr><th>Campaign</th><th>Status</th><th className="num">Recipients</th><th className="num">Delivered</th><th className="num nl-hide-s">Failed</th><th className="num nl-hide-s">Unsubscribed</th></tr></thead>
+          <tbody>{o.campaigns.map((c) => <tr key={c.id}>
+            <td><Link to={`/studio/mailing/campaigns/${c.id}`} className="nl-link"><b>{c.title}</b><small>{c.finishedAt ? `Sent ${fmtDate(c.finishedAt)}` : c.status === 'scheduled' && c.scheduledAt ? `Scheduled ${fmtDate(c.scheduledAt)}` : `Edited ${ago(c.updatedAt)}`} · {c.versions.map((v) => LANG_SHORT[v]).join(' ') || '—'}</small></Link></td>
+            <td><span className={`nl-st c-${c.status}`}>{C_LABEL[c.status]}</span></td>
+            <td className="num">{c.stats?.total ? n(c.stats.total) : '—'}</td>
+            <td className="num">{c.stats?.total ? <>{n(c.stats.sent)} <small className="muted">{Math.round((c.stats.sent / c.stats.total) * 100)}%</small></> : '—'}</td>
+            <td className="num nl-hide-s">{c.stats?.total ? n(c.stats.failed) : '—'}</td>
+            <td className="num nl-hide-s">{c.report ? n(c.report.unsubscribes) : '—'}</td>
+          </tr>)}</tbody></table></div>
+          : <EmptyState icon="send" text="No campaigns yet" sub="Write your first newsletter from a template." action={can('mailing.manage') ? <Link to="/studio/mailing/campaigns" className="btn btn-sm">Go to campaigns</Link> : undefined} />}
+        <p className="muted nl-note nl-pad">Opens and clicks aren’t tracked: no tracking pixels or rewritten links, to respect readers’ privacy.</p>
       </section>
       <section className="card">
-        <div className="card-h"><h2 className="nl-h2">Languages</h2><span className="muted">Subscribed people</span></div>
-        <div className="card-b nl-langs">
-          {LANGS.map(([l, label]) => { const v = f.langs[l]; return <div key={l} className="nl-lang"><span>{label}</span><div className="nl-meter"><i style={{ width: `${subs ? (v / subs) * 100 : 0}%` }} /></div><b>{n(v)}</b></div>; })}
-        </div>
-        <div className="card-h nl-sub-h"><h2 className="nl-h2">Sending</h2><span className={`nl-pill ${o.queue.mailReady ? 'ok' : 'warn'}`}>{o.queue.mailReady ? 'Email ready' : 'Not set up'}</span></div>
+        <div className="card-h"><h2 className="nl-h2">Sending</h2><span className={`nl-pill ${o.queue.mailReady ? 'ok' : 'warn'}`}>{o.queue.mailReady ? 'Email ready' : 'Not set up'}</span></div>
         <div className="card-b nl-facts">
-          <div><span>Waiting in the queue</span><b>{n(o.queue.queued)}</b></div>
           <div><span>Sent in the last 24 h</span><b>{n(o.queue.sentLast24h)} / {n(o.queue.pace.perDay)}</b></div>
-          <div><span>Pace</span><b>{o.queue.pace.perMinute} a minute</b></div>
+          <div className="nl-meter nl-meter-lg"><i style={{ width: `${Math.min(100, (o.queue.sentLast24h / Math.max(1, o.queue.pace.perDay)) * 100)}%` }} /></div>
+          <div><span>Waiting in the queue</span><b>{n(o.queue.queued)}</b></div>
           {o.queue.queued > 0 && <div><span>Queue done in about</span><b>{eta(o.queue.etaMinutes)}</b></div>}
+          <div><span>Failed this week</span><b>{n(o.queue.failedThisWeek)}</b></div>
+          <div><span>Pace</span><b>{o.queue.pace.perMinute} a minute</b></div>
           <p className="muted">The daily limit counts every email Studio sends, and stays under Gmail’s limit.</p>
         </div>
       </section>
     </div>
-    <section className="card">
-      <div className="card-h"><h2 className="nl-h2">Recent campaigns</h2><Link to="/studio/mailing/campaigns" className="btn btn-sm btn-ghost">All campaigns</Link></div>
-      {o.campaigns.length ? <ul className="nl-recent">{o.campaigns.map((c) => <li key={c.id}><Link to={`/studio/mailing/campaigns/${c.id}`}>
-        <span className={`nl-st c-${c.status}`}>{C_LABEL[c.status]}</span><b>{c.title}</b>
-        <span className="muted">{c.versions.map((v) => LANG_SHORT[v]).join(' · ') || 'No text yet'}</span>
-        <span className="nl-r muted">{c.stats?.total ? `${n(c.stats.sent)} of ${n(c.stats.total)} sent` : c.status === 'scheduled' && c.scheduledAt ? `Scheduled ${fmtDate(c.scheduledAt)}` : `Edited ${ago(c.updatedAt)}`}</span>
-      </Link></li>)}</ul>
-        : <EmptyState icon="send" text="No campaigns yet" sub="Write your first newsletter in English, then add French and Arabic if you like." action={<Link to="/studio/mailing/campaigns" className="btn btn-sm">Go to campaigns</Link>} />}
-    </section>
   </div>;
 }
 
 // ================================================================ Subscribers
 function SubscribersTab() {
   const can = useCan(); const toast = useToast();
-  const [st, set] = useUrlState({ status: '', lang: '', source: '', tag: '', q: '', sort: 'newest', page: '1' });
+  const [st, set] = useUrlState({ status: '', lang: '', source: '', tag: '', from: '', to: '', q: '', sort: 'newest', page: '1' });
   const [qIn, setQIn] = useState(st.q);
   useEffect(() => { const t = setTimeout(() => { if (qIn !== st.q) { set('q', qIn); set('page', '1'); } }, 250); return () => clearTimeout(t); }, [qIn]);
   const [data, setData] = useState<{ rows: Sub[]; total: number; page: number; pageSize: number; facets: Facets } | null>(null);
@@ -145,7 +202,17 @@ function SubscribersTab() {
   if (!data) return <div className="card"><Loading /></div>;
   const f = data.facets, all = Object.values(f.statuses).reduce((a, b) => a + b, 0);
   const pages = Math.max(1, Math.ceil(data.total / data.pageSize));
-  const filtered = !!(st.status || st.lang || st.source || st.tag || st.q);
+  const filtered = !!(st.status || st.lang || st.source || st.tag || st.from || st.to || st.q);
+  const clearAll = () => { ['status', 'lang', 'source', 'tag', 'from', 'to', 'q'].forEach((k) => set(k, '')); setQIn(''); set('page', '1'); };
+  const datePreset = DATE_PRESETS.find(([k]) => presetRange(k).join() === [st.from, st.to].join())?.[0] ?? (st.from || st.to ? 'custom' : '');
+  const chips: [string, string, () => void][] = [
+    ...(st.status ? [[`Status: ${SUB_LABEL[st.status as SubStatus]}`, 'status', () => choose('status', '')]] as [string, string, () => void][] : []),
+    ...(st.lang ? [[`Language: ${LANGS.find((x) => x[0] === st.lang)?.[1]}`, 'lang', () => choose('lang', '')]] as [string, string, () => void][] : []),
+    ...(st.source ? [[`Source: ${SOURCE_KIND[st.source] ?? sourceLabel(st.source)}`, 'source', () => choose('source', '')]] as [string, string, () => void][] : []),
+    ...(st.tag ? [[`Tag: ${st.tag}`, 'tag', () => choose('tag', '')]] as [string, string, () => void][] : []),
+    ...(st.from || st.to ? [[`Added: ${dateLabel(st.from, st.to)}`, 'date', () => { set('from', ''); set('to', ''); set('page', '1'); }]] as [string, string, () => void][] : []),
+    ...(st.q ? [[`Search: “${st.q}”`, 'q', () => { setQIn(''); set('q', ''); }]] as [string, string, () => void][] : []),
+  ];
   const rows = data.rows, allSel = rows.length > 0 && rows.every((r) => sel.has(r.id));
   const toggle = (id: string) => setSel((s) => { const x = new Set(s); if (x.has(id)) x.delete(id); else x.add(id); return x; });
   const exportHref = `/studio/api/mailing/subscribers/export.csv?${new URLSearchParams(Object.entries({ ...st, page: '' }).filter(([, v]) => v)).toString()}`;
@@ -158,8 +225,8 @@ function SubscribersTab() {
       </div>
       <span className="nl-grow" />
       {can('mailing.manage') && <>
-        <a className="btn" href={exportHref} download><Glyph n="down" />Export</a>
-        <button className="btn" onClick={() => setDialog('import')}><Glyph n="file" />Import CSV</button>
+        <a className="btn" href={exportHref} download title={filtered ? 'Exports the people matching the filters' : 'Exports everyone on the list'}><Glyph n="down" />Export {filtered ? n(data.total) : 'all'}</a>
+        <button className="btn" onClick={() => setDialog('import')}><Glyph n="file" />Import or paste</button>
         <button className="btn btn-primary" onClick={() => setDialog('add')}><Icon n="plus" />Add person</button>
       </>}
     </div>
@@ -168,11 +235,25 @@ function SubscribersTab() {
         <label className="search nl-search"><Icon n="search" /><span className="sr-only">Search subscribers</span><input className="input" placeholder="Search email or name" value={qIn} onChange={(e) => setQIn(e.target.value)} />{qIn && <button type="button" className="dt-clear" onClick={() => setQIn('')} aria-label="Clear search">×</button>}</label>
         <select className="select" aria-label="Language" value={st.lang} onChange={(e) => choose('lang', e.target.value)}><option value="">All languages</option>{LANGS.map(([l, x]) => <option key={l} value={l}>{x}</option>)}</select>
         <select className="select" aria-label="Source" value={st.source} onChange={(e) => choose('source', e.target.value)}>
-          <option value="">All sources</option><option value="website">Website (any page)</option>
-          {f.sources.filter((s) => s.source).map((s) => <option key={s.source} value={s.source}>{sourceLabel(s.source)} ({s.n})</option>)}
+          <option value="">All sources</option>
+          <optgroup label="How they joined">
+            {(['website', 'import', 'studio', 'application'] as const).map((k) => <option key={k} value={k}>{SOURCE_KIND[k]}{f.sourceKinds ? ` (${n(f.sourceKinds[k])})` : ''}</option>)}
+          </optgroup>
+          <optgroup label="Website page">
+            {f.sources.filter((s) => s.source.startsWith('/')).map((s) => <option key={s.source} value={s.source}>{sourceLabel(s.source)} ({s.n})</option>)}
+          </optgroup>
         </select>
+        <select className="select" aria-label="Date added" value={datePreset} onChange={(e) => { const k = e.target.value; if (k === 'custom') { set('from', st.from || presetRange('30')[0]); set('to', st.to || presetRange('30')[1]); } else { const [a, b] = presetRange(k); set('from', a); set('to', b); } set('page', '1'); }}>
+          <option value="">Any date</option>{DATE_PRESETS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}<option value="custom">Custom dates…</option>
+        </select>
+        {datePreset === 'custom' && <span className="nl-dates"><input className="input" type="date" aria-label="Added from" value={st.from} max={st.to || undefined} onChange={(e) => choose('from', e.target.value)} /><span className="muted">to</span><input className="input" type="date" aria-label="Added until" value={st.to} min={st.from || undefined} onChange={(e) => choose('to', e.target.value)} /></span>}
         <select className="select" aria-label="Tag" value={st.tag} onChange={(e) => choose('tag', e.target.value)}><option value="">All tags</option>{f.tags.map((t) => <option key={t.tag} value={t.tag}>{t.tag} ({t.n})</option>)}</select>
         <select className="select" aria-label="Sort" value={st.sort} onChange={(e) => choose('sort', e.target.value)}><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="email">Email A–Z</option></select>
+      </div>
+      <div className="nl-active" aria-live="polite">
+        <b>{plural(data.total, 'person', 'people')}</b><span className="muted">{filtered ? 'match' : 'on the list'}</span>
+        {chips.map(([label, k, clear]) => <button key={k} className="nl-fchip" onClick={clear} aria-label={`Remove filter ${label}`}>{label}<span aria-hidden="true">×</span></button>)}
+        {chips.length > 1 && <button className="btn btn-ghost btn-sm" onClick={clearAll}>Clear all</button>}
       </div>
       {sel.size > 0 && can('mailing.manage') && <div className="nl-bulk" role="region" aria-label="Selection">
         <b>{plural(sel.size, 'person', 'people')} selected</b>
@@ -183,7 +264,7 @@ function SubscribersTab() {
         <button className="btn btn-sm btn-ghost" onClick={() => setSel(new Set())}>Clear</button>
       </div>}
       {rows.length === 0
-        ? <EmptyState icon="mail" text={filtered ? 'Nobody matches these filters' : 'No subscribers yet'} sub={filtered ? undefined : 'People appear here when they sign up with the newsletter form at the bottom of every page of the website.'} onClear={filtered ? () => { ['status', 'lang', 'source', 'tag', 'q'].forEach((k) => set(k, '')); setQIn(''); set('page', '1'); } : undefined} />
+        ? <EmptyState icon="mail" text={filtered ? 'Nobody matches these filters' : 'No subscribers yet'} sub={filtered ? undefined : 'People appear here when they sign up with the newsletter form at the bottom of every page of the website.'} onClear={filtered ? clearAll : undefined} />
         : <div className="nl-table-wrap"><table className="table nl-table">
           <thead><tr>
             {can('mailing.manage') && <th className="nl-ck"><input type="checkbox" aria-label="Select all on this page" checked={allSel} onChange={() => setSel(allSel ? new Set() : new Set(rows.map((r) => r.id)))} /></th>}
@@ -283,38 +364,68 @@ function AddDialog({ onClose, onDone }: { onClose: () => void; onDone: () => voi
   </Modal>;
 }
 
-type ImportReport = { rows: number; added: number; invalid: { row: number; value: string }[]; invalidCount: number; duplicates: number; existing: number; unsubscribed: number; dryRun: boolean; mode: string };
+type ImportReport = { rows: number; added: number; invalid: { row: number; value: string }[]; invalidCount: number; duplicates: number; existing: number; unsubscribed: number; dryRun: boolean; mode: string;
+  existingByStatus: { subscribed: number; unconfirmed: number; bounced: number }; notAddresses: string[]; source: 'pasted' | 'csv'; people: { email: string; name: string; lang: Lang }[] };
+const SAMPLE_CSV = '\uFEFFemail,name,language,tags\r\namina@example.com,Amina Benali,ar,volunteers|bootcamp-2026\r\njohn@example.com,John Smith,en,partners\r\n';
+function downloadSample() {
+  const url = URL.createObjectURL(new Blob([SAMPLE_CSV], { type: 'text/csv;charset=utf-8' }));
+  const a = document.createElement('a'); a.href = url; a.download = 'afcd-mailing-list-sample.csv'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+/** Addresses found in pasted text, counted as you type (the server does the real check). */
+const countAddresses = (t: string) => new Set((t.match(/[^\s<>,;"'()[\]]+@[^\s<>,;"'()[\]]+\.[a-z]{2,}/gi) ?? []).map((x) => x.toLowerCase())).size;
+
 function ImportDialog({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
   const toast = useToast();
+  const [tab, setTab] = useState<'paste' | 'csv'>('paste');
+  const [text, setText] = useState('');
   const [csv, setCsv] = useState(''); const [file, setFile] = useState('');
   const [mode, setMode] = useState<'confirm' | 'consented'>('confirm'); const [note, setNote] = useState(''); const [lang, setLang] = useState<Lang>('en'); const [tags, setTags] = useState('');
   const [rep, setRep] = useState<ImportReport | null>(null); const [busy, setBusy] = useState(false); const [err, setErr] = useState('');
-  const body = (dryRun: boolean) => ({ csv, mode, note: mode === 'consented' ? note : '', lang, tags: tags.split(',').map((t) => t.trim()).filter(Boolean), dryRun });
+  const reset = () => { setRep(null); setErr(''); };
+  const ready = tab === 'paste' ? !!text.trim() : !!csv;
+  const body = (dryRun: boolean) => ({ ...(tab === 'paste' ? { text } : { csv }), mode, note: mode === 'consented' ? note : '', lang, tags: tags.split(',').map((t) => t.trim()).filter(Boolean), dryRun });
   async function run(dryRun: boolean) {
     setBusy(true); setErr('');
-    try { const r = await post<ImportReport>('/mailing/import', body(dryRun)); setRep(r); if (!dryRun) { toast(`Imported ${plural(r.added, 'person', 'people')}`); onDone(); onClose(); } }
+    try { const r = await post<ImportReport>('/mailing/import', body(dryRun)); setRep(r); if (!dryRun) { toast(mode === 'confirm' ? `${plural(r.added, 'confirmation email')} on the way` : `Added ${plural(r.added, 'person', 'people')}`); onDone(); onClose(); } }
     catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   }
-  return <Modal title="Import people from a CSV file" onClose={onClose} footer={<><button className="btn" onClick={onClose}>Cancel</button><span style={{ flex: 1 }} />
-    <button className="btn" disabled={busy || !csv} onClick={() => run(true)}>Check the file</button>
-    <button className="btn btn-primary" disabled={busy || !rep || rep.added === 0} onClick={() => run(false)}>{rep ? `Import ${plural(rep.added, 'person', 'people')}` : 'Import'}</button></>}>
+  const found = tab === 'paste' ? countAddresses(text) : 0;
+  return <Modal title="Add people to the mailing list" onClose={onClose} footer={<><button className="btn" onClick={onClose}>Cancel</button><span style={{ flex: 1 }} />
+    <button className="btn" disabled={busy || !ready} onClick={() => run(true)}>{tab === 'paste' ? 'Check addresses' : 'Check the file'}</button>
+    <button className="btn btn-primary" disabled={busy || !rep || rep.added === 0} onClick={() => run(false)}>{rep ? (mode === 'confirm' ? `Invite ${plural(rep.added, 'person', 'people')}` : `Add ${plural(rep.added, 'person', 'people')}`) : 'Add'}</button></>}>
     <div className="modal-b nl-form">
-      <div className="nl-span nl-drop">
-        <input id="nl-file" type="file" accept=".csv,text/csv" className="sr-only" onChange={async (e) => { const f = e.target.files?.[0]; if (!f) return; if (f.size > 2_000_000) { setErr('The file is too large (2 MB at most).'); return; } setFile(f.name); setCsv(await f.text()); setRep(null); }} />
-        <label htmlFor="nl-file" className="btn"><Glyph n="file" />{file ? 'Choose another file' : 'Choose a CSV file'}</label>
-        <span className="muted">{file || 'A column named “email”; optional “name”, “language” (en, fr, ar) and “tags”. Up to 5,000 people.'}</span>
+      <div className="nl-span seg nl-imp-tabs" role="tablist" aria-label="How to add">
+        <button role="tab" aria-selected={tab === 'paste'} className={tab === 'paste' ? 'on' : ''} onClick={() => { setTab('paste'); reset(); }}><Glyph n="tag" /> Paste or type addresses</button>
+        <button role="tab" aria-selected={tab === 'csv'} className={tab === 'csv' ? 'on' : ''} onClick={() => { setTab('csv'); reset(); }}><Glyph n="file" /> Upload a CSV file</button>
       </div>
-      <label className="field"><span>Language when the file has none</span><select className="select" value={lang} onChange={(e) => { setLang(e.target.value as Lang); setRep(null); }}>{LANGS.map(([l, x]) => <option key={l} value={l}>{x}</option>)}</select></label>
-      <label className="field"><span>Tags for everyone <em>optional</em></span><input className="input" value={tags} onChange={(e) => { setTags(e.target.value); setRep(null); }} placeholder="event-2026" /></label>
+      {tab === 'paste' ? <label className="field nl-span"><span>Email addresses <em>one per line, or separated by commas · “Name &lt;email&gt;” works too</em></span>
+        <textarea className="textarea nl-paste" rows={7} value={text} autoFocus spellCheck={false} placeholder={'amina@example.com\nJohn Smith <john@example.com>\nsara@example.com, youssef@example.com'} onChange={(e) => { setText(e.target.value); reset(); }} />
+        <small>{text.trim() ? `${plural(found, 'address', 'addresses')} found` : 'Paste a list from a spreadsheet, an email or a sign-up sheet. Up to 5,000 at a time.'}</small></label>
+        : <div className="nl-span nl-drop">
+          <input id="nl-file" type="file" accept=".csv,text/csv" className="sr-only" onChange={async (e) => { const f = e.target.files?.[0]; if (!f) return; if (f.size > 2_000_000) { setErr('The file is too large (2 MB at most).'); return; } setFile(f.name); setCsv(await f.text()); reset(); }} />
+          <label htmlFor="nl-file" className="btn"><Glyph n="file" />{file ? 'Choose another file' : 'Choose a CSV file'}</label>
+          <span className="muted nl-grow">{file || 'Columns: email (required), name, language (en, fr, ar), tags (separate with |). Up to 5,000 people.'}</span>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={downloadSample}><Glyph n="down" />Download a sample</button>
+        </div>}
+      <label className="field"><span>Language of their emails {tab === 'csv' ? <em>when the file has none</em> : null}</span><select className="select" value={lang} onChange={(e) => { setLang(e.target.value as Lang); reset(); }}>{LANGS.map(([l, x]) => <option key={l} value={l}>{x}</option>)}</select></label>
+      <label className="field"><span>Tags for everyone <em>optional</em></span><input className="input" value={tags} onChange={(e) => { setTags(e.target.value); reset(); }} placeholder="bootcamp-2026" /></label>
       <div className="nl-span nl-choices" role="radiogroup" aria-label="How they agreed">
-        <label className={`choice ${mode === 'confirm' ? 'on' : ''}`}><input type="radio" checked={mode === 'confirm'} onChange={() => { setMode('confirm'); setRep(null); }} /><span><b>Send each a confirmation email</b><small>Only people who click join the list. Sent slowly, within the daily limit.</small></span></label>
-        <label className={`choice ${mode === 'consented' ? 'on' : ''}`}><input type="radio" checked={mode === 'consented'} onChange={() => { setMode('consented'); setRep(null); }} /><span><b>They all already agreed</b><small>Only when you can show they asked to receive the newsletter.</small></span></label>
+        <label className={`choice ${mode === 'confirm' ? 'on' : ''}`}><input type="radio" checked={mode === 'confirm'} onChange={() => { setMode('confirm'); reset(); }} /><span><b>Send each a confirmation email</b><small>Recommended. Only people who click the link join the list. Sent slowly, within the daily limit.</small></span></label>
+        <label className={`choice ${mode === 'consented' ? 'on' : ''}`}><input type="radio" checked={mode === 'consented'} onChange={() => { setMode('consented'); reset(); }} /><span><b>They all already agreed</b><small>Only when you can show they asked for the newsletter, e.g. a signed sign-up sheet.</small></span></label>
       </div>
-      {mode === 'consented' && <label className="field nl-span"><span>How did they agree?</span><input className="input" value={note} maxLength={300} onChange={(e) => { setNote(e.target.value); setRep(null); }} placeholder="Paper sign-up sheets from the 2026 bootcamp" /></label>}
-      {rep && <div className="nl-span nl-report" aria-live="polite">
-        <div><b>{n(rep.added)}</b><span>will be added</span></div><div><b>{n(rep.existing)}</b><span>already on the list (unchanged)</span></div>
-        <div><b>{n(rep.unsubscribed)}</b><span>unsubscribed (never added back)</span></div><div><b>{n(rep.invalidCount + rep.duplicates)}</b><span>invalid or repeated</span></div>
-        {rep.invalid.length > 0 && <p className="muted">Invalid: {rep.invalid.slice(0, 5).map((x) => `row ${x.row} “${x.value}”`).join(', ')}{rep.invalidCount > 5 ? '…' : ''}</p>}
+      {mode === 'consented' && <label className="field nl-span"><span>How did they agree?</span><input className="input" value={note} maxLength={300} onChange={(e) => { setNote(e.target.value); reset(); }} placeholder="Paper sign-up sheets from the 2026 bootcamp" /></label>}
+      {rep && <div className="nl-span nl-imp-report" aria-live="polite">
+        <div className="nl-imp-main"><b>{n(rep.added)}</b><span>{rep.added === 1 ? 'new person' : 'new people'} {mode === 'confirm' ? 'will get a confirmation email' : 'will be added'}</span>
+          {rep.people.length > 0 && <small className="muted">{rep.people.map((p) => p.name ? `${p.name} <${p.email}>` : p.email).join(', ')}{rep.added > rep.people.length ? `, and ${n(rep.added - rep.people.length)} more` : ''}</small>}</div>
+        <ul className="nl-imp-rest">
+          {rep.existingByStatus.subscribed > 0 && <li><b>{n(rep.existingByStatus.subscribed)}</b> already subscribed: unchanged</li>}
+          {rep.existingByStatus.unconfirmed > 0 && <li><b>{n(rep.existingByStatus.unconfirmed)}</b> already waiting to confirm: unchanged</li>}
+          {rep.existingByStatus.bounced > 0 && <li><b>{n(rep.existingByStatus.bounced)}</b> bounced before: unchanged</li>}
+          {rep.unsubscribed > 0 && <li><b>{n(rep.unsubscribed)}</b> unsubscribed: never added back (only they can re-subscribe)</li>}
+          {rep.duplicates > 0 && <li><b>{n(rep.duplicates)}</b> repeated in the list: counted once</li>}
+          {rep.invalidCount > 0 && <li className="bad"><b>{n(rep.invalidCount)}</b> not valid: {rep.invalid.slice(0, 4).map((x) => `“${x.value}”`).join(', ')}{rep.invalidCount > 4 ? '…' : ''}</li>}
+          {rep.notAddresses.length > 0 && <li className="bad"><b>{n(rep.notAddresses.length)}</b> line(s) with no address: {rep.notAddresses.slice(0, 3).map((x) => `“${x}”`).join(', ')}</li>}
+        </ul>
       </div>}
       {err && <p className="nl-err nl-span" role="alert">{err}</p>}
     </div>

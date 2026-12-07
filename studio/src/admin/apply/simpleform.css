@@ -64,6 +64,8 @@
 .sf-type-g + .sf-type-g { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 6px; }
 .sf-type-pop button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 7px 14px; border: 0; background: none; font: inherit; font-size: var(--fs-md); color: var(--ink); cursor: pointer; text-align: left; }
 .sf-type-pop button:hover { background: var(--hover); }
+.sf-type-pop button:disabled { color: var(--muted, #A8A29E); cursor: not-allowed; background: none; } .sf-type-pop button:disabled .sf-kchip { opacity: .45; }
+.sf-type-note { margin: 2px 14px 8px; padding: 8px 10px; border-radius: 6px; background: var(--hover, #F5F5F4); font-size: 12px; line-height: 1.45; color: var(--ink-2, #57534E); }
 .sf-type-pop button.on { background: color-mix(in srgb, var(--bar) 9%, #fff); font-weight: 600; box-shadow: inset 3px 0 0 var(--bar); }
 
 /* answers */

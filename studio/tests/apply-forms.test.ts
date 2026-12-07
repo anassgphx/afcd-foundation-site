@@ -76,7 +76,7 @@ describe('apply forms', () => {
     expect((await h!.db.select().from(applyCallEvents).where(eq(applyCallEvents.kind, 'form_published'))).length).toBe(1);
   });
 
-  it('once a call has opened, refuses versions that would break answers given; additions, and questions no one answered, are fine', async () => {
+  it('once a call has opened, refuses changing what answered questions accept; removals and additions are fine', async () => {
     const f = (await mgr.post(`/apply/calls/${id}/form`, { template: 'youth_program' })).body.form;
     await mgr.post(`/apply/calls/${id}/form/publish`, { rev: f.rev });
     const rev = await client(h!.app, 'rev@afcd.test');
@@ -89,10 +89,14 @@ describe('apply forms', () => {
     removed.pages[0].fields = removed.pages[0].fields.filter((x) => x.id !== 'city');
     let cur = (await mgr.put(`/apply/calls/${id}/form`, { definition: removed, rev: f.rev })).body;
     expect((await mgr.get(`/apply/calls/${id}/form`)).body.breaking).toHaveLength(0);         // no one has answered it yet
-    // one application answers it: now it must stay
+    // one application answers it: it may still go (the answer stays with version 1), but not change what it accepts
     const [v1] = await h!.db.select().from(applyFormVersions).where(eq(applyFormVersions.callId, id));
     await h!.db.insert(applySubmissions).values({ callId: id, versionId: v1.id, reference: 'AFCD-T-0001', idempotencyKey: 'forms-test-key-abcdefgh', answers: { city: 'Ait Ourir' },
       eligibilityAuto: { result: 'not_assessed', reasons: [], rules: [], formVersion: 1 } as never });
+    expect((await mgr.get(`/apply/calls/${id}/form`)).body.breaking).toHaveLength(0);
+    const retyped: FormDef = JSON.parse(JSON.stringify(def));
+    retyped.pages[0].fields.find((x) => x.id === 'city')!.type = 'date';
+    cur = (await mgr.put(`/apply/calls/${id}/form`, { definition: retyped, rev: cur.rev })).body;
     expect((await mgr.get(`/apply/calls/${id}/form`)).body.breaking).toHaveLength(1);
     const refused = await mgr.post(`/apply/calls/${id}/form/publish`, { rev: cur.rev });
     expect(refused.status).toBe(409);

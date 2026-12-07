@@ -32,7 +32,7 @@ function TemplatePicker({ onPick, blank, busy }: { onPick: (id: string | null) =
 // ---------------------------------------------------------------- Call form builder
 type Loaded = { call: { id: string; reference: string; title: string; status: string; openedAt: string | null };
   form: null | { id: string; rev: number; definition: FormDef; sourceTemplate: string | null; updatedAt: string };
-  issues?: Issue[]; versions?: { id: string; number: number; note: string; createdAt: string; publishedBy: string | null; current: boolean }[]; unpublishedChanges?: boolean; breaking?: string[]; publishedFields?: string[]; publishedLabels?: Record<string, Lang>; answered?: Record<string, number> };
+  issues?: Issue[]; versions?: { id: string; number: number; note: string; createdAt: string; publishedBy: string | null; current: boolean }[]; unpublishedChanges?: boolean; breaking?: string[]; publishedFields?: string[]; publishedLabels?: Record<string, Lang>; answered?: Record<string, number>; reservedIds?: string[] };
 
 export function CallFormBuilder({ callId, compact = false }: { callId: string; compact?: boolean }) {
   const can = useCan(); const toast = useToast();
@@ -79,10 +79,10 @@ export function CallFormBuilder({ callId, compact = false }: { callId: string; c
   </div></details>;
   return <>
     <input ref={fileRef} type="file" accept="application/json,.json" hidden onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) void importFile(file); }} />
-    <Builder key={`${f.id}:${key}`} initial={f.definition} rev={f.rev} locked={locked} kept={kept} back={back} title={x.call.title}
-      subtitle={<><span className="mono">{x.call.reference}</span> · Application form{x.call.openedAt ? <span title="The call has opened, so questions that applications already answer keep their ID, type and options, and can be hidden but not deleted."> · answered questions are locked</span> : ''}</>}
+    <Builder key={`${f.id}:${key}`} initial={f.definition} rev={f.rev} locked={locked} kept={kept} reserved={new Set(x.reservedIds ?? [])} back={back} title={x.call.title}
+      subtitle={<><span className="mono">{x.call.reference}</span> · Application form{x.call.openedAt ? <span title="The call has opened, so questions that applications already answer keep their ID, type and options, and can be hidden or deleted (their answers stay saved)."> · answered questions keep their type</span> : ''}</>}
       compact={compact}
-      status={<span className={`ap-fstate${!last ? ' none' : x.unpublishedChanges ? ' warn' : ' ok'}`} title={x.call.openedAt ? 'The call has opened, so questions that applications already answer keep their ID, type and options, and can be hidden but not deleted.' : undefined}>{!last ? 'Not published' : x.unpublishedChanges ? `v${last.number} live · changes not published` : `v${last.number} published`}</span>}
+      status={<span className={`ap-fstate${!last ? ' none' : x.unpublishedChanges ? ' warn' : ' ok'}`} title={x.call.openedAt ? 'The call has opened, so questions that applications already answer keep their ID, type and options, and can be hidden or deleted (their answers stay saved).' : undefined}>{!last ? 'Not published' : x.unpublishedChanges ? `v${last.number} live · changes not published` : `v${last.number} published`}</span>}
       save={saveFn} autosave menu={menu}
       onPublish={can('apply.call.publish') ? async (_def, rev) => { pending.current = { rev }; const fresh = await load(); setErrs((fresh.breaking ?? []).length ? fresh.breaking! : []); setDialog('publish'); } : undefined}
       publishLabel="Publish…" />

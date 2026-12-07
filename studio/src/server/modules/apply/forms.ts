@@ -8,7 +8,7 @@ import type { DB } from '../../db/client.ts';
 import { applyCalls, applyCallEvents, applyForms, applyFormTemplates, applyFormVersions, users } from '../../db/schema.ts';
 import { AppError } from '../../http.ts';
 import { audit, type Actor } from '../../audit.ts';
-import { allFields, analyze, breakingChanges, emptyForm, type FormDef } from './engine.ts';
+import { allFields, analyze, breakingChanges, emptyForm, reusedIds, type FormDef } from './engine.ts';
 import { parseForm } from './definition.ts';
 import { BUILT_IN_TEMPLATES } from './templates.ts';
 import { within } from './access.ts';
@@ -77,13 +77,17 @@ export async function loadForm(db: DB, callId: string) {
     .from(applyFormVersions).leftJoin(users, eq(users.id, applyFormVersions.publishedBy)).where(eq(applyFormVersions.formId, form.id)).orderBy(desc(applyFormVersions.number));
   const last = versions[0] ? await latestVersion(db, form.id) : null;
   const answered = last && call.openedAt ? await answeredCounts(db, call.id) : new Map<string, number>();
+  const allDefs = versions.length ? (await db.select({ definition: applyFormVersions.definition }).from(applyFormVersions).where(eq(applyFormVersions.formId, form.id))).map((v) => v.definition as unknown as FormDef) : [];
   return {
     ...base,
     form: { id: form.id, rev: form.rev, definition: def, sourceTemplate: form.sourceTemplate, updatedAt: form.updatedAt, publishedVersionId: form.publishedVersionId },
     issues: analyze(def),
     versions: versions.map(({ sha256, ...v }) => ({ ...v, current: sha256 === defHash(def) })),
     unpublishedChanges: !last || last.sha256 !== defHash(def),
-    breaking: last && call.openedAt ? breakingChanges(last.definition as unknown as FormDef, def, new Set(answered.keys())) : [],
+    breaking: [...(last && call.openedAt ? breakingChanges(last.definition as unknown as FormDef, def, new Set(answered.keys()), true) : []),
+      ...reusedIds(allDefs, last ? last.definition as unknown as FormDef : null, def)],
+    // every ID a published version ever used: a new question never takes one (answers are kept under it)
+    reservedIds: [...new Set(allDefs.flatMap((d) => allFields(d).map((f) => f.id)))],
     // questions in a published version keep their ID (answers are stored under it); once the call has opened, those that
     // applications already answer also keep their type and options and cannot be deleted (the builder locks them and
     // offers to hide them, publishForm refuses otherwise). `answered`: how many applications answer each one.
@@ -146,9 +150,13 @@ export async function publishForm(db: DB, me: Me, callId: string, raw: unknown) 
     const last = await latestVersion(t, form.id);
     const hash = defHash(def);
     if (last?.sha256 === hash) throw new AppError(409, `Nothing changed since version ${last.number}.`);
+    const earlier = last ? (await t.select({ definition: applyFormVersions.definition }).from(applyFormVersions).where(eq(applyFormVersions.formId, form.id))).map((v) => v.definition as unknown as FormDef) : [];
+    const reused = reusedIds(earlier, last ? last.definition as unknown as FormDef : null, def);
+    if (reused.length) throw new AppError(409, 'A question takes the ID of a removed question; give it a new ID.', reused.map((m) => ({ path: '', message: m })));
     if (last && call.openedAt) {
-      const broken = breakingChanges(last.definition as unknown as FormDef, def, new Set((await answeredCounts(t, callId)).keys()));
-      if (broken.length) throw new AppError(409, 'This version would not fit answers applicants may already have given. Keep these questions and options (you can hide them with a rule) and add new ones instead.', broken.map((m) => ({ path: '', message: m })));
+      // removing a question is fine (answers stay with the version they were given in); changing what answered ones accept is not
+      const broken = breakingChanges(last.definition as unknown as FormDef, def, new Set((await answeredCounts(t, callId)).keys()), true);
+      if (broken.length) throw new AppError(409, 'This version would not fit answers applicants have already given. Keep the type and options of these questions (you can delete or hide a question) and add new ones instead.', broken.map((m) => ({ path: '', message: m })));
     }
     const [{ n }] = await t.select({ n: max(applyFormVersions.number) }).from(applyFormVersions).where(eq(applyFormVersions.formId, form.id));
     const [v] = await t.insert(applyFormVersions).values({ formId: form.id, callId, number: (n ?? 0) + 1, definition: def as unknown as Record<string, unknown>, sha256: hash, note: b.data.note, publishedBy: me.id }).returning();

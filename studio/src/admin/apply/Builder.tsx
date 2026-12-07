@@ -10,7 +10,7 @@ import { FIELD_TYPES, allFields, analyze, brokenRuleIds, evaluate, optionLabel, 
 import { FieldView, type Lng } from './FieldView.tsx';
 import { FieldInspector, PageInspector, RuleInspector, SettingsInspector, findField, ruleSummary, slugId, type Sel } from './Inspector.tsx';
 import { SimpleEditor, newField } from './SimpleForm.tsx';
-import { KeepDialog, hideQuestion, type Kept } from './KeepQuestion.tsx';
+import { KeepDialog, deleteQuestion, hideQuestion, type Kept } from './KeepQuestion.tsx';
 import { Translate } from './Translate.tsx';
 import { syncJumps } from './goto.ts';
 import './builder.css';
@@ -22,6 +22,8 @@ export type BuilderProps = {
   initial: FormDef; rev: number; locked: Set<string>;
   /** questions applications already answer (call forms, once open): they cannot be deleted, only hidden */
   kept?: Kept;
+  /** IDs earlier published versions used: a new question never takes one (their answers are kept under it) */
+  reserved?: Set<string>;
   title: ReactNode; subtitle?: ReactNode; back: ReactNode;
   save: (def: FormDef, rev: number) => Promise<number>;            // returns the new rev
   autosave?: boolean;                                              // offer autosave (call forms; not templates, where each save is a version)
@@ -31,7 +33,7 @@ export type BuilderProps = {
   compact?: boolean;
 };
 
-export function Builder({ initial, rev: rev0, locked, kept, title, subtitle, back, save, autosave = false, onPublish, publishLabel, menu, status, compact = false }: BuilderProps) {
+export function Builder({ initial, rev: rev0, locked, kept, reserved, title, subtitle, back, save, autosave = false, onPublish, publishLabel, menu, status, compact = false }: BuilderProps) {
   const [d, setD] = useState<FormDef>(() => clone(initial));
   const dRef = useRef(d); dRef.current = d;
   const [rev, setRev] = useState(rev0);
@@ -101,7 +103,7 @@ export function Builder({ initial, rev: rev0, locked, kept, title, subtitle, bac
   }, [d, auto, dirty, busy]);
 
   // ---------------------------------------------------------------- structure edits
-  const taken = () => new Set(allFields(dRef.current).map((f) => f.id));
+  const taken = () => new Set([...allFields(dRef.current).map((f) => f.id), ...(reserved ?? [])]);
   function addField(type: FieldType) {
     const f = newField(type, taken());
     change((x) => {
@@ -153,7 +155,7 @@ export function Builder({ initial, rev: rev0, locked, kept, title, subtitle, bac
     onDrop: (e: React.DragEvent) => { e.preventDefault(); drop(item); },
     onDragEnd: () => { drag.current = null; setOver(''); },
   });
-  const [keepId, setKeepId] = useState<string | null>(null);   // a question that cannot be deleted: say why, offer to hide it
+  const [keepId, setKeepId] = useState<string | null>(null);   // a question applications answer: confirm, or hide it instead
   const deleteSel = () => {
     if (!sel || sel.kind === 'settings') return;
     if (sel.kind === 'field' && locked.has(sel.id)) { setKeepId(sel.id); return; }
@@ -219,7 +221,7 @@ export function Builder({ initial, rev: rev0, locked, kept, title, subtitle, bac
 
     {view === 'simple' ? (mode === 'translate' ? <Translate d={d} change={change} lang={lang} setLang={setLang} /> : mode === 'test'
       ? <div className="sf-preview-wrap"><div className="fb-sheet"><TestRun key={JSON.stringify(d)} d={d} lang={lang} /></div></div>
-      : <SimpleEditor d={d} change={change} locked={locked} kept={kept} onLocked={setKeepId} sel={sel} setSel={setSel} issues={issues} ruled={new Set([...shownByRule, ...hiddenByRule])}
+      : <SimpleEditor d={d} change={change} locked={locked} kept={kept} reserved={reserved} onLocked={setKeepId} sel={sel} setSel={setSel} issues={issues} ruled={new Set([...shownByRule, ...hiddenByRule])}
           onAdvanced={(s) => { setSel(s); setMode('edit'); setView('advanced'); }} />) :
     <div className="fb-body">
       <nav className="fb-nav" aria-label="Pages, questions and rules">
@@ -271,7 +273,8 @@ export function Builder({ initial, rev: rev0, locked, kept, title, subtitle, bac
       </aside>
     </div>}
     {keepId && <KeepDialog d={d} id={keepId} kept={kept} onClose={() => setKeepId(null)}
-      onHide={() => { const id = keepId; setKeepId(null); change((x) => hideQuestion(x, id, kept?.[id]?.label)); }} />}
+      onHide={() => { const id = keepId; setKeepId(null); change((x) => hideQuestion(x, id, kept?.[id]?.label)); }}
+      onDelete={() => { const id = keepId; setKeepId(null); const p = d.pages.find((pg) => pg.fields.some((f) => f.id === id)); change((x) => deleteQuestion(x, id)); setSel(p ? { kind: 'page', id: p.id } : null); }} />}
   </div>;
 }
 

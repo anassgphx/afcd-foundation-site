@@ -8,6 +8,7 @@ import type { Field, FieldType, FormDef, Issue } from '../../server/modules/appl
 import { FILE_TYPES, allFields, rulesUsing, typeKeepsAnswers } from '../../server/modules/apply/engine.ts';
 import { FieldView } from './FieldView.tsx';
 import { findField, slugId, type Sel } from './Inspector.tsx';
+import { clearJumps, jumpsFor, setJump, targetsFor } from './goto.ts';
 import type { Tone } from './kit.tsx';
 import './kit.css';
 import './simpleform.css';
@@ -157,6 +158,7 @@ export function SimpleEditor({ d, change, locked, sel, setSel, issues, ruled, on
   const selPage = sel?.kind === 'page' ? sel.id : null;
   const [showHelp, setShowHelp] = useState<Set<string>>(new Set());
   const [focusOpt, setFocusOpt] = useState<string | null>(null);
+  const [jumpOn, setJumpOn] = useState<Set<string>>(new Set());   // "Go to section based on answer" switched on, before any jump is set
   const taken = () => new Set(allFields(d).map((f) => f.id));
   const pageOf = (id: string) => d.pages.find((p) => p.fields.some((f) => f.id === id));
 
@@ -256,6 +258,9 @@ export function SimpleEditor({ d, change, locked, sel, setSel, issues, ruled, on
         {p.fields.map((f) => {
           const on = f.id === selId, k = kindOfField(f), isLocked = locked.has(f.id);
           const helpOpen = showHelp.has(f.id) || !!f.help?.en;
+          const jumps = f.type === 'single_choice' ? jumpsFor(d, f.id) : null, targets = jumps ? targetsFor(d, f.id) : [];
+          const jumping = !!jumps && (jumps.size > 0 || jumpOn.has(f.id));
+          const jump = jumping ? { map: jumps!, targets, set: (value: string, to: string | null) => change((x) => setJump(x, f.id, value, to)) } : undefined;
           const probs = problems('field', f.id);
           return <div key={f.id} className={`sf-card sf-q apo-t-${f.type === 'calculated' ? 'teal' : toneOfKind(k)}${on ? ' on' : ''}${over === `field:${f.id}` ? ' over' : ''}${probs.some((i) => i.level === 'error') ? ' bad' : ''}`}
             onMouseDown={() => { if (!on) setSel({ kind: 'field', id: f.id }); }} {...dropProps(`field:${f.id}`, { field: f.id })}>
@@ -279,7 +284,7 @@ export function SimpleEditor({ d, change, locked, sel, setSel, issues, ruled, on
                 </div>
                 {helpOpen && <input className="sf-help" value={f.help?.en ?? ''} placeholder="Description" aria-label="Question description"
                   onChange={(e) => edit(f.id, (g) => { const v = e.target.value; if (v) g.help = { ...(g.help ?? { en: '' }), en: v }; else delete g.help; }, `${f.id}:help`)} />}
-                <Body f={f} k={k} locked={isLocked} edit={edit} focusOpt={focusOpt} setFocusOpt={setFocusOpt} />
+                <Body f={f} k={k} locked={isLocked} edit={edit} focusOpt={focusOpt} setFocusOpt={setFocusOpt} jump={jump} />
               </>}
               {probs.map((i, n) => <p key={n} className={`sf-issue ${i.level}`}>{i.message}</p>)}
               <div className="sf-foot">
@@ -291,6 +296,8 @@ export function SimpleEditor({ d, change, locked, sel, setSel, issues, ruled, on
                   <label className="sf-req"><span>Required</span><input type="checkbox" role="switch" checked={!!f.required} onChange={(e) => edit(f.id, (g) => { if (e.target.checked) g.required = true; else delete g.required; })} /><i aria-hidden="true" /></label></>}
                 <Menu label="More options" items={[
                   f.type !== 'statement' && { label: 'Description', on: helpOpen, run: () => { if (helpOpen) { edit(f.id, (g) => { delete g.help; }); setShowHelp((s) => { const n = new Set(s); n.delete(f.id); return n; }); } else setShowHelp((s) => new Set(s).add(f.id)); } },
+                  f.type === 'single_choice' && { label: targets.length ? 'Go to section based on answer' : 'Go to section based on answer (add a section after this one first)', on: jumping, disabled: !targets.length && !jumping,
+                    run: () => { if (jumping) { change((x) => clearJumps(x, f.id)); setJumpOn((s) => { const n = new Set(s); n.delete(f.id); return n; }); } else setJumpOn((s) => new Set(s).add(f.id)); } },
                   { label: 'Move up', run: () => move(f.id, -1) }, { label: 'Move down', run: () => move(f.id, 1) },
                   { label: 'Show only when… (logic)', run: () => onAdvanced({ kind: 'field', id: f.id }) },
                   { label: 'More settings (limits, translations, ID)', run: () => onAdvanced({ kind: 'field', id: f.id }) },
@@ -324,21 +331,31 @@ function AddBar({ onPick, onSection }: { onPick: (k: Kind | 'text') => void; onS
   </div>;
 }
 
-function Body({ f, k, locked, edit, focusOpt, setFocusOpt }: { f: Field; k: Kind | null; locked: boolean; edit: (id: string, fn: (f: Field) => void, key?: string) => void;
-  focusOpt: string | null; setFocusOpt: (v: string | null) => void }) {
+type Jumps = { map: Map<string, string>; targets: { id: string; n: number; p: FormDef['pages'][number] }[]; set: (value: string, to: string | null) => void };
+/** One answer's "go to section" choice: next section (default) or any later one. */
+const JumpPick = ({ value, jump }: { value: string; jump: Jumps }) => <select className="sf-jump" aria-label="After this answer" value={jump.map.get(value) ?? ''} onChange={(e) => jump.set(value, e.target.value || null)}>
+  <option value="">Continue to next section</option>
+  {jump.targets.map((s) => <option key={s.id} value={s.id}>Go to section {s.n}{s.p.title.en ? ` (${s.p.title.en})` : ''}</option>)}
+  {jump.map.has(value) && !jump.targets.some((s) => s.id === jump.map.get(value)) && <option value={jump.map.get(value)}>Go to an earlier section (not possible)</option>}
+</select>;
+
+function Body({ f, k, locked, edit, focusOpt, setFocusOpt, jump }: { f: Field; k: Kind | null; locked: boolean; edit: (id: string, fn: (f: Field) => void, key?: string) => void;
+  focusOpt: string | null; setFocusOpt: (v: string | null) => void; jump?: Jumps }) {
   if (isChoice(k)) {
     const opts = f.config?.options ?? [];
     const newValue = () => { const used = new Set(opts.map((o) => o.value)); let i = opts.length + 1; while (used.has(`option_${i}`)) i++; return `option_${i}`; };
     const add = (at: number) => { const v = newValue(); edit(f.id, (g) => { g.config = { ...(g.config ?? {}) }; g.config.options = [...(g.config.options ?? [])]; g.config.options.splice(at, 0, { value: v, label: { en: `Option ${at + 1}` } }); }); setFocusOpt(`${f.id}:${v}`); };
     return <div className="sf-opts">
-      {opts.map((o, i) => <div key={o.value} className="sf-opt">
+      {opts.map((o, i) => <div key={o.value} className={`sf-opt${jump ? ' sf-opt-jump' : ''}`}>
         <span className="sf-opt-mark">{k === 'dropdown' ? `${i + 1}.` : <G n={k === 'radio' ? 'radio-off' : 'box-off'} />}</span>
         <input value={o.label.en ?? ''} aria-label={`Option ${i + 1}`} ref={(el) => { if (el && focusOpt === `${f.id}:${o.value}`) { el.focus(); el.select(); setFocusOpt(null); } }}
           onChange={(e) => edit(f.id, (g) => { const x = g.config!.options!.find((y) => y.value === o.value); if (x) x.label = { ...x.label, en: e.target.value }; }, `${f.id}:opt:${o.value}`)}
           onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add(i + 1); } }} />
         {opts.length > 1 && <button type="button" className="sf-icon sm" aria-label={`Remove option ${i + 1}`} disabled={locked} title={locked ? 'In a published version: options cannot be removed, only renamed' : 'Remove'}
           onClick={() => edit(f.id, (g) => { g.config!.options = g.config!.options!.filter((y) => y.value !== o.value); })}><G n="x" size={16} /></button>}
+        {jump && <JumpPick value={o.value} jump={jump} />}
       </div>)}
+      {jump && f.config?.allowOther && <p className="sf-jump-note">An “Other” answer continues to the next section.</p>}
       {f.config?.allowOther && <div className="sf-opt sf-opt-other"><span className="sf-opt-mark">{k === 'dropdown' ? `${opts.length + 1}.` : <G n={k === 'radio' ? 'radio-off' : 'box-off'} />}</span>
         <span className="sf-other-l">Other: <i>the applicant writes their answer</i></span>
         <button type="button" className="sf-icon sm" aria-label="Remove “Other”" onClick={() => edit(f.id, (g) => { if (g.config) delete g.config.allowOther; })}><G n="x" size={16} /></button></div>}

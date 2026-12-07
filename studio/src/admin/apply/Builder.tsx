@@ -11,6 +11,7 @@ import { FieldView, type Lng } from './FieldView.tsx';
 import { FieldInspector, PageInspector, RuleInspector, SettingsInspector, findField, ruleSummary, slugId, type Sel } from './Inspector.tsx';
 import { SimpleEditor, newField } from './SimpleForm.tsx';
 import { Translate } from './Translate.tsx';
+import { syncJumps } from './goto.ts';
 import './builder.css';
 
 const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v));
@@ -49,6 +50,7 @@ export function Builder({ initial, rev: rev0, locked, title, subtitle, back, sav
   const change = useCallback((fn: (x: FormDef) => void, key?: string) => {
     const cur = dRef.current, next = clone(cur);
     fn(next);
+    syncJumps(next);   // "go to section" jumps follow their question and answers
     const h = hist.current, now = Date.now();
     if (!(key && h.key === key && now - h.at < 1000)) h.past = [...h.past.slice(-99), JSON.stringify(cur)];
     h.future = []; h.key = key; h.at = now;

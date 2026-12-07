@@ -75,7 +75,7 @@ export function FieldView({ f, value, set, lang, error, required, value2, onLabe
       break;
     }
     case 'multi_choice': {
-      const cur = Array.isArray(value) ? (value as string[]) : [];
+      const cur = Array.isArray(value) ? (value as string[]) : typeof value === 'string' && value ? [value] : [];
       const oo = otherOptionOf(f), hasOther = !!c.allowOther || !!oo, otherText = oo ? t(c.options!.find((o) => o.value === oo)!.label, lang) : OTHER[lang];
       control = <div className="fv-choices" role="group" aria-describedby={desc}>
         {(c.options ?? []).filter((o) => o.value !== oo).map((o) => <label key={o.value} className={cur.includes(o.value) ? 'on' : ''}><input type="checkbox" disabled={ro} checked={cur.includes(o.value)}

@@ -31,13 +31,15 @@ describe('apply engine: changing a question’s type', () => {
     expect(typeKeepsAnswers('short_text', 'long_text')).toBe(true);
     expect(typeKeepsAnswers('email', 'short_text')).toBe(true);
     expect(typeKeepsAnswers('short_text', 'email')).toBe(false);
-    expect(typeKeepsAnswers('single_choice', 'multi_choice')).toBe(false);
+    expect(typeKeepsAnswers('single_choice', 'multi_choice')).toBe(true);    // one answer reads as one ticked box
+    expect(typeKeepsAnswers('multi_choice', 'single_choice')).toBe(false);
     expect(typeKeepsAnswers('single_choice', 'short_text')).toBe(false);
   });
   it('only a change answers no longer fit blocks publishing once the call is open', () => {
     expect(breakingChanges(form('short_text'), form('long_text'))).toEqual([]);
     expect(breakingChanges(form('single_choice', { config: { options: opts } }), form('single_choice', { config: { options: opts }, appearance: { display: 'dropdown' } }))).toEqual([]);
-    expect(breakingChanges(form('single_choice', { config: { options: opts } }), form('multi_choice', { config: { options: opts } }))[0]).toMatch(/changed from/);
+    expect(breakingChanges(form('single_choice', { config: { options: opts } }), form('multi_choice', { config: { options: opts } }))).toEqual([]);
+    expect(breakingChanges(form('multi_choice', { config: { options: opts } }), form('single_choice', { config: { options: opts } }))[0]).toMatch(/changed from/);
   });
 });
 

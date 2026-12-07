@@ -102,6 +102,8 @@ export async function pageSource(db: DB, cfg: Config, p: ApplyPage, now = new Da
     </div>
     <script type="application/json" id="apply-data">${scriptJson({ slug: c.slug, title: c.title, reference: c.reference, timeZone: c.timeZone, closesAt: c.closesAt, contactEmail: c.contactEmail,
       version: { id: p.version.id, number: p.version.number, definition: p.version.definition } })}</script>
+    <!-- for consent questions (assets/apply.js): the build points these at the published Privacy Policy and Terms, or drops them (lib/legal-links.mjs) -->
+    <p hidden data-ap-legal><a href="privacy-policy.html" data-legal="privacy">Privacy Policy</a> <a href="terms.html" data-legal="terms">Terms &amp; Conditions</a></p>
   </div></div>
 </section>
 <link rel="stylesheet" href="assets/apply.css?v=${assetVersion(cfg.siteRoot, 'apply.css')}">

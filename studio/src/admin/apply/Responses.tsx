@@ -193,7 +193,7 @@ export function ResponsesTable({ callId, callTitle }: { callId: string; callTitl
     if (v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length)) return <span className="rs-none">—</span>;
     const opt = (x: string) => c.options?.find((o) => o.value === x)?.label.replace(/ \(old option\)$/, '') ?? x;
     if (c.kind === 'bool') return v ? 'Yes' : 'No';
-    if (c.kind === 'multi') return <span className="rs-chips">{(v as string[]).map((x) => <span key={x}>{opt(x)}</span>)}</span>;
+    if (c.kind === 'multi') return <span className="rs-chips">{(Array.isArray(v) ? v as string[] : [String(v)]).map((x) => <span key={x}>{opt(x)}</span>)}</span>;
     if (c.kind === 'choice') return opt(String(v));
     if (c.kind === 'file') return (v as string[]).join(', ');
     return String(v);

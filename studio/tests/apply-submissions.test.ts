@@ -60,7 +60,7 @@ describe('apply: submitting', () => {
     expect(s.applicantName).toBe('Test Applicant');
     expect(s.eligibilityAuto).toMatchObject({ result: 'not_assessed', formVersion: 1 });
     expect(s.consent.map((c) => c.field)).toEqual(['consent_privacy', 'consent_truth']);
-    expect(s.consent[0].label).toMatch(/privacy notice/);
+    expect(s.consent[0].label).toMatch(/privacy notice/i);
     expect((await h!.db.select().from(applyDrafts))[0].status).toBe('submitted');
     expect((await a.p.req('GET', '/drafts/me')).status).toBe(404);        // a submitted draft can no longer be opened
     expect((await a.p.req('PUT', '/drafts/me', { rev: 2, answers: {} })).status).toBe(404);

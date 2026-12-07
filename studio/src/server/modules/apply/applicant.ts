@@ -12,7 +12,7 @@ import { audit } from '../../audit.ts';
 import { ipSalt } from '../forms/service.ts';
 import { deliver } from '../inbox/mail.ts';
 import { compose } from '../settings/email-layout.ts';
-import { allFields, applicantField, choiceList, FIELD_TYPES, FILE_TYPES, t, TIME, validate, type Answers, type FileRef, type FormDef } from './engine.ts';
+import { allFields, applicantField, choiceList, FIELD_TYPES, FILE_TYPES, OTHER_MAX, t, takesOther, TIME, validate, type Answers, type FileRef, type FormDef } from './engine.ts';
 import { detect, MAX_DRAFT_BYTES, MAX_DRAFT_FILES, removeStored, safeName, store } from './files.ts';
 import { queueReceipt } from './messages.ts';
 
@@ -120,6 +120,8 @@ export async function draftView(db: DB, d: Draft, now = new Date()) {
 }
 
 const clean = (s: string) => s.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '');
+/** An applicant's own answer for "Other": one line, trimmed, OTHER_MAX characters at most; null when there is none. */
+const ownWords = (v: unknown) => { if (typeof v !== 'string') return null; const x = clean(v).replace(/[\r\n]+/g, ' ').trim().slice(0, OTHER_MAX).trim(); return x || null; };
 /** Keeps only answers that fit the form version's questions (shape and type, not yet completeness: a draft may be partial). */
 export function sanitizeAnswers(def: FormDef, raw: Record<string, unknown>, files: Map<string, FileRef & { field: string }>): Answers {
   const out: Answers = {};
@@ -136,8 +138,16 @@ export function sanitizeAnswers(def: FormDef, raw: Record<string, unknown>, file
       case 'date': if (typeof v === 'string' && DATE.test(v)) out[f.id] = v; break;
       case 'time': if (typeof v === 'string' && TIME.test(v)) out[f.id] = v; break;
       case 'linear_scale': case 'rating': { const n = typeof v === 'number' ? v : typeof v === 'string' && /^\d{1,2}$/.test(v) ? Number(v) : NaN; if (Number.isInteger(n)) out[f.id] = n; break; }
-      case 'single_choice': if (typeof v === 'string' && opts.has(v)) out[f.id] = v; break;
-      case 'multi_choice': if (Array.isArray(v)) { const xs = [...new Set(v.filter((x): x is string => typeof x === 'string' && opts.has(x)))]; if (xs.length) out[f.id] = xs; } break;
+      // with "Other" (built in, or an option labelled Other), the applicant's own words are kept: one line, OTHER_MAX at most
+      case 'single_choice': { const own = takesOther(f) ? ownWords(v) : null; if (typeof v === 'string' && opts.has(v)) out[f.id] = v; else if (own) out[f.id] = own; break; }
+      // a question changed from one answer (multiple choice) to checkboxes: a single answer saved before becomes a one-item list
+      case 'multi_choice': if (Array.isArray(v) || typeof v === 'string') {
+        const list = typeof v === 'string' ? [v] : v, other = takesOther(f);
+        const xs = [...new Set(list.filter((x): x is string => typeof x === 'string' && opts.has(x)))];
+        const own = other ? list.map(ownWords).find((x, i) => x && !opts.has(list[i] as string)) : null;
+        if (own) xs.push(own);
+        if (xs.length) out[f.id] = xs;
+      } break;
       case 'grid': if (Array.isArray(v)) {
         // one pair per row: a later choice for the same row replaces the earlier one; rows kept in the form's order
         const ok = new Set(choiceList(f).map((o) => o.value)), byRow = new Map<string, string>();

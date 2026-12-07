@@ -209,7 +209,7 @@ export function ReviewScreen({ id }: { id: string }) {
   const a = v.application!;
   const show = (fd: Field, x: unknown) => x === undefined || x === null || x === '' ? <span className="muted">No answer</span> : typeof x === 'boolean' ? (x ? 'Yes' : 'No')
     : Array.isArray(x) ? (fd.type === 'file' ? (a.files ? (x as { id: string; name: string }[]).map((y) => <a key={y.id} href={`/studio/api/apply/reviews/${id}/files/${y.id}`}>{y.name} </a>) : 'File (hidden in blind review)') : (x as string[]).map((y) => optionLabel(fd, y)).join(', '))
-    : <span className="sb-pre">{typeof x === 'string' && fd.config?.options ? t(fd.config.options.find((o) => o.value === x)?.label) || x : String(x)}</span>;
+    : <span className="sb-pre">{typeof x === 'string' && fd.config?.options ? optionLabel(fd, x) : String(x)}</span>;
   const live = locked ? v.review?.totalBp : null;
   const RECO: Record<string, [string, Tone]> = { yes: ['Recommend', 'ok'], maybe: ['Maybe', 'warn'], no: ['Do not recommend', 'bad'] };
   const reco = f.recommendation ? RECO[f.recommendation] : null;

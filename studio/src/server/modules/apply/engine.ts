@@ -662,11 +662,14 @@ export const typeKeepsAnswers = (from: FieldType, to: FieldType) => from === to 
 export const asChoices = (v: unknown): unknown => (typeof v === 'string' && v !== '' ? [v] : v);
 
 /** Answers already received would no longer fit if `next` replaced `prev`: removed questions, changed types, removed options. */
-export function breakingChanges(prev: FormDef, next: FormDef): string[] {
+/** What a new version would break for answers already given. With `answered` (questions at least one application holds
+ *  an answer to), a question no one has answered yet may still change type, lose options or go. */
+export function breakingChanges(prev: FormDef, next: FormDef, answered?: Set<string>): string[] {
   const out: string[] = [];
   const nf = new Map(allFields(next).map((f) => [f.id, f]));
   for (const f of allFields(prev)) {
     if (!FIELD_TYPES[f.type]?.input) continue;
+    if (answered && !answered.has(f.id)) continue;
     const g = nf.get(f.id);
     if (!g) { out.push(`“${t(f.label) || f.id}” was removed.`); continue; }
     if (!typeKeepsAnswers(f.type, g.type)) out.push(`“${t(f.label) || f.id}” changed from ${FIELD_TYPES[f.type].label} to ${FIELD_TYPES[g.type]?.label ?? g.type}.`);

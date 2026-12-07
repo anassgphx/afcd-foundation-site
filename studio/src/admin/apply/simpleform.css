@@ -177,3 +177,6 @@
 .sf-add-other { color: #1D4ED8; }
 .sf-other-l { flex: 1; color: var(--ink-2); font-size: var(--fs-md); padding: 6px 0; border-bottom: 1px dotted var(--line-strong, #CFCBC6); }
 .sf-other-l i { color: var(--muted); font-style: normal; font-size: var(--fs-sm); }
+/* the bin of a question applications already answer: it explains why it cannot be deleted and offers to hide it */
+.sf-icon.sf-kept { opacity: .55; }
+.sf-icon.sf-kept:hover, .sf-icon.sf-kept:focus-visible { opacity: 1; }

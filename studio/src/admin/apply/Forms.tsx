@@ -4,7 +4,8 @@ import { api, post, put, ApiError } from '../api.ts';
 import { Icon, Link, Modal, ago, fmtDate, navigate, useCan, useToast } from '../ui.tsx';
 import { DataTable, EmptyState, TableSkeleton, type Column } from '../DataTable.tsx';
 import { Loading } from '../pages/Dashboard.tsx';
-import type { FormDef, Issue } from '../../server/modules/apply/engine.ts';
+import type { FormDef, Issue, Lang } from '../../server/modules/apply/engine.ts';
+import type { Kept } from './KeepQuestion.tsx';
 import { Builder } from './Builder.tsx';
 import { CallBadge, CALL_TYPES } from './shared.tsx';
 import { VersionCompare } from './Compare.tsx';
@@ -31,7 +32,7 @@ function TemplatePicker({ onPick, blank, busy }: { onPick: (id: string | null) =
 // ---------------------------------------------------------------- Call form builder
 type Loaded = { call: { id: string; reference: string; title: string; status: string; openedAt: string | null };
   form: null | { id: string; rev: number; definition: FormDef; sourceTemplate: string | null; updatedAt: string };
-  issues?: Issue[]; versions?: { id: string; number: number; note: string; createdAt: string; publishedBy: string | null; current: boolean }[]; unpublishedChanges?: boolean; breaking?: string[]; publishedFields?: string[] };
+  issues?: Issue[]; versions?: { id: string; number: number; note: string; createdAt: string; publishedBy: string | null; current: boolean }[]; unpublishedChanges?: boolean; breaking?: string[]; publishedFields?: string[]; publishedLabels?: Record<string, Lang>; answered?: Record<string, number> };
 
 export function CallFormBuilder({ callId, compact = false }: { callId: string; compact?: boolean }) {
   const can = useCan(); const toast = useToast();
@@ -51,7 +52,11 @@ export function CallFormBuilder({ callId, compact = false }: { callId: string; c
   </div>;
   const f = x.form;
   // before the call opens nobody has answered, so every question can still change; after, published ones keep what answers rely on
-  const locked = new Set(x.call.openedAt ? x.publishedFields ?? [] : []);
+  // once the call is open, published questions that applications already answer keep their type and options and cannot be
+  // deleted (only hidden); the others can still change or go
+  const answered = x.answered ?? {};
+  const locked = new Set(x.call.openedAt ? (x.publishedFields ?? []).filter((id) => (answered[id] ?? 0) > 0) : []);
+  const kept: Kept = Object.fromEntries([...locked].map((id) => [id, { n: answered[id], label: x.publishedLabels?.[id] ?? { en: '' } }]));
   const last = x.versions?.[0];
   const editable = can('apply.form.edit') && !['archived'].includes(x.call.status);
   const saveFn = async (def: FormDef, rev: number) => { const r = await put<{ rev: number }>(`/apply/calls/${callId}/form`, { definition: def, rev }); load().catch(() => {}); return r.rev; };
@@ -74,10 +79,10 @@ export function CallFormBuilder({ callId, compact = false }: { callId: string; c
   </div></details>;
   return <>
     <input ref={fileRef} type="file" accept="application/json,.json" hidden onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) void importFile(file); }} />
-    <Builder key={`${f.id}:${key}`} initial={f.definition} rev={f.rev} locked={locked} back={back} title={x.call.title}
-      subtitle={<><span className="mono">{x.call.reference}</span> · Application form{x.call.openedAt ? <span title="The call has opened, so questions already published keep their ID, type and options."> · published questions are locked</span> : ''}</>}
+    <Builder key={`${f.id}:${key}`} initial={f.definition} rev={f.rev} locked={locked} kept={kept} back={back} title={x.call.title}
+      subtitle={<><span className="mono">{x.call.reference}</span> · Application form{x.call.openedAt ? <span title="The call has opened, so questions that applications already answer keep their ID, type and options, and can be hidden but not deleted."> · answered questions are locked</span> : ''}</>}
       compact={compact}
-      status={<span className={`ap-fstate${!last ? ' none' : x.unpublishedChanges ? ' warn' : ' ok'}`} title={x.call.openedAt ? 'The call has opened, so questions already published keep their ID, type and options.' : undefined}>{!last ? 'Not published' : x.unpublishedChanges ? `v${last.number} live · changes not published` : `v${last.number} published`}</span>}
+      status={<span className={`ap-fstate${!last ? ' none' : x.unpublishedChanges ? ' warn' : ' ok'}`} title={x.call.openedAt ? 'The call has opened, so questions that applications already answer keep their ID, type and options, and can be hidden but not deleted.' : undefined}>{!last ? 'Not published' : x.unpublishedChanges ? `v${last.number} live · changes not published` : `v${last.number} published`}</span>}
       save={saveFn} autosave menu={menu}
       onPublish={can('apply.call.publish') ? async (_def, rev) => { pending.current = { rev }; const fresh = await load(); setErrs((fresh.breaking ?? []).length ? fresh.breaking! : []); setDialog('publish'); } : undefined}
       publishLabel="Publish…" />

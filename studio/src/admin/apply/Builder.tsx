@@ -10,6 +10,7 @@ import { FIELD_TYPES, allFields, analyze, brokenRuleIds, evaluate, optionLabel, 
 import { FieldView, type Lng } from './FieldView.tsx';
 import { FieldInspector, PageInspector, RuleInspector, SettingsInspector, findField, ruleSummary, slugId, type Sel } from './Inspector.tsx';
 import { SimpleEditor, newField } from './SimpleForm.tsx';
+import { KeepDialog, hideQuestion, type Kept } from './KeepQuestion.tsx';
 import { Translate } from './Translate.tsx';
 import { syncJumps } from './goto.ts';
 import './builder.css';
@@ -19,6 +20,8 @@ const typing = (el: EventTarget | null) => { const e = el as HTMLElement | null;
 
 export type BuilderProps = {
   initial: FormDef; rev: number; locked: Set<string>;
+  /** questions applications already answer (call forms, once open): they cannot be deleted, only hidden */
+  kept?: Kept;
   title: ReactNode; subtitle?: ReactNode; back: ReactNode;
   save: (def: FormDef, rev: number) => Promise<number>;            // returns the new rev
   autosave?: boolean;                                              // offer autosave (call forms; not templates, where each save is a version)
@@ -28,7 +31,7 @@ export type BuilderProps = {
   compact?: boolean;
 };
 
-export function Builder({ initial, rev: rev0, locked, title, subtitle, back, save, autosave = false, onPublish, publishLabel, menu, status, compact = false }: BuilderProps) {
+export function Builder({ initial, rev: rev0, locked, kept, title, subtitle, back, save, autosave = false, onPublish, publishLabel, menu, status, compact = false }: BuilderProps) {
   const [d, setD] = useState<FormDef>(() => clone(initial));
   const dRef = useRef(d); dRef.current = d;
   const [rev, setRev] = useState(rev0);
@@ -150,8 +153,10 @@ export function Builder({ initial, rev: rev0, locked, title, subtitle, back, sav
     onDrop: (e: React.DragEvent) => { e.preventDefault(); drop(item); },
     onDragEnd: () => { drag.current = null; setOver(''); },
   });
+  const [keepId, setKeepId] = useState<string | null>(null);   // a question that cannot be deleted: say why, offer to hide it
   const deleteSel = () => {
     if (!sel || sel.kind === 'settings') return;
+    if (sel.kind === 'field' && locked.has(sel.id)) { setKeepId(sel.id); return; }
     if (sel.kind === 'field') {
       const using = rulesUsing(d, sel.id);
       if (using.length && !window.confirm(`${using.length} rule${using.length === 1 ? ' uses' : 's use'} this question (${using.map((r) => r.name || r.id).join(', ')}). Delete the question and ${using.length === 1 ? 'that rule' : 'those rules'}?`)) return;
@@ -214,7 +219,7 @@ export function Builder({ initial, rev: rev0, locked, title, subtitle, back, sav
 
     {view === 'simple' ? (mode === 'translate' ? <Translate d={d} change={change} lang={lang} setLang={setLang} /> : mode === 'test'
       ? <div className="sf-preview-wrap"><div className="fb-sheet"><TestRun key={JSON.stringify(d)} d={d} lang={lang} /></div></div>
-      : <SimpleEditor d={d} change={change} locked={locked} sel={sel} setSel={setSel} issues={issues} ruled={new Set([...shownByRule, ...hiddenByRule])}
+      : <SimpleEditor d={d} change={change} locked={locked} kept={kept} onLocked={setKeepId} sel={sel} setSel={setSel} issues={issues} ruled={new Set([...shownByRule, ...hiddenByRule])}
           onAdvanced={(s) => { setSel(s); setMode('edit'); setView('advanced'); }} />) :
     <div className="fb-body">
       <nav className="fb-nav" aria-label="Pages, questions and rules">
@@ -256,7 +261,7 @@ export function Builder({ initial, rev: rev0, locked, title, subtitle, back, sav
       </main>
 
       <aside className="fb-insp" aria-label="Inspector">
-        {selField ? <FieldInspector key={selField.id} d={d} f={selField} change={change} locked={locked} onSelect={setSel} onDelete={deleteSel} />
+        {selField ? <FieldInspector key={selField.id} d={d} f={selField} change={change} locked={locked} kept={kept} onSelect={setSel} onDelete={deleteSel} />
           : selRule ? <RuleInspector key={selRule.id} d={d} r={selRule} change={change} onDelete={deleteSel} />
           : selPage ? <PageInspector key={selPage.id} d={d} p={selPage} change={change} onDelete={deleteSel} onSelect={setSel} />
           : sel?.kind === 'settings' ? <SettingsInspector d={d} change={change} />
@@ -265,6 +270,8 @@ export function Builder({ initial, rev: rev0, locked, title, subtitle, back, sav
           {issuesFor(sel.kind, sel.id).map((i, n) => <p key={n} className={`fb-issue-inline ${i.level}`}>{i.message}</p>)}</div>}
       </aside>
     </div>}
+    {keepId && <KeepDialog d={d} id={keepId} kept={kept} onClose={() => setKeepId(null)}
+      onHide={() => { const id = keepId; setKeepId(null); change((x) => hideQuestion(x, id, kept?.[id]?.label)); }} />}
   </div>;
 }
 

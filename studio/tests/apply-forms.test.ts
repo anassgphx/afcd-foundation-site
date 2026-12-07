@@ -2,7 +2,7 @@
 import { describe, it, expect, afterEach, beforeEach } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { makeApp, addUser, client, ORIGIN } from './helpers.ts';
-import { applyCallEvents, applyFormVersions, auditLog } from '../src/server/db/schema.ts';
+import { applyCallEvents, applyFormVersions, applySubmissions, auditLog } from '../src/server/db/schema.ts';
 import { runCallSchedule } from '../src/server/modules/apply/calls.ts';
 import { zonedToUtc } from '../src/server/modules/apply/time.ts';
 import { canonical, defHash } from '../src/server/modules/apply/forms.ts';
@@ -76,7 +76,7 @@ describe('apply forms', () => {
     expect((await h!.db.select().from(applyCallEvents).where(eq(applyCallEvents.kind, 'form_published'))).length).toBe(1);
   });
 
-  it('once a call has opened, refuses versions that would break answers given; additions are fine', async () => {
+  it('once a call has opened, refuses versions that would break answers given; additions, and questions no one answered, are fine', async () => {
     const f = (await mgr.post(`/apply/calls/${id}/form`, { template: 'youth_program' })).body.form;
     await mgr.post(`/apply/calls/${id}/form/publish`, { rev: f.rev });
     const rev = await client(h!.app, 'rev@afcd.test');
@@ -88,6 +88,11 @@ describe('apply forms', () => {
     const removed: FormDef = JSON.parse(JSON.stringify(def));
     removed.pages[0].fields = removed.pages[0].fields.filter((x) => x.id !== 'city');
     let cur = (await mgr.put(`/apply/calls/${id}/form`, { definition: removed, rev: f.rev })).body;
+    expect((await mgr.get(`/apply/calls/${id}/form`)).body.breaking).toHaveLength(0);         // no one has answered it yet
+    // one application answers it: now it must stay
+    const [v1] = await h!.db.select().from(applyFormVersions).where(eq(applyFormVersions.callId, id));
+    await h!.db.insert(applySubmissions).values({ callId: id, versionId: v1.id, reference: 'AFCD-T-0001', idempotencyKey: 'forms-test-key-abcdefgh', answers: { city: 'Ait Ourir' },
+      eligibilityAuto: { result: 'not_assessed', reasons: [], rules: [], formVersion: 1 } as never });
     expect((await mgr.get(`/apply/calls/${id}/form`)).body.breaking).toHaveLength(1);
     const refused = await mgr.post(`/apply/calls/${id}/form/publish`, { rev: cur.rev });
     expect(refused.status).toBe(409);

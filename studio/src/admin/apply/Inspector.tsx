@@ -3,6 +3,7 @@
 // records for undo/redo.
 import { useState, type ReactNode } from 'react';
 import { Icon } from '../ui.tsx';
+import { lockedWhy, type Kept } from './KeepQuestion.tsx';
 import type { Action, ApplicantRole, Cond, Expr, Field, FormDef, Lang, Op, Page, Rule } from '../../server/modules/apply/engine.ts';
 import { APPLICANT_ROLES, estimateMinutes, FIELD_TYPES, FILE_TYPES, ID, OP_LABEL, OPS_FOR, allFields, choiceList, kindOf, t } from '../../server/modules/apply/engine.ts';
 
@@ -54,7 +55,7 @@ const Tabs = ({ tabs, value, set }: { tabs: string[]; value: string; set: (v: st
   <div className="in-tabs" role="tablist">{tabs.map((x) => <button key={x} type="button" role="tab" aria-selected={value === x} className={value === x ? 'on' : ''} onClick={() => set(x)}>{x}</button>)}</div>;
 
 // ---------------------------------------------------------------- Field
-export function FieldInspector({ d, f, change, locked, onSelect, onDelete }: { d: FormDef; f: Field; change: Change; locked: Set<string>; onSelect: (s: Sel) => void; onDelete: () => void }) {
+export function FieldInspector({ d, f, change, locked, kept, onSelect, onDelete }: { d: FormDef; f: Field; change: Change; locked: Set<string>; kept?: Kept; onSelect: (s: Sel) => void; onDelete: () => void }) {
   const [tab, setTab] = useState('Content');
   const langs = d.settings.languages;
   const k = kindOf(f.type);
@@ -66,7 +67,7 @@ export function FieldInspector({ d, f, change, locked, onSelect, onDelete }: { d
   const c = f.config ?? {};
   return <div className="in">
     <div className="in-h"><span className="pill">{FIELD_TYPES[f.type].label}</span><b className="mono">{f.id}</b><span style={{ flex: 1 }} />
-      <button type="button" className="btn btn-ghost btn-sm btn-danger" onClick={onDelete} disabled={locked.has(f.id)} title={locked.has(f.id) ? 'In a published version: hide it with a rule instead' : 'Delete question'}><Icon n="x" />Delete</button></div>
+      <button type="button" className="btn btn-ghost btn-sm btn-danger" onClick={onDelete} title={locked.has(f.id) ? lockedWhy(kept?.[f.id]?.n ?? 0) : 'Delete question'}><Icon n="x" />{locked.has(f.id) ? 'Hide' : 'Delete'}</button></div>
     <Tabs tabs={tabs} value={tabs.includes(tab) ? tab : 'Content'} set={setTab} />
     {tab === 'Content' && <div className="in-b">
       <LangText label={f.type === 'statement' ? 'Heading (optional)' : 'Question'} langs={langs} value={f.label} max={500} onChange={(v) => up((x) => { x.label = v ?? { en: '' }; }, 'label')} />

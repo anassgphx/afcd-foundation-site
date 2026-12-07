@@ -58,6 +58,14 @@ export async function templateDefinition(db: DB, source: string): Promise<{ def:
 }
 
 // ---------------------------------------------------------------- Call forms
+/** How many applications hold an answer (not empty) to each question of the call. Counts only, no answers. */
+export async function answeredCounts(db: Pick<DB, 'execute'>, callId: string): Promise<Map<string, number>> {
+  const r = await db.execute(sql`select e.key as k, count(*)::int as n from apply_submissions s, jsonb_each(s.answers) e
+    where s.call_id = ${callId} and e.value not in ('null'::jsonb, '""'::jsonb, '[]'::jsonb, '{}'::jsonb) group by e.key`) as unknown as { rows: { k: string; n: number }[] };
+  return new Map(r.rows.map((x) => [x.k, Number(x.n)]));
+}
+
+
 /** Everything the builder needs: working definition, its checks, published versions, what would break. */
 export async function loadForm(db: DB, callId: string) {
   const call = await callOf(db, callId);
@@ -68,16 +76,20 @@ export async function loadForm(db: DB, callId: string) {
   const versions = await db.select({ id: applyFormVersions.id, number: applyFormVersions.number, note: applyFormVersions.note, sha256: applyFormVersions.sha256, createdAt: applyFormVersions.createdAt, publishedBy: users.name })
     .from(applyFormVersions).leftJoin(users, eq(users.id, applyFormVersions.publishedBy)).where(eq(applyFormVersions.formId, form.id)).orderBy(desc(applyFormVersions.number));
   const last = versions[0] ? await latestVersion(db, form.id) : null;
+  const answered = last && call.openedAt ? await answeredCounts(db, call.id) : new Map<string, number>();
   return {
     ...base,
     form: { id: form.id, rev: form.rev, definition: def, sourceTemplate: form.sourceTemplate, updatedAt: form.updatedAt, publishedVersionId: form.publishedVersionId },
     issues: analyze(def),
     versions: versions.map(({ sha256, ...v }) => ({ ...v, current: sha256 === defHash(def) })),
     unpublishedChanges: !last || last.sha256 !== defHash(def),
-    breaking: last && call.openedAt ? breakingChanges(last.definition as unknown as FormDef, def) : [],
-    // questions in a published version keep their ID (answers are stored under it); once the call has opened they also
-    // keep their type and options (the builder locks them, publishForm refuses otherwise)
+    breaking: last && call.openedAt ? breakingChanges(last.definition as unknown as FormDef, def, new Set(answered.keys())) : [],
+    // questions in a published version keep their ID (answers are stored under it); once the call has opened, those that
+    // applications already answer also keep their type and options and cannot be deleted (the builder locks them and
+    // offers to hide them, publishForm refuses otherwise). `answered`: how many applications answer each one.
     publishedFields: last ? allFields(last.definition as unknown as FormDef).map((f) => f.id) : [],
+    publishedLabels: last ? Object.fromEntries(allFields(last.definition as unknown as FormDef).map((f) => [f.id, f.label])) : {},
+    answered: last ? Object.fromEntries(allFields(last.definition as unknown as FormDef).filter((f) => answered.has(f.id)).map((f) => [f.id, answered.get(f.id)!])) : {},
   };
 }
 
@@ -135,7 +147,7 @@ export async function publishForm(db: DB, me: Me, callId: string, raw: unknown) 
     const hash = defHash(def);
     if (last?.sha256 === hash) throw new AppError(409, `Nothing changed since version ${last.number}.`);
     if (last && call.openedAt) {
-      const broken = breakingChanges(last.definition as unknown as FormDef, def);
+      const broken = breakingChanges(last.definition as unknown as FormDef, def, new Set((await answeredCounts(t, callId)).keys()));
       if (broken.length) throw new AppError(409, 'This version would not fit answers applicants may already have given. Keep these questions and options (you can hide them with a rule) and add new ones instead.', broken.map((m) => ({ path: '', message: m })));
     }
     const [{ n }] = await t.select({ n: max(applyFormVersions.number) }).from(applyFormVersions).where(eq(applyFormVersions.formId, form.id));

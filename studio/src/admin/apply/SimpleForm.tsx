@@ -9,6 +9,7 @@ import { FILE_TYPES, allFields, rulesUsing, typeKeepsAnswers } from '../../serve
 import { FieldView } from './FieldView.tsx';
 import { findField, slugId, type Sel } from './Inspector.tsx';
 import { clearJumps, jumpsFor, setJump, targetsFor } from './goto.ts';
+import { lockedWhy, type Kept } from './KeepQuestion.tsx';
 import type { Tone } from './kit.tsx';
 import './kit.css';
 import './simpleform.css';
@@ -151,8 +152,8 @@ function Menu({ items, label }: { items: ({ label: string; run: () => void; on?:
 }
 
 // ---------------------------------------------------------------- the editor
-export function SimpleEditor({ d, change, locked, sel, setSel, issues, ruled, onAdvanced }: {
-  d: FormDef; change: Change; locked: Set<string>; sel: Sel; setSel: (s: Sel) => void; issues: Issue[]; ruled: Set<string>;
+export function SimpleEditor({ d, change, locked, kept, onLocked, sel, setSel, issues, ruled, onAdvanced }: {
+  d: FormDef; change: Change; locked: Set<string>; kept?: Kept; onLocked?: (id: string) => void; sel: Sel; setSel: (s: Sel) => void; issues: Issue[]; ruled: Set<string>;
   onAdvanced: (s: Sel) => void;
 }) {
   const selId = sel?.kind === 'field' ? sel.id : null;
@@ -198,6 +199,7 @@ export function SimpleEditor({ d, change, locked, sel, setSel, issues, ruled, on
   // deleting a question that rules use: ask first, and take those rules away with it (no rule left pointing to nothing)
   const [del, setDel] = useState<{ f: Field; rules: { id: string; name: string }[] } | null>(null);
   const remove = (f: Field, withRules = false) => {
+    if (locked.has(f.id)) { onLocked?.(f.id); return; }       // answered already: explain, offer to hide
     const using = rulesUsing(d, f.id);
     if (using.length && !withRules) { setDel({ f, rules: using.map((r) => ({ id: r.id, name: r.name || r.id })) }); return; }
     const ids = using.map((r) => r.id);
@@ -294,7 +296,7 @@ export function SimpleEditor({ d, change, locked, sel, setSel, issues, ruled, on
                 {ruled.has(f.id) && <button type="button" className="sf-chip" onClick={() => onAdvanced({ kind: 'field', id: f.id })}>Logic</button>}
                 <span style={{ flex: 1 }} />
                 <button type="button" className="sf-icon" onClick={() => dup(f)} aria-label="Duplicate" title="Duplicate"><G n="copy" /></button>
-                <button type="button" className="sf-icon" onClick={() => remove(f)} disabled={isLocked} aria-label="Delete" title={isLocked ? 'In a published version: hide it with a rule instead' : 'Delete'}><G n="trash" /></button>
+                <button type="button" className={`sf-icon${isLocked ? ' sf-kept' : ''}`} onClick={() => remove(f)} aria-label={isLocked ? 'Delete (not possible: answered already)' : 'Delete'} title={isLocked ? lockedWhy(kept?.[f.id]?.n ?? 0) : 'Delete'}><G n="trash" /></button>
                 {f.type !== 'statement' && f.type !== 'calculated' && <><span className="sf-sep" />
                   <label className="sf-req"><span>Required</span><input type="checkbox" role="switch" checked={!!f.required} onChange={(e) => edit(f.id, (g) => { if (e.target.checked) g.required = true; else delete g.required; })} /><i aria-hidden="true" /></label></>}
                 <Menu label="More options" items={[

@@ -349,3 +349,65 @@ describe('newsletter builder', () => {
     expect(Array.isArray((await admin.get('/mailing/sources?lang=fr')).body)).toBe(true);
   });
 });
+
+// ---------------------------------------------------------------- Pasted addresses, filters, dashboard
+import { parsePasted, dashboard } from '../src/server/modules/mailing/service.ts';
+
+describe('easy import, filters and dashboard', () => {
+  it('reads pasted addresses in any common form', () => {
+    const r = parsePasted('a@example.org, b@example.org; c@example.org\nAmina Benali <amina@example.org>\n"Youssef" <y@example.org>\nsara@example.org Sara\nnot an address\n');
+    expect(r.rows).toEqual([['a@example.org', ''], ['b@example.org', ''], ['c@example.org', ''], ['amina@example.org', 'Amina Benali'], ['y@example.org', 'Youssef'], ['sara@example.org', 'Sara']]);
+    expect(r.junk).toEqual(['not an address']);
+  });
+
+  it('imports pasted addresses with a dry run first, telling who is already on the list', async () => {
+    await h.db.insert(newsletterSubscribers).values([
+      { email: 'on@example.org', status: 'subscribed', consentAt: new Date(), confirmedAt: new Date() },
+      { email: 'wait@example.org', status: 'unconfirmed', consentAt: new Date() },
+      { email: 'left@example.org', status: 'unsubscribed', consentAt: new Date() },
+    ]);
+    const body = { text: 'New Person <new@example.org>\non@example.org, wait@example.org, left@example.org\nnew@example.org\nbroken@', mode: 'confirm', lang: 'fr', tags: ['bootcamp'] };
+    const dry = (await admin.post('/mailing/import', body)).body;
+    expect(dry).toMatchObject({ dryRun: true, source: 'pasted', added: 1, existing: 2, unsubscribed: 1, duplicates: 1, invalidCount: 1, existingByStatus: { subscribed: 1, unconfirmed: 1, bounced: 0 } });
+    expect(dry.people).toEqual([{ email: 'new@example.org', name: 'New Person', lang: 'fr' }]);
+    expect((await admin.post('/mailing/import', { ...body, text: '' })).status).toBe(422);
+    expect((await admin.post('/mailing/import', { ...body, dryRun: false })).body.added).toBe(1);
+    const [n] = await h.db.select().from(newsletterSubscribers).where(eq(newsletterSubscribers.email, 'new@example.org'));
+    expect(n).toMatchObject({ status: 'unconfirmed', name: 'New Person', lang: 'fr', source: 'import', tags: ['bootcamp'] });   // a confirmation email, not straight in
+    await run(); expect(sent.map((m) => m.to)).toEqual(['new@example.org']);
+  });
+
+  it('filters by source type and date added, and export follows the filter', async () => {
+    const old = new Date('2026-01-10T10:00:00Z');
+    await h.db.insert(newsletterSubscribers).values([
+      { email: 'web@example.org', status: 'subscribed', source: '/index.html', consentAt: old, confirmedAt: old, createdAt: old },
+      { email: 'imp@example.org', status: 'subscribed', source: 'import', consentAt: new Date(), confirmedAt: new Date() },
+      { email: 'staff@example.org', status: 'subscribed', source: 'studio', consentAt: new Date(), confirmedAt: new Date() },
+      { email: 'alum@example.org', status: 'subscribed', source: 'application', consentAt: new Date(), confirmedAt: new Date() },
+    ]);
+    const emails = async (q: string) => (await admin.get(`/mailing/subscribers?${q}`)).body.rows.map((r: any) => r.email).sort();
+    expect(await emails('source=website')).toEqual(['web@example.org']);
+    expect(await emails('source=import')).toEqual(['imp@example.org']);
+    expect(await emails('from=2026-01-01&to=2026-01-31')).toEqual(['web@example.org']);
+    expect(await emails('from=2026-02-01')).toEqual(['alum@example.org', 'imp@example.org', 'staff@example.org']);
+    expect((await admin.get('/mailing/subscribers')).body.facets.sourceKinds).toMatchObject({ website: 1, import: 1, studio: 1, application: 1, other: 0 });
+    expect(await emails('source=application')).toEqual(['alum@example.org']);
+    const csv = await (await h.app.request('/studio/api/mailing/subscribers/export.csv?source=studio', { headers: { Cookie: admin.cookie } })).text();
+    expect(csv).toContain('staff@example.org'); expect(csv).not.toContain('web@example.org');
+  });
+
+  it('builds the dashboard from real dates only', async () => {
+    const now = new Date('2026-12-07T12:00:00Z'), d = (s: string) => new Date(`${s}T10:00:00Z`);
+    await h.db.insert(newsletterSubscribers).values([
+      { email: 'a@example.org', status: 'subscribed', consentAt: d('2026-11-01'), confirmedAt: d('2026-11-01'), createdAt: d('2026-11-01') },
+      { email: 'b@example.org', status: 'unsubscribed', consentAt: d('2026-11-20'), confirmedAt: d('2026-11-20'), unsubscribedAt: d('2026-12-02'), createdAt: d('2026-11-20') },
+      { email: 'c@example.org', status: 'unconfirmed', consentAt: d('2026-12-01'), createdAt: d('2026-12-01'), consent: { method: 'double_opt_in', at: '2026-12-01' } },
+      { email: 'e@example.org', status: 'subscribed', consentAt: d('2026-12-03'), confirmedAt: d('2026-12-03'), createdAt: d('2026-12-03'), consent: { method: 'double_opt_in', at: '2026-12-03' } },
+    ]);
+    const x = await dashboard(h.db, 4, now);
+    expect(x.series.map((s) => s.week)).toEqual(['2026-11-16', '2026-11-23', '2026-11-30', '2026-12-07']);
+    expect(x.series.map((s) => s.total)).toEqual([2, 2, 2, 2]);   // b joined on the 20th, left on the 2nd; e joined on the 3rd
+    expect(x.series[2]).toMatchObject({ joined: 1, left: 1 });
+    expect(x).toMatchObject({ joined30: 2, left30: 1, net30: 1, signups30: 2, confirmed30: 1, confirmRate: 50, subscribedNow: 2 });
+  });
+});

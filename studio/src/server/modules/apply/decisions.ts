@@ -69,6 +69,9 @@ export async function decide(db: DB, me: Me, role: Role, raw: unknown) {
       if (b.data.approve) {
         const [s] = await t2.select().from(applySubmissions).where(eq(applySubmissions.id, d.submissionId)).for('update');
         if (s.deletedAt) throw new AppError(409, `${s.reference} is in the bin. Restore it first.`);
+        // the application may have moved since the proposal (withdrawn, or decided another way): approving must not
+        // jump the stage machine (audit A-02)
+        if (!DECIDABLE.includes(s.status)) throw new AppError(409, `${s.reference} has moved since this decision was proposed; withdraw the proposal or reopen the application first.`);
         await t2.update(applySubmissions).set({ status: d.outcome, updatedAt: now }).where(eq(applySubmissions.id, s.id));
         await t2.insert(applySubmissionEvents).values({ submissionId: s.id, actorId: me.id, kind: 'status', fromValue: s.status, toValue: d.outcome, body: `Decision approved: ${d.reason}`, meta: { decision: d.id } });
       } else await t2.insert(applySubmissionEvents).values({ submissionId: d.submissionId, actorId: me.id, kind: 'decision', toValue: `rejected:${d.outcome}`, body: b.data.note });

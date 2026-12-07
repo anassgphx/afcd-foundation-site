@@ -8,7 +8,7 @@ import { eq } from 'drizzle-orm';
 import { makeApp, addUser, client } from './helpers.ts';
 import { applyCalls } from '../src/server/db/schema.ts';
 import { listSource } from '../src/server/modules/apply/listing.ts';
-import { ANNOUNCE_PARTIAL, announceSource, writeAnnounce } from '../src/server/modules/apply/announce.ts';
+import { ANNOUNCE_PARTIAL, announceSource, same, writeAnnounce } from '../src/server/modules/apply/announce.ts';
 import { writeApplyPages } from '../src/server/modules/apply/publish.ts';
 import { dateText, langOf, shouldShow } from '../src/public/announce.ts';
 import { translatePage } from '../../lib/i18n.mjs';
@@ -100,6 +100,11 @@ describe('open-call popup wording', () => {
     }
     const own = translatePage(page, 'index.html', 'fr', { ...ANNOUNCE_STRINGS.fr, 'Apply now': 'Je postule', 'Youth Green Inno Hub': 'Youth Green Inno Hub (FR)' }, opts('fr')).html as string;
     expect(own).toContain('>Je postule<'); expect(own).toContain('Youth Green Inno Hub (FR)');
+  });
+  it('does not repeat the title in the line above it', () => {
+    expect(same('Youth-Green Inno-Hub', 'Youth Green  Inno Hub')).toBe(true);
+    expect(same('Youth programme', 'Youth-Green Inno-Hub')).toBe(false);
+    expect(same('', '')).toBe(false);
   });
   it('the script shows it only between opening and deadline, once per call; dates in the page’s language', () => {
     const now = new Date('2027-01-10T10:00:00Z');

@@ -17,6 +17,8 @@ import { scriptJson } from './render.ts';
 
 export const ANNOUNCE_PARTIAL = 'src/partials/announce.html';
 const X = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M5 5l10 10M15 5 5 15"/></svg>';
+/** Same words, whatever the case, spacing and punctuation ("Youth-Green Inno-Hub" = "Youth Green Inno Hub"). */
+export const same = (a: string, b: string) => { const k = (v: string) => v.normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ''); return !!a && k(a) === k(b); };
 const date = (d: Date, tz: string) => new Intl.DateTimeFormat('en-GB', { timeZone: tz, day: 'numeric', month: 'long', year: 'numeric' }).format(d);
 
 /** The calls the popup can announce, closing first first. */
@@ -28,9 +30,11 @@ export function announceSource(items: ListItem[]): string {
   const all = announceable(items); const x = all[0];
   if (!x) return '';
   const c = x.call, closes = c.closesAt!, href = applyFile(c.slug);
-  const kind = x.programme ?? x.pillar ?? (c.callType === 'other' ? '' : CALL_TYPE_LABEL[c.callType as keyof typeof CALL_TYPE_LABEL] ?? '');
+  // programme, else pillar, else the type; one that only repeats the call's title is skipped
+  const kind = [x.programme, x.pillar, c.callType === 'other' ? '' : CALL_TYPE_LABEL[c.callType as keyof typeof CALL_TYPE_LABEL]]
+    .find((v): v is string => !!v && !same(v, c.title)) ?? '';
   const cover = x.cover ? publicRef(x.cover, 'assets/media/') : null;
-  const pic = cover ? `<div class="acp-media"><img src="${esc(cover.src)}" srcset="${esc(cover.srcset)}" sizes="(min-width: 760px) 320px, 100vw" width="${cover.w}" height="${cover.h}" alt="" decoding="async" loading="lazy" style="object-position:${cover.fx}% ${cover.fy}%"></div>` : '';
+  const pic = cover ? `<div class="acp-media"><img class="acp-media-bg" src="${esc(cover.src)}" alt="" aria-hidden="true" decoding="async" loading="lazy"><img class="acp-media-pic" src="${esc(cover.src)}" srcset="${esc(cover.srcset)}" sizes="(min-width: 760px) 320px, 100vw" width="${cover.w}" height="${cover.h}" alt="" decoding="async" loading="lazy"></div>` : '';
   // the call's own French and Arabic title and summary (Call → French/Arabic version), used by the script when set
   const tr: Record<string, { title?: string; summary?: string }> = {};
   for (const l of ['fr', 'ar'] as const) { const v = (c.i18n as Record<string, { title?: string; summary?: string } | undefined>)?.[l]; if (v?.title?.trim() || v?.summary?.trim()) tr[l] = { title: v.title?.trim() || undefined, summary: v.summary?.trim() || undefined }; }

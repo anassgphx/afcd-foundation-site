@@ -10,7 +10,7 @@ import type { Config } from '../../config.ts';
 import { applyCalls } from '../../db/schema.ts';
 import { applyFile, livePages, pageMarker, pageSource } from './render.ts';
 import { LIST_FILE, listItems, listMarker, listMarkerOf, listSource } from './listing.ts';
-import { writeAnnounce } from './announce.ts';
+import { announceStale, writeAnnounce } from './announce.ts';
 
 const FILE = /^apply-[a-z0-9-]+\.html$/;
 
@@ -44,7 +44,9 @@ export async function applyPagesStale(db: DB, cfg: Config, now = new Date()) {
   const keep = new Set(live.map((p) => applyFile(p.call.slug)));
   if (existsSync(cfg.siteRoot) && readdirSync(cfg.siteRoot).some((f) => FILE.test(f) && !keep.has(f))) return true;
   const listBuilt = resolve(cfg.siteRoot, LIST_FILE);
-  if (!existsSync(listBuilt) || listMarkerOf(readFileSync(listBuilt, 'utf8')) !== listMarker(await listItems(db, now))) return true;
+  const items = await listItems(db, now);
+  if (!existsSync(listBuilt) || listMarkerOf(readFileSync(listBuilt, 'utf8')) !== listMarker(items)) return true;
+  if (announceStale(cfg.siteRoot, items)) return true;                     // the popup changed (its call, or its markup)
   return live.some((p) => {
     const f = resolve(cfg.siteRoot, applyFile(p.call.slug));
     return !existsSync(f) || markerOf(readFileSync(f, 'utf8')) !== pageMarker(p, now);

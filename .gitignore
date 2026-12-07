@@ -6,3 +6,6 @@ studio/node_modules/
 studio/.data/
 studio/.env
 dist/
+
+# written by Studio while a call is announced (studio/src/server/modules/apply/announce.ts)
+src/partials/announce.html

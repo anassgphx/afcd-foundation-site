@@ -344,6 +344,13 @@
       "when": 1796123539678,
       "tag": "0048_apply_retention",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1796652046289,
+      "tag": "0049_apply_announce",
+      "breakpoints": true
     }
   ]
 }

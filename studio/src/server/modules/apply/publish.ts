@@ -10,6 +10,7 @@ import type { Config } from '../../config.ts';
 import { applyCalls } from '../../db/schema.ts';
 import { applyFile, livePages, pageMarker, pageSource } from './render.ts';
 import { LIST_FILE, listItems, listMarker, listMarkerOf, listSource } from './listing.ts';
+import { writeAnnounce } from './announce.ts';
 
 const FILE = /^apply-[a-z0-9-]+\.html$/;
 
@@ -22,7 +23,10 @@ export async function writeApplyPages(db: DB, cfg: Config, pagesDir: string, out
   mkdirSync(pagesDir, { recursive: true });
   // the Open calls page is always there (with a friendly empty state), so the top-bar button always has somewhere to go
   const list = resolve(pagesDir, LIST_FILE), listTmp = `${list}.${randomBytes(4).toString('hex')}.tmp`;
-  writeFileSync(listTmp, (await listSource(db, cfg, now)).source); renameSync(listTmp, list);
+  const listed = await listSource(db, cfg, now);
+  writeFileSync(listTmp, listed.source); renameSync(listTmp, list);
+  // the website popup for the open call closing first (announce.ts): only with the live site's pages, never a preview's
+  if (resolve(pagesDir) === resolve(cfg.siteRoot, 'src/pages')) writeAnnounce(cfg.siteRoot, listed.items);
   if (!live.length) return [] as string[];
   for (const p of live) {
     const file = resolve(pagesDir, applyFile(p.call.slug));

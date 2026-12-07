@@ -1,0 +1,1 @@
+ALTER TABLE "apply_calls" ADD COLUMN "announce" boolean DEFAULT true NOT NULL;

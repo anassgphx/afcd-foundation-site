@@ -288,8 +288,9 @@ export function CallEditor({ id }: { id: string }) {
             <Field label="Type"><select className="select" value={f.callType} onChange={(x) => set('callType', x.target.value)} aria-label="Type">{CALL_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Field>
             <Field label="Audience" span={2} hint="Who it is for, in a few words."><input className="input" maxLength={300} value={f.audience} onChange={(x) => set('audience', x.target.value)} aria-label="Audience" placeholder="Young people aged 18 to 30 in Al Haouz" /></Field>
             <div className="ed-media s3"><span className="ed-lbl">Image <em>optional</em></span>
-              {f.heroMediaId && hero ? <div className="ed-media-img"><img src={hero.url} alt={hero.alt ?? ''} /><button type="button" className="btn btn-sm" onClick={() => set('heroMediaId', null)}><Icon n="x" />Remove</button></div>
+              {f.heroMediaId && hero ? <div className="ed-media-img"><img src={hero.url} alt={hero.alt ?? ''} style={{ objectPosition: `${hero.focalX ?? 50}% ${hero.focalY ?? 50}%` }} /><button type="button" className="btn btn-sm" onClick={() => set('heroMediaId', null)}><Icon n="x" />Remove</button></div>
                 : <button type="button" className="ed-drop" onClick={() => setPicker(true)}><Icon n="image" /><b>Choose an image</b><small>From the media library (public images only).</small></button>}
+              <small className="ed-media-hint">Shown square (1:1) in the website popup, as in this preview. A square image works best; otherwise it is cropped around its focus point (set it in Media).</small>
             </div>
           </>}
           {step === 'description' && <>

@@ -34,7 +34,7 @@ export function announceSource(items: ListItem[]): string {
   const kind = [x.programme, x.pillar, c.callType === 'other' ? '' : CALL_TYPE_LABEL[c.callType as keyof typeof CALL_TYPE_LABEL]]
     .find((v): v is string => !!v && !same(v, c.title)) ?? '';
   const cover = x.cover ? publicRef(x.cover, 'assets/media/') : null;
-  const pic = cover ? `<div class="acp-media"><img class="acp-media-bg" src="${esc(cover.src)}" alt="" aria-hidden="true" decoding="async" loading="lazy"><img class="acp-media-pic" src="${esc(cover.src)}" srcset="${esc(cover.srcset)}" sizes="(min-width: 760px) 320px, 100vw" width="${cover.w}" height="${cover.h}" alt="" decoding="async" loading="lazy"></div>` : '';
+  const pic = cover ? `<div class="acp-media"><img class="acp-media-pic" src="${esc(cover.src)}" srcset="${esc(cover.srcset)}" sizes="(min-width: 641px) 300px, 240px" width="${cover.w}" height="${cover.h}" alt="" decoding="async" loading="lazy" style="object-position:${cover.fx}% ${cover.fy}%"></div>` : '';   // shown square (1:1), cropped around the focus point
   // the call's own French and Arabic title and summary (Call → French/Arabic version), used by the script when set
   const tr: Record<string, { title?: string; summary?: string }> = {};
   for (const l of ['fr', 'ar'] as const) { const v = (c.i18n as Record<string, { title?: string; summary?: string } | undefined>)?.[l]; if (v?.title?.trim() || v?.summary?.trim()) tr[l] = { title: v.title?.trim() || undefined, summary: v.summary?.trim() || undefined }; }

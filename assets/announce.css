@@ -8,7 +8,7 @@ html.acp-lock { overflow: hidden; }
 .acp-panel { position: relative; display: grid; grid-template-columns: 1fr; width: min(100%, 520px); max-height: calc(100dvh - 48px); overflow: auto; overscroll-behavior: contain;
   background: #fff; color: var(--acp-ink); border-radius: 26px; box-shadow: 0 30px 80px -24px rgba(12, 10, 9, .45), 0 0 0 1px rgba(12, 10, 9, .06);
   opacity: 0; transform: translateY(14px) scale(.985); transition: opacity .24s ease, transform .3s cubic-bezier(.2, .8, .2, 1); }
-.acp.has-media .acp-panel { width: min(100%, 820px); grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); }
+.acp.has-media .acp-panel { width: min(100%, 800px); grid-template-columns: minmax(0, 300px) minmax(0, 1fr); align-items: start; }
 .acp.is-on .acp-backdrop { opacity: 1; }
 .acp.is-on .acp-panel { opacity: 1; transform: none; }
 .acp-panel:focus { outline: none; }
@@ -20,11 +20,10 @@ html.acp-lock { overflow: hidden; }
 .acp-x:hover { background: #fff; border-color: var(--acp-ink); }
 .acp-x:focus-visible { outline: 2px solid var(--acp-ink); outline-offset: 2px; }
 
-.acp-media { position: relative; min-height: 100%; background: var(--acp-soft); overflow: hidden; }
-/* the whole picture (often a poster with text), on a soft blurred copy of itself that fills the frame */
-.acp-media img { position: absolute; inset: 0; width: 100%; height: 100%; }
-.acp-media-bg { object-fit: cover; filter: blur(22px) saturate(1.1); transform: scale(1.15); opacity: .55; }
-.acp-media-pic { object-fit: contain; padding: 18px; }
+/* the call's image, square (1:1): cropped around its focus point (the centre unless the editor set one), rounded like the card */
+.acp-media { display: flex; align-items: flex-start; padding: 22px; padding-inline-end: 0; }
+.acp-media-pic { display: block; width: 100%; aspect-ratio: 1 / 1; height: auto; object-fit: cover; border-radius: 18px; background: var(--acp-soft);
+  box-shadow: 0 0 0 1px rgba(12, 10, 9, .06); }
 
 .acp-body { display: flex; flex-direction: column; gap: 14px; padding: 34px 34px 30px; }
 .acp-kicker { display: inline-flex; align-items: center; gap: 9px; margin: 0; padding-inline-end: 44px; font-size: 12.5px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--acp-ink); }
@@ -57,8 +56,8 @@ html.acp-lock { overflow: hidden; }
   .acp { align-items: flex-end; padding: 0; }
   .acp-panel, .acp.has-media .acp-panel { width: 100%; grid-template-columns: 1fr; max-height: 88dvh; border-radius: 24px 24px 0 0; transform: translateY(40px); padding-bottom: env(safe-area-inset-bottom); }
   .acp-panel::before { content: ''; position: absolute; top: 8px; left: 50%; width: 38px; height: 4px; margin-left: -19px; border-radius: 999px; background: var(--acp-line-2); z-index: 2; }
-  .acp-media { min-height: 0; aspect-ratio: 16 / 10; }
-  .acp-media-pic { padding: 12px; }
+  .acp-media { justify-content: center; padding: 26px 22px 0; }
+  .acp-media-pic { width: min(100%, 240px, 30dvh); }
   .acp-body { padding: 26px 22px 24px; gap: 12px; }
   .acp-title { font-size: 24px; }
   .acp-sum { -webkit-line-clamp: 3; font-size: 15px; }

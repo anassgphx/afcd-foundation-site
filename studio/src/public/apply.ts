@@ -603,7 +603,8 @@ function openCalls() {
   if (lang === 'en') return;
   for (const t of dates) {
     const at = new Date(t.dateTime); if (Number.isNaN(at.getTime())) continue;
-    try { t.textContent = new Intl.DateTimeFormat(lang === 'ar' ? 'ar-MA' : 'fr-FR', { timeZone: t.dataset.apDate || undefined, dateStyle: 'long', timeStyle: 'short' }).format(at); } catch { /* unknown time zone: keep the English date */ }
+    const short = t.hasAttribute('data-ap-short');
+    try { t.textContent = new Intl.DateTimeFormat(lang === 'ar' ? 'ar-MA' : 'fr-FR', { timeZone: t.dataset.apDate || undefined, ...(short ? { dateStyle: 'medium' } : { dateStyle: 'long', timeStyle: 'short' }) }).format(at); } catch { /* unknown time zone: keep the English date */ }
   }
 }
 
@@ -625,5 +626,17 @@ function ocView() {
   }
 }
 
-function init() { openCalls(); boot(); }
+/** A call's page: on phones, a bar with the call's title and "Apply now" once the hero's button has scrolled out
+ *  of view (never over the form, never in application mode). */
+function callPage() {
+  const bar = document.querySelector<HTMLElement>('[data-cp-bar]'), cta = document.querySelector('[data-cp-hero-cta]');
+  if (!bar || !cta || !('IntersectionObserver' in window)) return;
+  let heroGone = false, formIn = false;
+  const set = () => { bar.hidden = !heroGone || formIn; };
+  new IntersectionObserver(([e]) => { heroGone = !e.isIntersecting && e.boundingClientRect.top < 0; set(); }).observe(cta);
+  const form = document.getElementById('apply');
+  if (form) new IntersectionObserver(([e]) => { formIn = e.isIntersecting; set(); }).observe(form);
+}
+
+function init() { openCalls(); callPage(); boot(); }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();

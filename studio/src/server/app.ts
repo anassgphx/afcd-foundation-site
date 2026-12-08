@@ -560,7 +560,7 @@ export function createApp(db: DB, cfg: Config, opts: { runner?: BuildRunner; goo
   // Admins (seo.publish) connect, choose the property, change sync settings and disconnect; SEO editors (seo.update)
   // start syncs and URL inspections; everyone with seo.read sees the stored Google data.
   const http = opts.googleHttp ?? fetch;
-  // the public website's canonical address (Settings → General, else afcdfoundation.com), for previews in any editor
+  // the public website's canonical address (Settings → General, else afcdfoundation.org), for previews in any editor
   api.get('/seo/site', async (c) => { requireUser(c); const url = await SITE.siteUrl(db); return c.json({ url, host: SITE.siteHost(url) }); });
   api.get('/seo/google/status', perm('seo.read'), async (c) => c.json({ ...(await GSC.status(db, cfg)), coverage: await GSC.coverage(db), jobs: await JOBS.listJobs(db, ['gsc_sync'], 8) }));
   api.post('/seo/google/connect', perm('seo.publish'), async (c) => c.json(await GSC.startConnect(db, cfg, actor(c))));

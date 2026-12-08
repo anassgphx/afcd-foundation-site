@@ -109,6 +109,7 @@
   .cp-keys > div { border-inline-start: 0; border-top: 1px solid var(--ac-line); }
   .cp-keys > div:nth-child(-n+2) { border-top: 0; }
   .cp-keys > div:nth-child(even) { border-inline-start: 1px solid var(--ac-line); }
+  .cp-keys > div:last-child:nth-child(odd) { grid-column: 1 / -1; }
   .cp-main { padding: 36px 0 112px; }
   .cp-grid { grid-template-columns: minmax(0, 1fr); }
   .cp-content { gap: 40px; }

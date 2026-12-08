@@ -42,7 +42,8 @@ describe('call page', () => {
     expect(hero).toMatch(/<a href="#apply" class="cp-apply"><span>Apply now<\/span>/);
     expect(hero).toContain('data-ap-left=');
     expect(hero).toContain('<span class="cp-k">Deadline</span>');
-    expect(hero).toMatch(/<dl class="cp-keys">.*Format.*In person and online.*Ait Ourir.*Places.*40.*For.*Young people aged 18 to 30.*Language/s);
+    expect(hero).toMatch(/<dl class="cp-keys">.*Format.*In person and online.*Ait Ourir.*Places.*40.*Language/s);
+    expect(hero).not.toContain('Young people aged 18 to 30'); // no "For" card
     expect(html).toContain('<h2 id="cp-about" class="cp-h2">About this call</h2>');
     expect(html.match(/<span class="cp-tick"/g)).toHaveLength(2);
     expect(html).toContain('<span class="cp-k">Applications open</span>');

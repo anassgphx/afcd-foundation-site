@@ -40,7 +40,6 @@ export const ICO = {
   pin: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 17.5s5.5-5 5.5-9.3a5.5 5.5 0 1 0-11 0c0 4.3 5.5 9.3 5.5 9.3Z"/><circle cx="10" cy="8.2" r="2"/></svg>',
   people: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.5" cy="7" r="2.8"/><path d="M2.5 16.5c.4-3 2.4-4.6 5-4.6s4.6 1.6 5 4.6"/><path d="M13 4.6a2.6 2.6 0 0 1 0 5M14.6 11.9c1.6.6 2.6 2 2.9 4.6"/></svg>',
   globe: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="7.2"/><path d="M2.8 10h14.4M10 2.8c2 2 3 4.4 3 7.2s-1 5.2-3 7.2c-2-2-3-4.4-3-7.2s1-5.2 3-7.2Z"/></svg>',
-  user: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="6.8" r="3.2"/><path d="M3.8 17c.6-3.4 3-5.3 6.2-5.3s5.6 1.9 6.2 5.3"/></svg>',
   clock: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="7.2"/><path d="M10 6v4.2l2.8 1.8"/></svg>',
 };
 
@@ -53,7 +52,7 @@ export type ApplyPage = { call: typeof applyCalls.$inferSelect; version: typeof 
 
 /** What the page must show; any change makes Studio rebuild it (the marker is compared with the file on disk). */
 // TEMPLATE goes up when this page's markup changes, so every live application page is rebuilt once after a deploy
-const TEMPLATE = 17;
+const TEMPLATE = 18;
 export const pageMarker = (p: ApplyPage, now = new Date()) => `${p.call.id}:${p.call.rev}:${p.version?.number ?? 0}:${publicState(p.call, now) ?? 'none'}:${p.logo ?? '-'}:t${TEMPLATE}`;
 
 export async function livePages(db: DB): Promise<ApplyPage[]> {
@@ -83,11 +82,10 @@ export async function pageSource(db: DB, cfg: Config, p: ApplyPage, now = new Da
   // a small version is enough at 64px high, whatever the logo's shape (wide logos need up to ~240px across)
   const logoImg = logo ? `<img src="${esc(logo.src)}" srcset="${esc(logo.srcset)}" sizes="240px" alt="${esc(project?.name ? `${project.name} logo` : logo.alt)}" width="${logo.w}" height="${logo.h}" loading="lazy" decoding="async">`
     : '<img src="assets/brand/afcd-mark.png" alt="AFCD Foundation" width="256" height="256" loading="lazy" decoding="async">';
-  // the key facts under the title: what, where, how many, for whom, in which language (the editor's own values)
+  // the key facts under the title: what, where, how many, in which language (the editor's own values)
   const keys: [string, string, string][] = [];
   keys.push(['Format', `<span>${FORMAT[c.format] ?? esc(c.format)}</span>${c.location ? `<small>${esc(c.location)}</small>` : ''}`, ICO.pin]);
   if (c.places) keys.push(['Places', `<span>${c.places}</span>`, ICO.people]);
-  if (c.audience) keys.push(['For', `<span>${esc(c.audience)}</span>`, ICO.user]);
   keys.push(['Language', `<span>${LANGUAGE[c.language] ?? esc(c.language)}</span>`, ICO.globe]);
   const links = [pillar ? `<a href="${esc(pillar.publicFile)}">${esc(pillar.name)}</a>` : '', project ? `<a href="project-${esc(project.slug)}.html">${esc(project.name)}</a>` : ''].filter(Boolean);
   const para = (t: string) => t.split(/\n{2,}/).map((x) => x.trim()).filter(Boolean).map((x) => `<p>${esc(x).replace(/\n/g, '<br>')}</p>`).join('');

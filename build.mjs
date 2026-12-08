@@ -190,9 +190,9 @@ function markActive(html, active) {
 
 // ---------------------------------------------------------------- SEO
 // Canonical production domain. Preview builds (the default, e.g. GitHub Pages) are noindex so the
-// preview copy never competes with the real site. Use `npm run build:production` for afcdfoundation.com.
+// preview copy never competes with the real site. Use `npm run build:production` for afcdfoundation.org.
 // Studio settings may set the canonical domain and the environment; SITE_ENV (e.g. npm run build:production) still wins.
-const SITE = SETTINGS?.canonicalUrl || 'https://afcdfoundation.com/';
+const SITE = SETTINGS?.canonicalUrl || 'https://afcdfoundation.org/';
 const PRODUCTION = process.env.SITE_ENV ? process.env.SITE_ENV === 'production' : SETTINGS?.environment === 'production';
 const SITE_NAME = SETTINGS?.name || 'AFCD Foundation';
 const FORMS_ENDPOINT = (process.env.FORMS_ENDPOINT || '').trim().replace(/\/+$/, '');

@@ -58,7 +58,7 @@ export type Values = { [K in SiteCategory]: z.infer<(typeof SCHEMAS)[K]> };
 
 /** What the site shows today (build.mjs, src/partials, src/pages/contact.html). Publishing these changes nothing. */
 export const DEFAULTS: Values = {
-  general: { siteName: 'AFCD Foundation', canonicalUrl: 'https://afcdfoundation.com/', environment: 'preview' },
+  general: { siteName: 'AFCD Foundation', canonicalUrl: 'https://afcdfoundation.org/', environment: 'preview' },
   branding: { logoMediaId: null, logoLightMediaId: null, faviconMediaId: null, socialImageMediaId: null, socialImageAlt: '', themeColor: '#000000' },
   contact: {
     phone: '+212 663 618 536', generalEmail: 'contact@afcdteam.com', boardEmail: 'akaya@afcdteam.com',

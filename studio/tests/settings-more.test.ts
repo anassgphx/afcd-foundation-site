@@ -103,13 +103,13 @@ describe('domain & DNS checks', () => {
       a: async () => ['192.0.2.1'], aaaa: async () => { throw Object.assign(new Error('x'), { code: 'ENODATA' }); }, cname: async () => [],
       mx: async () => [{ exchange: 'mx.example.test', priority: 10 }],
       txt: async (host) => (host.startsWith('_dmarc.') ? [] : [['v=spf1 include:example.test ~all']]),
-      https: async () => ({ status: 301, location: 'https://www.afcdfoundation.com/', ms: 42 }),
+      https: async () => ({ status: 301, location: 'https://www.afcdfoundation.org/', ms: 42 }),
     });
     expect((await u.rev.get('/settings/domain')).body.last).toBeNull();
     const r = await u.seo.post('/settings/domain/check');
     expect(r.status).toBe(200);
     const web = r.body.groups.find((g: { id: string }) => g.id === 'website');
-    expect(web.title).toBe('afcdfoundation.com');
+    expect(web.title).toBe('afcdfoundation.org');
     expect(web.checks.find((c: { id: string }) => c.id === 'https')).toMatchObject({ ok: true, detail: expect.stringContaining('301') });
     const mail = r.body.groups.find((g: { id: string }) => g.id === 'mail:afcdteam.com');
     expect(mail.checks.find((c: { id: string }) => c.id === 'spf').ok).toBe(true);

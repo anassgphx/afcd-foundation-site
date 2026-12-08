@@ -1,12 +1,12 @@
 // The public website's address for everything Studio writes or checks (canonical links, JSON-LD, redirect pages,
-// audits, previews). It is the canonical domain published in Settings → General, or afcdfoundation.com before
+// audits, previews). It is the canonical domain published in Settings → General, or afcdfoundation.org before
 // settings are published. Read straight from seo_settings ('settings:general') so SEO code does not depend on the
 // Settings module's internals.
 import { eq } from 'drizzle-orm';
 import type { DB } from '../../db/client.ts';
 import { seoSettings } from '../../db/schema.ts';
 
-export const DEFAULT_SITE = 'https://afcdfoundation.com/';
+export const DEFAULT_SITE = 'https://afcdfoundation.org/';
 
 /** 'https://example.org' or 'https://example.org/path' → absolute, https/http only, always ending in '/'. */
 export function normSite(u?: unknown) {

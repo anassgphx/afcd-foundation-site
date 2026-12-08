@@ -105,7 +105,7 @@ function scanPage(root: string, file: string, pageUrl: (f: string) => string) {
 }
 
 /** Runs the build audit over every built page in `root`. */
-/** `site` is the canonical address pages should declare (Settings → General; afcdfoundation.com by default). */
+/** `site` is the canonical address pages should declare (Settings → General; afcdfoundation.org by default). */
 export function runBuildAudit(root: string, now = new Date(), site = DEFAULT_SITE): BuildAudit {
   const pageUrl = pageUrlFor(site);
   const all = readdirSync(root).filter((f) => /^[a-z0-9][a-z0-9-]*\.html$/.test(f)).sort();

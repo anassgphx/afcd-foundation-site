@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import { api } from './api.ts';
 
-const FALLBACK = { url: 'https://afcdfoundation.com/', host: 'afcdfoundation.com' };
+const FALLBACK = { url: 'https://afcdfoundation.org/', host: 'afcdfoundation.org' };
 let cached: Promise<typeof FALLBACK> | null = null;
 export function useSite() {
   const [s, setS] = useState(FALLBACK);

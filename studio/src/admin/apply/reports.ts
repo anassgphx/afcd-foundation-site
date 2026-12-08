@@ -1,5 +1,5 @@
-// AFCD Apply → reports to print or save as PDF (the browser's "Save as PDF"): a call's report from its Analytics, and
-// the programs report from Analytics across programs. Counts and summaries only; built in a hidden frame with text
+// AFCD Apply → the programs report from Analytics across programs, to print or save as PDF (the browser's "Save as
+// PDF"); a call's report (PDF, Word, Excel) is in reportKit.ts. Counts and summaries only; built in a hidden frame with text
 // nodes, like the single-application document.
 type El = (tag: string, text?: string, cls?: string) => HTMLElement;
 
@@ -35,7 +35,6 @@ export function printDocument(title: string, build: (el: El, body: HTMLElement) 
 }
 
 const pct = (n: number, of: number) => (of ? `${Math.round((n / of) * 100)}%` : '—');
-const fmt1 = (x: number | null | undefined) => (x === null || x === undefined ? '—' : Number.isInteger(x) ? String(x) : x.toFixed(1));
 
 export function header(el: El, body: HTMLElement, title: string, sub: string, right: string[]) {
   const h = el('header'); const l = el('div'); l.append(el('h1', title), el('div', sub, 'sub'));
@@ -50,39 +49,6 @@ export function countTable(el: El, body: HTMLElement, rows: { label: string; n: 
   const th = el('thead'); th.append(hr); const tb = el('tbody'); const max = Math.max(1, ...rows.map((r) => r.n));
   for (const r of rows) { const tr = el('tr'); const bar = el('span', undefined, 'bar'); bar.style.width = `${Math.round((r.n / max) * 120)}px`; const bc = el('td'); bc.append(bar); tr.append(el('td', r.label), bc, el('td', String(r.n), 'n'), el('td', pct(r.n, of), 'n')); tb.append(tr); }
   t.append(th, tb); body.append(t);
-}
-
-// ---------------------------------------------------------------- a call
-type Q = { key: string; label: string; page?: string; removed?: boolean; answered: number; missing: number; chart: string; multi?: boolean;
-  buckets?: { value: string; label: string; n: number }[]; other?: number; min?: number | null; max?: number | null; mean?: number | null; median?: number | null;
-  months?: { month: string; n: number }[]; top?: { value: string; n: number }[]; distinct?: number };
-export type CallReportData = { total: number; everyone: number; drafts: number; byStatus: Record<string, number>; byEligibility: Record<string, number>; byLang: Record<string, number>;
-  perDay: { day: string; n: number }[]; decided: number; acceptance: number | null; score: { mean: number | null; n: number }; questions: Q[] };
-
-export function callReport(call: { title: string; reference: string; status: string; opens: string; closes: string; places: number | null }, d: CallReportData,
-  filters: string[], names: { stage: Record<string, string>; elig: Record<string, string>; lang: Record<string, string> }) {
-  printDocument(`${call.reference} report`, (el, body) => {
-    header(el, body, call.title, `${call.reference} · ${call.status} · opens ${call.opens} · deadline ${call.closes}`, ['Applications report']);
-    if (filters.length) body.append(el('p', `Filtered: ${filters.join(' · ')} (${d.total} of ${d.everyone} applications).`, 'note'));
-    kpis(el, body, [['Applications', String(d.total)], ['Started, not submitted', String(d.drafts)], ['Selected', `${d.byStatus.selected ?? 0}${call.places ? ` of ${call.places}` : ''}`],
-      ['Acceptance', d.acceptance === null ? '—' : `${Math.round(d.acceptance * 100)}%`], ['Eligible', pct(d.byEligibility.eligible ?? 0, d.total)], ['Mean score', d.score.mean === null ? '—' : d.score.mean.toFixed(1)],
-      ['Days with applications', String(d.perDay.length)], ['Busiest day', d.perDay.length ? (() => { const b = d.perDay.reduce((a, x) => (x.n > a.n ? x : a)); return `${b.day} (${b.n})`; })() : '—']]);
-    body.append(el('h2', 'Where applications are'));
-    countTable(el, body, Object.entries(names.stage).map(([k, l]) => ({ label: l, n: d.byStatus[k] ?? 0 })).filter((r) => r.n), d.total, 'Stage');
-    body.append(el('h2', 'Eligibility and language'));
-    countTable(el, body, Object.entries(names.elig).map(([k, l]) => ({ label: l, n: d.byEligibility[k] ?? 0 })), d.total, 'Eligibility');
-    countTable(el, body, Object.entries(d.byLang).map(([k, n]) => ({ label: names.lang[k] ?? k, n })), d.total, 'Form language');
-    body.append(el('h2', 'Answers, question by question'));
-    for (const q of d.questions) {
-      const box = el('div', undefined, 'q');
-      box.append(el('h3', `${q.label}${q.removed ? ' (removed from the form)' : ''}`), el('div', `${q.answered} answered${q.missing ? ` · ${q.missing} without an answer` : ''}${q.multi ? ' · several answers possible, so shares can add up to more than 100%' : ''}`, 'note'));
-      body.append(box);
-      if (q.chart === 'bars' && q.buckets) countTable(el, box, [...q.buckets, ...(q.other ? [{ value: '_other', label: 'Other answers', n: q.other }] : [])], q.answered);
-      else if (q.chart === 'histogram') { const t = el('table'); const tr = el('tr'); for (const [k, v] of [['Lowest', q.min], ['Mean', q.mean], ['Median', q.median], ['Highest', q.max]] as const) { const td = el('td'); td.append(el('b', fmt1(v)), el('div', k, 'note')); tr.append(td); } t.append(tr); box.append(t); }
-      else if (q.chart === 'months' && q.months) countTable(el, box, q.months.map((m) => ({ label: m.month, n: m.n })), q.answered, 'Month');
-      else if (q.chart === 'top' && q.top) { countTable(el, box, q.top.map((x) => ({ label: x.value, n: x.n })), q.answered, `Most frequent (${q.distinct} different)`); }
-    }
-  });
 }
 
 // ---------------------------------------------------------------- programs

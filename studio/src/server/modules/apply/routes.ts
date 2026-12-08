@@ -25,6 +25,7 @@ import { applyGuard, scopeOf } from './access.ts';
 import * as A from './access.ts';
 import { callAnalytics, callAnswers, callCross, overviewTrends, programAnalytics } from './analytics.ts';
 import { filePath } from './files.ts';
+import * as REP from './report.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { HTTPException } from 'hono/http-exception';
 import { can } from '../../rbac.ts';
@@ -250,6 +251,23 @@ export function registerApplyMessageRoutes(api: Hono<Env>) {
   api.post('/apply/calls/:id/analytics', perm('apply.submission.read'), async (c) => c.json(await callAnalytics(c.var.db, c.req.param('id'), await body(c))));
   api.post('/apply/calls/:id/analytics/cross', perm('apply.submission.read'), async (c) => c.json(await callCross(c.var.db, c.req.param('id'), await body(c))));
   api.post('/apply/calls/:id/analytics/answers', perm('apply.submission.read'), async (c) => c.json(await callAnswers(c.var.db, c.req.param('id'), await body(c))));
+  // the call's report: the dataset for PDF and Word (put together in the browser), or the Excel workbook. Including
+  // applicants' answers needs the export permission; every report is recorded in the audit log
+  api.post('/apply/calls/:id/report', perm('apply.submission.read'), async (c) => {
+    const format = c.req.query('format') === 'docx' ? 'docx' : 'pdf';
+    const d = await REP.reportData(c.var.db, actor(c), c.req.param('id'), await body(c), can(requireUser(c).role, 'apply.export'));
+    await REP.recordReport(c.var.db, actor(c), d, format);
+    c.header('Cache-Control', 'private, no-store');
+    return c.json({ ...d, method: REP.METHOD(d) });
+  });
+  api.post('/apply/calls/:id/report.xlsx', perm('apply.submission.read'), async (c) => {
+    const d = await REP.reportData(c.var.db, actor(c), c.req.param('id'), await body(c), can(requireUser(c).role, 'apply.export'));
+    const x = REP.reportXlsx(d);
+    await REP.recordReport(c.var.db, actor(c), d, 'xlsx');
+    c.header('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); c.header('Cache-Control', 'private, no-store'); c.header('X-Content-Type-Options', 'nosniff');
+    c.header('Content-Disposition', `attachment; filename="${x.filename}"`);
+    return c.body(new Uint8Array(x.bytes));
+  });
   // participants: the selected applicants (and the waiting list), to export or print; printing is recorded like an export
   api.get('/apply/calls/:id/participants', perm('apply.submission.read'), async (c) => c.json(await P.participants(c.var.db, c.req.param('id'))));
   api.post('/apply/calls/:id/participants/printed', perm('apply.submission.read'), perm('apply.export'), async (c) => c.json(await P.recordPrint(c.var.db, actor(c), c.req.param('id'), await body(c))));

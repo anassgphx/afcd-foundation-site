@@ -3,9 +3,8 @@
 // it to that one shared filter, so every chart updates together; clicking it again takes it out. "Open these
 // applications" shows exactly the same set in the Applicants table. Only counts reach the browser here.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { api, post, ApiError } from '../api.ts';
-import { callReport, type CallReportData } from './reports.ts';
-import { CALL_STATUS } from './shared.tsx';
+import { post, ApiError } from '../api.ts';
+import { ReportDialog } from './ReportDialog.tsx';
 import { Icon, navigate } from '../ui.tsx';
 import { StatusBadge } from './badges.tsx';
 import { BAR, ELIGIBILITY_STATES, STAGES, type StageKey } from '../../server/modules/apply/stages.ts';
@@ -58,6 +57,7 @@ export function CallAnalytics({ callId }: { callId: string }) {
   // card extras: one question split by another, and the written answers of a text question
   const [splits, setSplits] = useState<Record<string, string | null>>({});
   const [reading, setReading] = useState<CardQ | null>(null);
+  const [reporting, setReporting] = useState(false);
   const modeOf = (q: Q): 'pie' | 'bars' => (!pieable(q) ? 'bars' : modes[q.key] ?? (q.chart === 'bars' && q.buckets.length <= 8 ? 'pie' : 'bars'));
   useEffect(() => {
     const n = ++seq.current; setBusy(true);
@@ -94,15 +94,6 @@ export function CallAnalytics({ callId }: { callId: string }) {
     return `${name}: ${Array.isArray(l.value) ? l.value.map(lab).join(' or ') : l.value}`;
   };
 
-  async function printReport() {
-    if (!data) return;
-    try {
-      const c = await api<{ title: string; reference: string; status: string; opensAt: string | null; closesAt: string | null; timeZone: string; places: number | null }>(`/apply/calls/${callId}`);
-      const when = (x: string | null) => (x ? new Intl.DateTimeFormat('en-GB', { timeZone: c.timeZone, dateStyle: 'medium' }).format(new Date(x)) : 'not set');
-      callReport({ title: c.title, reference: c.reference, status: CALL_STATUS[c.status] ?? c.status, opens: when(c.opensAt), closes: when(c.closesAt), places: c.places }, data as unknown as CallReportData,
-        filter.all.map(chipText), { stage: Object.fromEntries(STAGE_LIST), elig: Object.fromEntries(ELIG), lang: LANG });
-    } catch (e) { setErr(errText(e)); }
-  }
   if (err && !data) return <section className="card an-pad"><div className="notice n-warn"><div>{err}</div></div></section>;
   if (!data) return <section className="card an-pad"><div className="an-skel">{[0, 1, 2, 3].map((i) => <div key={i} className="skeleton" style={{ height: i ? 160 : 70 }} />)}</div></section>;
   const d = data, filtered = filter.all.length > 0;
@@ -114,9 +105,9 @@ export function CallAnalytics({ callId }: { callId: string }) {
         <span className="an-chips">{filter.all.map((l) => <button key={l.key} type="button" className="an-chip" onClick={() => setLeaf(l.key, null)} title="Remove this filter">{chipText(l)}<Icon n="x" width={12} height={12} /></button>)}</span>
         <button type="button" className="an-link" onClick={() => setFilter({ all: [] })}>Clear all</button>
         <span className="an-sp" />
-        <button type="button" className="btn btn-sm" onClick={printReport}>Report (PDF)</button>
+        <button type="button" className="btn btn-sm" onClick={() => setReporting(true)}>Report…</button>
         <button type="button" className="btn btn-sm btn-primary" onClick={openInTable}>Open these applications</button>
-      </> : <><span className="an-hint">Click any bar or value to filter every chart by it.</span><span className="an-sp" /><button type="button" className="btn btn-sm" onClick={printReport}>Report (PDF)</button></>}
+      </> : <><span className="an-hint">Click any bar or value to filter every chart by it.</span><span className="an-sp" /><button type="button" className="btn btn-sm" onClick={() => setReporting(true)} title="PDF, Word or Excel">Report…</button></>}
     </div>
     {err && <div className="notice n-warn" role="alert"><div>{err}</div></div>}
 
@@ -178,6 +169,7 @@ export function CallAnalytics({ callId }: { callId: string }) {
       </section>)}
       {!d.questions.length && <section className="card an-card an-wide"><p className="muted">This call’s form has no published questions yet.</p></section>}
     </div>
+    {reporting && <ReportDialog callId={callId} filter={filter} filterText={filter.all.map(chipText)} onClose={() => setReporting(false)} />}
     {reading && <AnswersDialog callId={callId} filter={filter as never} q={reading} onClose={() => setReading(null)} />}
   </div>;
 }

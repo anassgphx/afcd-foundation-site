@@ -42,7 +42,8 @@ export function registerMailingRoutes(api: Hono<Env>) {
   api.post('/mailing/import', perm('mailing.manage'), async (c) => c.json(await MS.importCsv(c.var.db, c.var.cfg, me(c), await c.req.json(), clientIp(c))));
 
   // campaigns
-  api.get('/mailing/campaigns', perm('mailing.read'), async (c) => c.json(await CP.list(c.var.db)));
+  api.get('/mailing/campaigns', perm('mailing.read'), async (c) => c.json(await CP.list(c.var.db, c.req.query())));
+  api.post('/mailing/campaigns/bulk', perm('mailing.manage'), async (c) => c.json(await CP.bulk(c.var.db, me(c), await c.req.json())));
   api.post('/mailing/campaigns', perm('mailing.manage'), async (c) => c.json(await CP.create(c.var.db, me(c), await c.req.json())));
   api.post('/mailing/audience', perm('mailing.read'), async (c) => {
     const b = await c.req.json().catch(() => ({})) as { langs?: unknown; tags?: unknown };
@@ -69,6 +70,15 @@ export function registerMailingRoutes(api: Hono<Env>) {
   });
   api.put('/mailing/campaigns/:id', perm('mailing.manage'), async (c) => c.json(await CP.save(c.var.db, me(c), c.req.param('id'), await c.req.json())));
   api.delete('/mailing/campaigns/:id', perm('mailing.manage'), async (c) => { await CP.remove(c.var.db, me(c), c.req.param('id')); return c.json({ ok: true }); });
+  api.patch('/mailing/campaigns/:id', perm('mailing.manage'), async (c) => c.json(await CP.rename(c.var.db, me(c), c.req.param('id'), await c.req.json())));
+  api.post('/mailing/campaigns/:id/archive', perm('mailing.manage'), async (c) => c.json(await CP.archive(c.var.db, me(c), c.req.param('id'), true)));
+  api.post('/mailing/campaigns/:id/unarchive', perm('mailing.manage'), async (c) => c.json(await CP.archive(c.var.db, me(c), c.req.param('id'), false)));
+  api.get('/mailing/campaigns/:id/results.csv', perm('mailing.manage'), async (c) => {
+    const r = await CP.exportResults(c.var.db, me(c), c.req.param('id'), clientIp(c));
+    c.header('Content-Type', 'text/csv; charset=utf-8'); c.header('Cache-Control', 'no-store');
+    c.header('Content-Disposition', `attachment; filename="afcd-campaign-${r.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'results'}-${new Date().toISOString().slice(0, 10)}.csv"`);
+    return c.body(r.csv);
+  });
   api.post('/mailing/campaigns/:id/duplicate', perm('mailing.manage'), async (c) => c.json(await CP.duplicate(c.var.db, me(c), c.req.param('id'))));
   api.get('/mailing/campaigns/:id/preview', perm('mailing.read'), async (c) => c.json(await CP.preview(c.var.db, c.var.cfg, c.req.param('id'), c.req.query('lang') ?? 'en')));
   api.get('/mailing/campaigns/:id/recipients', perm('mailing.read'), async (c) => c.json(await CP.recipients(c.var.db, c.req.param('id'), c.req.query())));

@@ -313,3 +313,33 @@
 .nl-imp-main b { font-size: 30px; letter-spacing: -.03em; grid-row: span 2; } .nl-imp-main small { grid-column: 2; overflow-wrap: anywhere; }
 .nl-imp-rest { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; font-size: 13px; color: var(--ink-2); }
 .nl-imp-rest li::before { content: '•'; color: var(--faint); margin-right: 8px; } .nl-imp-rest li.bad { color: var(--bad); }
+
+/* ================= Campaigns list ================= */
+.nl-st.c-archived { background: var(--canvas); color: var(--muted); }
+.nl-camps td { vertical-align: middle; }
+.nl-camps .num { text-align: right; font-variant-numeric: tabular-nums; }
+.nl-ccell { min-width: 220px; max-width: 360px; }
+.nl-ccell .nl-link b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nl-ccell .nl-link small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 340px; }
+.nl-camps .nl-lang-tag + .nl-lang-tag { margin-left: 4px; }
+.nl-when { white-space: nowrap; } .nl-when b { display: block; font-weight: 500; font-size: 12.5px; } .nl-when small { color: var(--muted); font-size: 12px; }
+.nl-deliv { min-width: 170px; } .nl-deliv .nl-progress { display: block; width: 100%; max-width: 180px; margin-bottom: 4px; }
+.nl-deliv small { font-size: 12px; color: var(--muted); white-space: nowrap; } .nl-deliv small b { color: var(--ink); } .nl-deliv .bad { color: var(--bad); }
+.nl-row-actions { width: 1%; white-space: nowrap; text-align: right; }
+.nl-row-actions > * { vertical-align: middle; }
+.nl-quick { display: inline-flex; gap: 2px; margin-right: 2px; opacity: 0; transition: opacity .12s; }
+.nl-camps tr:hover .nl-quick, .nl-camps tr:focus-within .nl-quick { opacity: 1; }
+.nl-quick .icon-btn { width: 30px; height: 30px; padding: 0; display: inline-grid; place-items: center; } .nl-quick svg { width: 15px; height: 15px; }
+@media (hover: none) { .nl-quick { opacity: 1; } }
+/* preview dialog */
+.nl-pvd { display: grid; grid-template-rows: auto 1fr; min-height: 0; flex: 1; }
+.modal > .nl-pvd { overflow: hidden; }
+.nl-pvd-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 16px; border-bottom: 1px solid var(--line); }
+.nl-pvd-bar .seg button { display: inline-flex; align-items: center; gap: 5px; } .nl-pvd-bar svg { width: 14px; height: 14px; }
+.nl-pvd .nl-pv-stage { overflow: auto; min-height: 0; } .nl-pvd .nl-pv-stage iframe { height: 100%; min-height: 560px; }
+@media (max-width: 720px) {
+  .nl-camps .nl-ccell { min-width: 0; max-width: 150px; }
+  .nl-camps .nl-ccell .nl-link small { max-width: 140px; }
+  .nl-camps th, .nl-camps td { padding-left: 8px; padding-right: 8px; }
+  .nl-camps .nl-quick { display: none; }
+}

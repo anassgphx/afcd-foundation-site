@@ -30,13 +30,13 @@ export type Block =
 export type Version = { subject: string; preheader: string; heading: string; body: string; buttonLabel: string; buttonUrl: string; blocks?: Block[] };
 type Stats = { total: number; queued: number; sending: number; sent: number; failed: number; skipped: number; cancelled: number; bounced: number };
 type Check = { key: string; label: string; ok: boolean; required: boolean; detail: string };
-export type Campaign = { id: string; title: string; status: 'draft' | 'scheduled' | 'sending' | 'sent' | 'cancelled'; content: Partial<Record<Lang, Version>>; audience: { langs: Lang[]; tags: string[] };
+export type Campaign = { id: string; title: string; status: 'draft' | 'scheduled' | 'sending' | 'sent' | 'cancelled' | 'archived'; content: Partial<Record<Lang, Version>>; audience: { langs: Lang[]; tags: string[] };
   scheduledAt: string | null; scheduledLocal: string | null; startedAt: string | null; finishedAt: string | null; updatedAt: string; versions: Lang[]; problems: string[]; stats: Stats;
   audienceCount?: { total: number; byLang: Record<Lang, number> }; checks?: Check[]; report?: { unsubscribes: number } | null };
 type Queue = { queued: number; failedThisWeek: number; sentLast24h: number; pace: { perMinute: number; perDay: number }; mailReady: boolean; etaMinutes: number };
 type Item = { source: Src; refId: string; title: string; text: string; meta: string; url: string; mediaId: string | null; alt: string; date: string; thumb?: string };
 const SRC_LABEL: Record<Src, string> = { news: 'News & Stories', event: 'Events', call: 'Open calls', opportunity: 'Opportunities', publication: 'Publications' };
-const C_LABEL: Record<Campaign['status'], string> = { draft: 'Draft', scheduled: 'Scheduled', sending: 'Sending', sent: 'Sent', cancelled: 'Stopped' };
+const C_LABEL: Record<Campaign['status'], string> = { draft: 'Draft', scheduled: 'Scheduled', sending: 'Sending', sent: 'Sent', cancelled: 'Stopped', archived: 'Archived' };
 const EMPTY: Version = { subject: '', preheader: '', heading: '', body: '', buttonLabel: '', buttonUrl: '', blocks: [] };
 const morocco = (local: string | null) => (local ? `${new Date(`${local}:00Z`).toLocaleString('en-GB', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })} Morocco time` : '');
 
@@ -98,6 +98,12 @@ export function CampaignEditor({ id, MailNotice, Delivery }: { id: string; MailN
   }).catch((e) => toast(e.message, true)), [id]);
   useEffect(() => { load(); api<{ facets: { tags: { tag: string }[] }; queue: Queue }>('/mailing/overview').then((o) => { setTags(o.facets.tags.map((t) => t.tag)); setMail(o.queue); }).catch(() => undefined); }, [load]);
   const editable = c?.status === 'draft' && can('mailing.manage');
+  const askedToSend = useRef(new URLSearchParams(location.search).get('send') === '1');
+  useEffect(() => {
+    if (!askedToSend.current || c?.status !== 'draft' || !can('mailing.send')) return;
+    askedToSend.current = false; setDialog('send');
+    const u = new URL(location.href); u.searchParams.delete('send'); history.replaceState(history.state, '', u);
+  }, [c?.status]);
 
   // autosave drafts; afterwards refresh the checklist
   useEffect(() => {
@@ -134,7 +140,7 @@ export function CampaignEditor({ id, MailNotice, Delivery }: { id: string; MailN
 
   if (!c || !draft) return <div className="card"><Loading /></div>;
   const rtl = lang === 'ar';
-  const sentLike = c.status !== 'draft';
+  const sentLike = c.status === 'sending' || c.status === 'sent' || c.status === 'cancelled' || !!c.startedAt;   // an archived draft that never went out has no report
   const toggleAud = (k: 'langs' | 'tags', x: string) => { const cur = draft.audience[k] as string[]; setDraft({ ...draft, audience: { ...draft.audience, [k]: cur.includes(x) ? cur.filter((y) => y !== x) : [...cur, x] } }); };
 
   return <div className="nl-page nl-editor">

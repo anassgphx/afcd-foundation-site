@@ -1,0 +1,16 @@
+.rpd { display: grid; gap: 18px; }
+.rpd fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 10px; min-width: 0; }
+.rpd legend { padding: 0; margin-bottom: 8px; font-size: var(--fs-sm); font-weight: 600; color: var(--ink); }
+.rpd-formats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 720px) { .rpd-formats { grid-template-columns: 1fr; } }
+.rpd-format { position: relative; display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: start; padding: 12px; border: 1px solid var(--line-strong); border-radius: var(--r-sm); cursor: pointer; background: var(--surface); transition: border-color .15s, box-shadow .15s; }
+.rpd-format:hover { border-color: var(--ink-2); }
+.rpd-format.on { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
+.rpd-format input { position: absolute; opacity: 0; pointer-events: none; }
+.rpd-format:has(input:focus-visible) { box-shadow: var(--focus); }
+.rpd-ic { display: grid; place-items: center; width: 38px; height: 44px; border-radius: 6px; font-size: 10.5px; font-weight: 700; letter-spacing: .04em; color: #fff; }
+.rpd-pdf { background: #B42318; } .rpd-docx { background: #1D4ED8; } .rpd-xlsx { background: #166534; }
+.rpd-txt { display: grid; gap: 3px; min-width: 0; } .rpd-txt b { font-size: var(--fs-md); } .rpd-txt small { font-size: 12px; line-height: 1.45; color: var(--muted); }
+.rpd-sub { display: block; margin: 2px 0 0; font-size: 12px; line-height: 1.45; color: var(--muted); }
+.rpd-err { margin: 0; font-size: 12px; color: var(--bad); }
+.rpd-answers { padding: 10px 12px; border-radius: var(--r-sm); background: var(--sunken); border: 1px solid var(--line); }

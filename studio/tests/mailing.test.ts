@@ -411,3 +411,60 @@ describe('easy import, filters and dashboard', () => {
     expect(x).toMatchObject({ joined30: 2, left30: 1, net30: 1, signups30: 2, confirmed30: 1, confirmRate: 50, subscribedNow: 2 });
   });
 });
+
+// ---------------------------------------------------------------- Campaigns list: filters, rename, archive, bulk, export
+describe('campaigns list and actions', () => {
+  const make = async (title: string, subject: string, extra: Record<string, unknown> = {}) => {
+    const c = (await admin.post('/mailing/campaigns', { title })).body;
+    await admin.put(`/mailing/campaigns/${c.id}`, { title, content: { en: { subject, blocks: [{ id: 't', type: 'text', text: 'A fake message for the list test.' }] }, ...extra }, audience: { langs: [], tags: [] } });
+    return c.id as string;
+  };
+  it('searches, filters by status and language, and counts each status', async () => {
+    await h.db.insert(newsletterSubscribers).values({ email: 'r@example.org', status: 'subscribed', consentAt: new Date(), confirmedAt: new Date() });
+    const a = await make('Newsletter · December', 'Our December news');
+    await make('Open call', 'Applications are open', { ar: { subject: 'الترشيحات مفتوحة', blocks: [{ id: 'x', type: 'text', text: 'نص تجريبي' }] } });
+    const sentId = await make('Launch', 'We launched'); await admin.post(`/mailing/campaigns/${sentId}/send`, {}); await run();
+    let l = (await admin.get('/mailing/campaigns')).body;
+    expect(l.counts).toMatchObject({ draft: 2, sent: 1, active: 3, archived: 0 });
+    expect(l.rows.find((r: any) => r.id === a)).toMatchObject({ subject: 'Our December news', audienceSize: 1, versions: ['en'] });
+    expect(l.rows.find((r: any) => r.id === sentId)).toMatchObject({ status: 'sent', audienceSize: 1, report: { unsubscribes: 0 } });
+    expect((await admin.get('/mailing/campaigns?q=applications')).body.rows.map((r: any) => r.title)).toEqual(['Open call']);
+    expect((await admin.get('/mailing/campaigns?lang=ar')).body.rows.map((r: any) => r.title)).toEqual(['Open call']);
+    expect((await admin.get('/mailing/campaigns?status=sent')).body.rows.map((r: any) => r.title)).toEqual(['Launch']);
+    expect((await admin.get('/mailing/campaigns?sort=title')).body.rows.map((r: any) => r.title)).toEqual(['Launch', 'Newsletter · December', 'Open call']);
+  });
+
+  it('renames, archives and restores to the earlier status, and keeps sent campaigns from deletion', async () => {
+    await h.db.insert(newsletterSubscribers).values({ email: 'r@example.org', status: 'subscribed', consentAt: new Date(), confirmedAt: new Date() });
+    const d = await make('Draft one', 'Draft subject');
+    const s = await make('Sent one', 'Sent subject'); await admin.post(`/mailing/campaigns/${s}/send`, {}); await run();
+    expect((await ed.raw('PATCH', `/mailing/campaigns/${d}`, { title: 'x' })).status).toBe(403);
+    expect((await admin.raw('PATCH', `/mailing/campaigns/${s}`, { title: 'Sent one (final)' })).body.title).toBe('Sent one (final)');
+    expect((await admin.post(`/mailing/campaigns/${s}/archive`)).body.status).toBe('archived');
+    expect((await admin.post(`/mailing/campaigns/${d}/archive`)).body.status).toBe('archived');
+    let l = (await admin.get('/mailing/campaigns')).body;
+    expect(l.rows).toHaveLength(0); expect(l.counts.archived).toBe(2);
+    expect((await admin.get('/mailing/campaigns?status=archived')).body.rows).toHaveLength(2);
+    expect((await admin.raw('DELETE', `/mailing/campaigns/${s}`)).status).toBe(409);   // it was sent: a record
+    expect((await admin.post(`/mailing/campaigns/${s}/unarchive`)).body.status).toBe('sent');
+    expect((await admin.post(`/mailing/campaigns/${d}/unarchive`)).body.status).toBe('draft');
+    // bulk: deletes only drafts, says why others were skipped; duplicates make new drafts
+    const r = (await admin.post('/mailing/campaigns/bulk', { ids: [d, s], action: 'delete' })).body;
+    expect(r.done).toBe(1); expect(r.skipped).toEqual([expect.objectContaining({ id: s })]);
+    expect((await admin.post('/mailing/campaigns/bulk', { ids: [s], action: 'duplicate' })).body.done).toBe(1);
+    l = (await admin.get('/mailing/campaigns')).body;
+    expect(l.rows.map((x: any) => [x.title, x.status]).sort((p: string[], q: string[]) => p[0].localeCompare(q[0]))).toEqual([['Sent one (final)', 'sent'], ['Sent one (final) (copy)', 'draft']]);
+    expect((await ed.post('/mailing/campaigns/bulk', { ids: [s], action: 'archive' })).status).toBe(403);
+  });
+
+  it('exports per-recipient results for managers only, and logs it without addresses', async () => {
+    await h.db.insert(newsletterSubscribers).values({ email: 'one@example.org', status: 'subscribed', consentAt: new Date(), confirmedAt: new Date() });
+    const s = await make('Export me', 'Results'); await admin.post(`/mailing/campaigns/${s}/send`, {}); await run();
+    const res = await h.app.request(`/studio/api/mailing/campaigns/${s}/results.csv`, { headers: { Cookie: admin.cookie } });
+    expect(res.status).toBe(200); expect(res.headers.get('content-disposition')).toContain('afcd-campaign-export-me');
+    const csv = await res.text(); expect(csv).toContain('email,language,result'); expect(csv).toContain('one@example.org,en,sent');
+    expect((await h.app.request(`/studio/api/mailing/campaigns/${s}/results.csv`, { headers: { Cookie: ed.cookie } })).status).toBe(403);
+    const [log] = (await h.db.select().from(auditLog)).filter((x) => x.action === 'mailing.campaign_export');
+    expect(log.summary).toContain('1 recipient'); expect(JSON.stringify(log)).not.toContain('one@example.org');
+  });
+});

@@ -359,7 +359,10 @@ export function SecurityPanel({ c, perms }: { c: Cat; perms: Perms }) {
 }
 
 // ---------------------------------------------------------------- Backups
-type Backups = { supported: boolean; backups: { name: string; bytes: number; createdAt: string; kind: 'studio' | 'manual' }[]; folder: string; covers: string; restore: string };
+type Backups = { supported: boolean; backups: { name: string; bytes: number; createdAt: string; kind: 'studio' | 'manual' | 'server'; parts?: Record<string, number> }[]; server: { keepDays: number; schedule: string; updatedAt: string | null } | null; folder: string; covers: string; restore: string };
+const PART_LABEL: Record<string, string> = { 'db.dump': 'database', 'data.tgz': 'files and settings', 'site-content.tgz': 'website content' };
+const backupKind = (b: Backups['backups'][number]) => b.kind === 'studio' ? 'Made by Studio' : b.kind === 'manual' ? 'Folder copy made by hand'
+  : `Server backup · ${Object.keys(b.parts ?? {}).map((p) => PART_LABEL[p] ?? p).join(', ') || 'database'}`;
 export function BackupsPanel({ c, perms }: { c: Cat; perms: Perms }) {
   const { d, err, reload } = useFacts<Backups>(perms.admin ? '/settings/backups' : null);
   const toast = useToast(); const [busy, setBusy] = useState(false); const [drop, setDrop] = useState<string | null>(null);
@@ -379,15 +382,16 @@ export function BackupsPanel({ c, perms }: { c: Cat; perms: Perms }) {
         {d?.supported && <button className="btn btn-sm btn-primary" id="set-backup" disabled={busy} onClick={make}><Icon n="archive" />{busy ? 'Backing up…' : 'Back up now'}</button>}
       </PanelHead>
       {!d ? <Loading err={err} /> : <>
-        {!d.supported && <div className="notice n-info"><Icon n="alert" /><span>Studio uses a PostgreSQL server: back it up with pg_dump on that server.</span></div>}
+        {d.server ? <div className="notice n-info"><Icon n="clock" /><span>Automatic: {d.server.schedule.charAt(0).toLowerCase() + d.server.schedule.slice(1)}, the server backs up Studio. The last {d.server.keepDays} days are kept.</span></div>
+          : !d.supported && <div className="notice n-info"><Icon n="alert" /><span>Studio uses a PostgreSQL server: back it up with pg_dump on that server.</span></div>}
         <div className={`notice ${latest && Date.now() - new Date(latest.createdAt).getTime() < 7 * 86400_000 ? 'n-ok' : 'n-warn'}`}><Icon n={latest ? 'checkcircle' : 'alert'} /><span>{latest ? `Latest backup ${ago(latest.createdAt)} (${fmtDate(latest.createdAt)})` : 'No backup found.'}</span></div>
         <div className="set-card">
           {d.backups.length ? <table className="set-table"><thead><tr><th>Backup</th><th>Made</th><th>Size</th><th><span className="sr-only">Actions</span></th></tr></thead>
-            <tbody>{d.backups.map((b) => <tr key={b.name}><td><span className="mono">{b.name}</span><br /><small className="muted">{b.kind === 'studio' ? 'Made by Studio' : 'Folder copy made by hand'}</small></td><td>{fmtDate(b.createdAt)}</td><td>{fmtBytes(b.bytes)}</td>
+            <tbody>{d.backups.map((b) => <tr key={b.name}><td><span className="mono">{b.name}</span><br /><small className="muted">{backupKind(b)}</small></td><td>{fmtDate(b.createdAt)}</td><td>{fmtBytes(b.bytes)}</td>
               <td>{b.kind === 'studio' && <button className="btn btn-sm btn-ghost btn-danger" onClick={() => setDrop(b.name)} aria-label={`Delete ${b.name}`}><Icon n="x" /></button>}</td></tr>)}</tbody></table>
             : <p className="muted" style={{ margin: 0 }}>No backups yet.</p>}
         </div>
-        <div className="set-ro"><b>What a backup contains</b><p className="muted">{d.covers}</p><b>Restoring</b><p className="muted">{d.restore}</p><p className="muted">Studio backups are saved in {d.folder}. Keep a copy somewhere else too: a backup on the same disk does not protect against losing the disk.</p></div>
+        <div className="set-ro"><b>What a backup contains</b><p className="muted">{d.covers}</p><b>Restoring</b><p className="muted">{d.restore}</p><p className="muted">Backups are saved in {d.folder}. Keep a copy somewhere else too: a backup on the same disk does not protect against losing the disk.</p></div>
       </>}
       {drop && <Modal title="Delete backup" size="sm" onClose={() => setDrop(null)} footer={<><button className="btn" onClick={() => setDrop(null)}>Cancel</button><button className="btn btn-primary" onClick={() => remove(drop)}>Delete permanently</button></>}>
         <div className="modal-b"><p style={{ margin: 0 }}>Delete <span className="mono">{drop}</span>? This cannot be undone.</p></div></Modal>}

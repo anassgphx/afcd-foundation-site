@@ -134,14 +134,38 @@ export async function maintenance(db: DB) {
 // ---------------------------------------------------------------- Backups (embedded database only)
 const BACKUP = /^studio-db-(\d{8}-\d{6})\.tar\.gz$/;
 const backupDir = (cfg: Config) => resolve(cfg.dataDir, 'backups');
+// The server's nightly backups (deploy/studio/backup.sh): it writes data/server-backups.json, names, dates and sizes only
+const SERVER_NAME = /^\d{8}-\d{6}$/;
+const PARTS = ['db.dump', 'data.tgz', 'site-content.tgz'] as const;
+function serverBackups(cfg: Config) {
+  let j: { updatedAt?: unknown; keepDays?: unknown; schedule?: unknown; backups?: unknown };
+  try { j = JSON.parse(readFileSync(resolve(cfg.dataDir, 'server-backups.json'), 'utf8')); } catch { return null; }
+  const list = (Array.isArray(j.backups) ? j.backups : []).filter((b): b is { name: string; createdAt: string; bytes: number; parts?: Record<string, unknown> } =>
+    !!b && typeof b.name === 'string' && SERVER_NAME.test(b.name) && typeof b.createdAt === 'string' && !Number.isNaN(Date.parse(b.createdAt)) && Number.isFinite(b.bytes) && b.bytes >= 0);
+  return {
+    keepDays: Number.isInteger(j.keepDays) ? (j.keepDays as number) : 14,
+    schedule: typeof j.schedule === 'string' ? j.schedule.slice(0, 80) : 'Every night',
+    updatedAt: typeof j.updatedAt === 'string' && !Number.isNaN(Date.parse(j.updatedAt)) ? j.updatedAt : null,
+    backups: list.slice(0, 60).map((b) => ({ name: b.name, bytes: b.bytes, createdAt: new Date(b.createdAt), kind: 'server' as const,
+      parts: Object.fromEntries(PARTS.filter((p) => Number.isFinite(b.parts?.[p])).map((p) => [p, b.parts![p] as number])) })),
+  };
+}
 export function listBackups(cfg: Config) {
+  const server = serverBackups(cfg);
   const dir = backupDir(cfg);
   const files = existsSync(dir) ? readdirSync(dir).filter((f) => BACKUP.test(f)).map((f) => ({ name: f, bytes: statSync(join(dir, f)).size, createdAt: statSync(join(dir, f)).mtime, kind: 'studio' as const })) : [];
   // copies of the database folder made by hand before migrations (studio/.data/pg-before-…)
   const manual = existsSync(cfg.dataDir) ? readdirSync(cfg.dataDir).filter((f) => /^pg-before-[\w-]+$/.test(f)).map((f) => ({ name: f, bytes: sizeOf(join(cfg.dataDir, f)).bytes, createdAt: statSync(join(cfg.dataDir, f)).mtime, kind: 'manual' as const })) : [];
+  const backups = [...files, ...manual, ...(server?.backups ?? [])].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+  if (server) return {
+    supported: !cfg.databaseUrl, backups,
+    server: { keepDays: server.keepDays, schedule: server.schedule, updatedAt: server.updatedAt },
+    folder: '/srv/afcd-studio/backups on the server (readable by the server administrator only)',
+    covers: `${server.schedule}, the server saves the whole database (content, users, settings, history), Studio’s data folder (uploaded images, keys, the email password file) and the published website content. The last ${server.keepDays} days are kept.`,
+    restore: 'Restoring is done on the server by its administrator: the database from db.dump (pg_restore), the files from data.tgz and site-content.tgz.',
+  };
   return {
-    supported: !cfg.databaseUrl,
-    backups: [...files, ...manual].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()),
+    supported: !cfg.databaseUrl, backups, server: null,
     folder: 'studio/.data/backups',
     covers: 'The database only (content, users, settings, history). Uploaded images live in studio/.data/media and the SMTP password file in studio/.data: copy those folders as well.',
     restore: 'To restore: stop Studio, move studio/.data/pg aside, create an empty studio/.data/pg and unpack the archive into it (tar -xzf <file> -C studio/.data/pg), then start Studio.',

@@ -1,7 +1,7 @@
 // Types for lib/site-settings.mjs (used by AFCD Studio's tests).
 type Img = { src: string; w: number; h: number };
 export type SiteSettings = {
-  revision: string | null; name: string | null; canonicalUrl: string | null; environment: 'preview' | 'production' | null;
+  revision: string | null; name: string | null; canonicalUrl: string | null; environment: 'preview' | 'production' | null; analyticsId: string | null;
   tel: string | null; phone: string | null; general: string | null; board: string | null;
   social: Record<'facebook' | 'instagram' | 'linkedin' | 'x', string>;
   themeColor: '#000000' | '#FFFFFF' | null; logo: Img | null; logoLight: Img | null; favicon: Img | null; socialImage: (Img & { alt: string }) | null;

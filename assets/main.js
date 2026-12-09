@@ -1064,3 +1064,56 @@
   document.addEventListener('click', function (e) { if (menu.open && !menu.contains(e.target)) menu.open = false; });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && menu.open) { menu.open = false; menu.querySelector('summary').focus(); } });
 })();
+
+/* ---------- Google Analytics, only with consent (Studio → Settings → General → Measurement ID) ----------
+   Nothing runs unless the page carries <meta name="afcd-ga">. Analytics loads only after "Accept"; the choice is kept in
+   this browser and can be changed with "Cookie settings" in the footer. Declining removes Google Analytics cookies. */
+(function () {
+  var meta = document.querySelector('meta[name="afcd-ga"]'); if (!meta) return;
+  var id = meta.content; if (!/^G-[A-Z0-9]{4,16}$/.test(id)) return;
+  var KEY = 'afcd.consent', bar = null;
+  function get() { try { return localStorage.getItem(KEY); } catch (e) { return null; } }
+  function set(v) { try { localStorage.setItem(KEY, v); } catch (e) { /* storage off: ask again next time */ } }
+  function load() {
+    if (window.__afcdGa) return; window.__afcdGa = true;
+    window.dataLayer = window.dataLayer || [];
+    window.gtag = function () { window.dataLayer.push(arguments); };
+    window.gtag('js', new Date());
+    window.gtag('config', id, { anonymize_ip: true });
+    var s = document.createElement('script'); s.async = true; s.src = 'https://www.googletagmanager.com/gtag/js?id=' + encodeURIComponent(id);
+    document.head.appendChild(s);
+  }
+  function clearCookies() {
+    var host = location.hostname, parts = host.split('.'), domains = ['', host, '.' + host];
+    if (parts.length > 1) domains.push('.' + parts.slice(-2).join('.'));
+    document.cookie.split(';').forEach(function (c) {
+      var name = c.split('=')[0].trim(); if (!/^_ga/.test(name) && name !== '_gid' && name !== '_gat') return;
+      domains.forEach(function (d) { document.cookie = name + '=; Max-Age=0; path=/' + (d ? '; domain=' + d : ''); });
+    });
+  }
+  function close() { if (bar) { bar.remove(); bar = null; } }
+  function choose(v) {
+    var before = get(); set(v); close();
+    if (v === 'granted') load();
+    else { clearCookies(); if (before === 'granted' && window.__afcdGa) location.reload(); }
+  }
+  function show() {
+    if (bar) return;
+    bar = document.createElement('div');
+    bar.className = 'ck-bar'; bar.setAttribute('role', 'region'); bar.setAttribute('aria-label', 'Cookie consent');
+    bar.innerHTML = '<p class="ck-text"><b>Cookies for statistics.</b> With your consent we use Google Analytics to count visits and see which pages help people most. '
+      + 'Nothing is shared for advertising. <a href="/privacy-policy">Privacy Policy</a></p>'
+      + '<div class="ck-btns"><button type="button" class="ck-btn" data-ck="denied">Decline</button><button type="button" class="ck-btn ck-yes" data-ck="granted">Accept</button></div>';
+    bar.addEventListener('click', function (e) { var b = e.target.closest('[data-ck]'); if (b) choose(b.getAttribute('data-ck')); });
+    document.body.appendChild(bar);
+  }
+  // "Cookie settings" in the footer, to change the choice later
+  var legal = document.querySelector('#footer a[href*="privacy-policy"]');
+  if (legal && legal.parentNode) {
+    var btn = document.createElement('button'); btn.type = 'button'; btn.className = legal.className + ' ck-open'; btn.textContent = 'Cookie settings';
+    btn.addEventListener('click', show);
+    legal.parentNode.insertBefore(btn, legal.nextSibling);
+  }
+  var c = get();
+  if (c === 'granted') load(); else if (c !== 'denied') show();
+})();

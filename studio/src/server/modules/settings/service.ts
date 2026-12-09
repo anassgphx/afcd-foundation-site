@@ -33,6 +33,8 @@ export const SCHEMAS = {
     canonicalUrl: z.string().trim().max(120)
       .regex(/^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+\/$/i, 'Use the https address of the live site with a slash at the end, e.g. https://afcdfoundation.com/'),
     environment: z.enum(['preview', 'production']),
+    // Google Analytics 4: the site loads it only after a visitor accepts the cookie banner (assets/main.js). Empty = off.
+    analyticsId: z.string().trim().toUpperCase().max(20).refine((v) => v === '' || /^G-[A-Z0-9]{4,16}$/.test(v), 'Use the GA4 Measurement ID, e.g. G-AB12CD34EF, or leave it empty.').default(''),
   }).strict(),
   branding: z.object({
     logoMediaId: mediaId,
@@ -60,7 +62,7 @@ export type Values = { [K in SiteCategory]: z.infer<(typeof SCHEMAS)[K]> };
 
 /** What the site shows today (build.mjs, src/partials, src/pages/contact.html). Publishing these changes nothing. */
 export const DEFAULTS: Values = {
-  general: { siteName: 'AFCD Foundation', canonicalUrl: 'https://afcdfoundation.org/', environment: 'preview' },
+  general: { siteName: 'AFCD Foundation', canonicalUrl: 'https://afcdfoundation.org/', environment: 'preview', analyticsId: '' },
   branding: { logoMediaId: null, logoLightMediaId: null, faviconMediaId: null, socialImageMediaId: null, socialImageAlt: '', themeColor: '#000000' },
   contact: {
     phone: '+212 663 618 536', generalEmail: 'contact@afcdteam.com', boardEmail: 'akaya@afcdteam.com',
@@ -68,7 +70,7 @@ export const DEFAULTS: Values = {
   },
 };
 /** Fields only settings.admin may change (and restore). */
-export const ADMIN_FIELDS: Record<SiteCategory, string[]> = { general: ['canonicalUrl', 'environment'], branding: [], contact: [] };
+export const ADMIN_FIELDS: Record<SiteCategory, string[]> = { general: ['canonicalUrl', 'environment', 'analyticsId'], branding: [], contact: [] };
 
 export const isSiteCategory = (c: string): c is SiteCategory => (SITE_CATEGORIES as readonly string[]).includes(c);
 export const isHistoryCategory = (c: string): c is HistoryCategory => (HISTORY_CATEGORIES as readonly string[]).includes(c);
@@ -166,7 +168,7 @@ export async function restore(db: DB, me: Me, role: Role, id: string) {
 // ---------------------------------------------------------------- Website file
 export type SiteFile = {
   version: 1; source: 'AFCD Studio'; revision: string;
-  site: { name: string; canonicalUrl: string; environment: 'preview' | 'production' };
+  site: { name: string; canonicalUrl: string; environment: 'preview' | 'production'; analyticsId: string };
   contact: { phone: string; tel: string; generalEmail: string; boardEmail: string; social: Values['contact']['social'] };
   brand: { themeColor: string; logo: Img | null; logoLight: Img | null; favicon: Img | null; socialImage: (Img & { alt: string }) | null };
 };
@@ -180,7 +182,7 @@ export async function siteFile(db: DB, v: Values, revision: string): Promise<{ c
   const og = b.socialImageMediaId ? found.get(b.socialImageMediaId) : null;
   const file: SiteFile = {
     version: 1, source: 'AFCD Studio', revision,
-    site: { name: v.general.siteName, canonicalUrl: v.general.canonicalUrl, environment: v.general.environment },
+    site: { name: v.general.siteName, canonicalUrl: v.general.canonicalUrl, environment: v.general.environment, analyticsId: v.general.analyticsId ?? '' },
     contact: { ...v.contact, tel: v.contact.phone.replace(/\s+/g, '') },
     brand: { themeColor: b.themeColor, logo: img(b.logoMediaId), logoLight: img(b.logoLightMediaId), favicon: img(b.faviconMediaId),
       socialImage: og ? { ...img(og.id)!, alt: b.socialImageAlt.trim() || og.alt } : null },

@@ -12,7 +12,7 @@ type Category = { id: string; label: string; icon: string; group: string; kind: 
 type FieldDef = { category: string; key: string; label: string; keywords: string; effect: Effect; admin?: boolean };
 type Img = { id: string; url: string; width: number; height: number; alt: string; name: string; rightsConfirmed: boolean } | null;
 type CatState<T> = { draft: T; published: T | null; defaults: T; unpublished: string[]; updatedAt: string | null; publishedAt: string | null };
-type General = { siteName: string; canonicalUrl: string; environment: 'preview' | 'production' };
+type General = { siteName: string; canonicalUrl: string; environment: 'preview' | 'production'; analyticsId?: string };
 type Branding = { logoMediaId: string | null; logoLightMediaId: string | null; faviconMediaId: string | null; socialImageMediaId: string | null; socialImageAlt: string; themeColor: '#000000' | '#FFFFFF' };
 type Contact = { phone: string; generalEmail: string; boardEmail: string; social: { facebook: string; instagram: string; linkedin: string; x: string } };
 type Mail = { enabled: boolean; host: string; port: number; security: 'starttls' | 'tls' | 'none'; user: string; fromName: string; fromEmail: string; replyTo: string; hasPassword: boolean; ready: boolean; keySource: string; passwordState: string; updatedAt: string | null; updatedBy: string | null };
@@ -191,6 +191,10 @@ function GeneralPanel({ data, onSaved }: { data: Data; onSaved: () => void }) {
           <div className="seg" id="set-environment" role="radiogroup" aria-label="Build environment">
             {(['preview', 'production'] as const).map((e) => <button key={e} type="button" role="radio" aria-checked={f.v.environment === e} className={f.v.environment === e ? 'on' : ''} disabled={!p.admin} onClick={() => f.setV({ ...f.v, environment: e })}>{e === 'preview' ? 'Preview' : 'Production'}</button>)}
           </div>
+        </F>
+        <F id="analyticsId" label="Google Analytics Measurement ID" effect="publish" admin locked={!p.admin} error={f.errs.analyticsId}
+          hint="From Google Analytics → Admin → Data streams → your web stream, e.g. G-AB12CD34EF. Visitors see a cookie banner; Analytics loads only for those who accept. Leave empty to turn Analytics and the banner off.">
+          <input id="set-analyticsId" className="input mono" placeholder="G-XXXXXXXXXX" value={f.v.analyticsId ?? ''} disabled={!p.admin} onChange={(e) => f.setV({ ...f.v, analyticsId: e.target.value.trim().toUpperCase() })} aria-invalid={!!f.errs.analyticsId} />
         </F>
         <div className="set-ro">
           <b>Studio addresses</b>

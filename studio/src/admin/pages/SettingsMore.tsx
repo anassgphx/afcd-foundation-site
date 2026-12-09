@@ -83,18 +83,18 @@ function TemplatesEditor({ c, d, onSaved }: { c: Cat; d: TplData; onSaved: () =>
         {sel === 'ack' ? <AckEditor /> : <>
         <div className="set-card et-ed">
           {sel === 'design' ? <>
-            <div className="et-ed-h"><h3>Email design</h3><p className="muted">Used by Inbox replies, test emails and notifications. The logo, contact details and social links come from <Link to="/studio/settings/branding">Branding</Link> and <Link to="/studio/settings/contact">Contact &amp; social</Link>.</p></div>
+            <div className="et-ed-h"><h3>Email design</h3><p className="muted">Used by Inbox replies, test emails and notifications. The logo comes from <Link to="/studio/settings/branding">Branding</Link>. The footer shows the website, the X, Facebook, Instagram and LinkedIn profiles, and the executive and registered office addresses.</p></div>
             <label className="check et-check"><input type="checkbox" checked={design.branded} disabled={ro} onChange={(x) => updD({ branded: x.target.checked })} />
               <span><b>Send emails in the branded design</b><small className="muted">Off: plain text only, like a personal email.</small></span></label>
             <F id="et-sig" label="Signature" effect="immediate" error={e('signature')} hint="Added under every Inbox reply. Leave it empty if your templates already sign off.">
               <textarea id="set-et-sig" className="textarea" rows={3} value={design.signature} disabled={ro} placeholder={'Warm regards,\n{{sender_name}}\n{{organization}}'} onChange={(x) => updD({ signature: x.target.value })} />
             </F>
             {vars((n) => updD({ signature: `${design.signature}{{${n}}}` }))}
-            <F id="et-foot" label="Footer note" effect="immediate" error={e('footerNote')} hint="A short line under the contact details, e.g. why they receive this email.">
+            <F id="et-foot" label="Footer note" effect="immediate" error={e('footerNote')} hint="A short line under the footer, e.g. why they receive this email.">
               <textarea id="set-et-foot" className="textarea" rows={2} maxLength={300} value={design.footerNote} disabled={ro} onChange={(x) => updD({ footerNote: x.target.value })} />
             </F>
             <div className="et-toggles">
-              <label className="check"><input type="checkbox" checked={design.showContact} disabled={ro || !design.branded} onChange={(x) => updD({ showContact: x.target.checked })} /><span>Show email and phone in the footer</span></label>
+              <label className="check"><input type="checkbox" checked={design.showContact} disabled={ro || !design.branded} onChange={(x) => updD({ showContact: x.target.checked })} /><span>Show the office addresses in the footer</span></label>
               <label className="check"><input type="checkbox" checked={design.showSocial} disabled={ro || !design.branded} onChange={(x) => updD({ showSocial: x.target.checked })} /><span>Show social links in the footer</span></label>
             </div>
           </> : t ? <>

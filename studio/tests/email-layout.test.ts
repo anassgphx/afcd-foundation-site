@@ -1,11 +1,11 @@
 // Branded email layout (Settings → Email templates): escaping, safe links, parts, text version, and templates with the new parts.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { parseBody, renderEmail, safeUrl, type Brand } from '../src/server/modules/settings/email-layout.ts';
+import { OFFICES, SOCIAL, parseBody, renderEmail, safeUrl, type Brand } from '../src/server/modules/settings/email-layout.ts';
 import { DESIGN_DEFAULTS } from '../src/server/modules/settings/templates.ts';
 import { makeApp, addUser, client } from './helpers.ts';
 
 const B: Brand = { siteName: 'AFCD Foundation', siteUrl: 'https://afcdfoundation.com/', logoUrl: 'https://afcdfoundation.com/assets/brand/afcd-logo.png',
-  email: 'contact@afcdteam.com', phone: '+212 663 618 536', social: [{ label: 'Facebook', url: 'https://www.facebook.com/afcd.foundation' }] };
+  email: 'contact@afcdteam.com', phone: '+212 663 618 536', social: [{ label: 'Facebook', url: 'https://www.facebook.com/afcd.foundation' }], offices: OFFICES };
 
 describe('email layout', () => {
   it('escapes text, keeps only https/mailto links, and renders every part', () => {
@@ -18,7 +18,7 @@ describe('email layout', () => {
     expect(html).not.toContain('javascript:');                                   // unsafe button dropped
     expect(html).toContain('<a href="https://afcdfoundation.com/events.html"');  // links are clickable, trailing dot kept outside
     expect(html).toMatch(/>Date<\/td><td [^>]*>12 Dec<\/td>/);
-    expect(html).toContain('Short preview'); expect(html).toContain('Facebook'); expect(html).toContain('contact@afcdteam.com');
+    expect(html).toContain('Short preview'); expect(html).toContain('Facebook'); expect(html).toContain('Executive office');
     expect(text).toContain('Your event\nDate: 12 Dec'); expect(text).not.toContain('Open:');
     expect(renderEmail({ subject: 's', body: 'b', button: { label: 'Go', url: 'https://afcdfoundation.com/' } }, B, DESIGN_DEFAULTS).text).toContain('Go: https://afcdfoundation.com/');
     expect(safeUrl('mailto:a@b.org')).toBe('mailto:a@b.org'); expect(safeUrl('http://x.org')).toBe('');
@@ -50,9 +50,37 @@ describe('email layout', () => {
     expect(html).toMatch(/class="e-logod" style="display:none;max-height:0;overflow:hidden;mso-hide:all"/);
     expect(html).toContain('prefers-color-scheme:dark'); expect(html).not.toMatch(/fonts\.googleapis|@import|@font-face/);
   });
-  it('hides contact and social links when the design says so', () => {
-    const { html } = renderEmail({ subject: 's', body: 'b' }, B, { ...DESIGN_DEFAULTS, showContact: false, showSocial: false });
-    expect(html).not.toContain('contact@afcdteam.com'); expect(html).not.toContain('Facebook');
+  it('hides the office addresses and social links when the design says so', () => {
+    const { html, text } = renderEmail({ subject: 's', body: 'b' }, B, { ...DESIGN_DEFAULTS, showContact: false, showSocial: false });
+    expect(html).not.toContain('Rue Arsat Bata'); expect(html).not.toContain('Facebook');
+    expect(text).not.toContain('Rue Arsat Bata'); expect(html).toContain('>afcdfoundation.com</a>');   // the website link stays
+  });
+  it('has the footer: website, the four social profiles and both offices, in the email language', () => {
+    const b = { ...B, siteUrl: 'https://afcdfoundation.org/', social: SOCIAL };
+    const { html, text } = renderEmail({ subject: 's', body: 'b' }, b, DESIGN_DEFAULTS);
+    expect(html).toContain('href="https://afcdfoundation.org/"'); expect(html).toContain('>afcdfoundation.org</a>');
+    for (const u of ['https://x.com/afcd_foundation', 'https://www.facebook.com/afcdfoundation/', 'https://www.instagram.com/afcdfoundation/', 'https://ma.linkedin.com/company/afcd-foundation'])
+      { expect(html).toContain(`href="${u}"`); expect(text).toContain(u); }
+    expect(html).toContain('Rue Arsat Bata N°3, Avenue Prince Moulay Abdellah, bureau N°14, 3e étage, Marrakech, Maroc');
+    expect(html).toContain('Lotissement Anass, immeuble B, 3e étage, appartement 13, Aït Ourir, Al Haouz, Marrakech, Morocco');
+    expect(html).toContain('>Executive office<'); expect(html).toContain('>Registered office<'); expect(html).toContain('>Follow us<');
+    expect(text).toContain('Registered office: Lotissement Anass');
+    const fr = renderEmail({ subject: 's', body: 'b', lang: 'fr' }, b, DESIGN_DEFAULTS).html;
+    expect(fr).toContain('>Bureau exécutif<'); expect(fr).toContain('>Siège social<'); expect(fr).toContain('>Suivez-nous<');
+    const ar = renderEmail({ subject: 's', body: 'b', lang: 'ar' }, b, DESIGN_DEFAULTS).html;
+    expect(ar).toContain('>المكتب التنفيذي<'); expect(ar).toContain('>المقر الاجتماعي<'); expect(ar).toContain('>تابعونا<');
+    expect(ar).toMatch(/<p class="e-tx" dir="ltr"[^>]*>Rue Arsat Bata/);                         // the addresses read left to right
+    expect(html).toMatch(/bgcolor="#1E8BE0"[\s\S]*bgcolor="#EF4B5F"[\s\S]*bgcolor="#F7A21B"[\s\S]*bgcolor="#43A85A"/);   // the logo's colours
+  });
+  it('links email addresses, and keeps references, dates and links left to right in Arabic', () => {
+    const en = renderEmail({ subject: 's', body: 'Write to contact@afcdteam.com.' }, B, DESIGN_DEFAULTS).html;
+    expect(en).toContain('<a href="mailto:contact@afcdteam.com" style="color:#0C0A09;text-decoration:underline;white-space:nowrap">contact@afcdteam.com</a>.');
+    const ar = renderEmail({ subject: 's', body: 'مرحبًا،\n\nرقمك المرجعي هو AFCD-2026-008-0142. التاريخ 29/11/2026. راسلنا على contact@afcdteam.com.', lang: 'ar' }, B, DESIGN_DEFAULTS).html;
+    expect(ar).toContain('<span dir="ltr" style="unicode-bidi:isolate"><span style="white-space:nowrap">AFCD-2026-008-0142</span></span>.');
+    expect(ar).toContain('<span dir="ltr" style="unicode-bidi:isolate"><span style="white-space:nowrap">29/11/2026</span></span>');
+    expect(ar).toMatch(/<span dir="ltr" style="unicode-bidi:isolate"><a href="mailto:contact@afcdteam.com"[^>]*>contact@afcdteam.com<\/a><\/span>\./);
+    const btn = (lang: 'en' | 'ar') => renderEmail({ subject: 's', body: 'b', lang, button: { label: 'Go', url: 'https://afcdfoundation.org/' } }, B, DESIGN_DEFAULTS).html;
+    expect(btn('ar')).toContain('Go&nbsp;&nbsp;&larr;</a>'); expect(btn('en')).toContain('Go&nbsp;&nbsp;&rarr;</a>');   // the arrow follows the reading direction
   });
 });
 

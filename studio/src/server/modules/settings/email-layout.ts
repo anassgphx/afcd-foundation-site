@@ -1,6 +1,6 @@
 // Branded email layout for everything Studio sends (Inbox replies, Apply emails, password links, notices, newsletters).
 // One table-based, inline-styled design that renders the same in Gmail, Outlook, Apple Mail and on phones: a thin bar in
-// the four colours of the AFCD logo, the logo, an optional heading, the text (with its greeting, sign-off and any quoted
+// the website's brand gradient, the logo, an optional heading, the text (with its greeting, sign-off and any quoted
 // original message recognised and set apart), an optional black button and details card, a sign-off, and a footer panel
 // in the card with the website, the social profiles and the two office addresses; under the card the reason line, an
 // unsubscribe link when there is one, and the copyright. Arabic is laid out right to left, with references, dates, emails
@@ -47,12 +47,23 @@ const FOLLOW: Record<Lang, string> = { en: 'Follow us', fr: 'Suivez-nous', ar: '
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 export const safeUrl = (u: string) => (/^(https:\/\/|mailto:)[^\s"'<>]+$/i.test(u.trim()) ? u.trim() : '');
 
-// Website tokens: stone greys, black primary, the logo's four colours as the top bar. Inter when the reader has it,
+// Website tokens: stone greys, black primary, the website's gradient as the top bar. Inter when the reader has it,
 // else the system font (never a web font).
 const FONT = "Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
 const FONT_AR = "-apple-system,BlinkMacSystemFont,'Segoe UI',Tahoma,'Geeza Pro',Arial,sans-serif";
 const INK = '#0C0A09', TEXT = '#44403C', MUTED = '#78716C', SOFT = '#A8A29E', LINE = '#E7E5E4', RULE = '#D6D3D1', CANVAS = '#F3F1EE', PANEL = '#FAFAF9';
-const STRIPE = ['#1E8BE0', '#EF4B5F', '#F7A21B', '#43A85A'];
+// The website's brand gradient (assets/styles.css): blue, purple, pink, orange, yellow, green. Email clients don't all
+// draw CSS gradients (Outlook, some Gmail apps), so the bar is a row of thin cells sampled from it: the same everywhere.
+const GRADIENT: [number, string][] = [[0, '#4F7DF3'], [22, '#B35AE6'], [42, '#F0507A'], [62, '#F7913D'], [80, '#F2C744'], [100, '#5CC26E']];
+const STEPS = 32;
+const hex = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+export const STRIPE = Array.from({ length: STEPS }, (_, i) => {
+  const at = ((i + 0.5) / STEPS) * 100;
+  const k = GRADIENT.findIndex(([p]) => p >= at);
+  const [p0, c0] = GRADIENT[k - 1], [p1, c1] = GRADIENT[k];
+  const f = (at - p0) / (p1 - p0), a = hex(c0), b = hex(c1);
+  return `#${a.map((v, j) => Math.round(v + (b[j] - v) * f).toString(16).padStart(2, '0')).join('').toUpperCase()}`;
+});
 
 /** The default footer note, in the email's language (a note the team wrote themselves is used as it is). */
 const DEFAULT_NOTE: Record<'fr' | 'ar', string> = {
@@ -215,7 +226,7 @@ export function renderEmail(c: EmailContent, b: Brand, d: Design): { html: strin
     + (b.logoDarkUrl ? `<!--[if !mso]><!--><div class="e-logod" style="display:none;max-height:0;overflow:hidden;mso-hide:all"><img src="${esc(b.logoDarkUrl)}" width="168" height="35" alt="${esc(b.siteName)}" style="display:block;border:0;outline:none;width:168px;height:35px"></div><!--<![endif]-->` : '')
     + '</a>';
 
-  const stripe = `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>${STRIPE.map((col) => `<td width="25%" height="4" bgcolor="${col}" style="height:4px;line-height:4px;font-size:4px;background:${col}">&nbsp;</td>`).join('')}</tr></table>`;
+  const stripe = `<table role="presentation" dir="ltr" width="100%" cellpadding="0" cellspacing="0" border="0" style="direction:ltr;table-layout:fixed"><tr>${STRIPE.map((col) => `<td height="4" bgcolor="${col}" style="height:4px;line-height:4px;font-size:1px;background:${col}">&nbsp;</td>`).join('')}</tr></table>`;
 
   const button = btnUrl ? `<table role="presentation" class="e-btnt" cellpadding="0" cellspacing="0" border="0" style="margin:10px 0 28px"><tr><td class="e-btn" align="center" bgcolor="${INK}" style="border-radius:10px;background:${INK};mso-padding-alt:14px 28px"><a href="${esc(btnUrl)}" target="_blank" style="display:inline-block;padding:14px 28px;font-family:${font};font-size:15px;font-weight:600;line-height:20px;color:#FFFFFF;text-decoration:none;border-radius:10px">${esc(c.button!.label)}&nbsp;&nbsp;${rtl ? '&larr;' : '&rarr;'}</a></td></tr></table>` : '';
 

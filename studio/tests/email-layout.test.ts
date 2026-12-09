@@ -1,6 +1,6 @@
 // Branded email layout (Settings → Email templates): escaping, safe links, parts, text version, and templates with the new parts.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { OFFICES, SOCIAL, parseBody, renderEmail, safeUrl, type Brand } from '../src/server/modules/settings/email-layout.ts';
+import { OFFICES, SOCIAL, STRIPE, parseBody, renderEmail, safeUrl, type Brand } from '../src/server/modules/settings/email-layout.ts';
 import { DESIGN_DEFAULTS } from '../src/server/modules/settings/templates.ts';
 import { makeApp, addUser, client } from './helpers.ts';
 
@@ -70,7 +70,10 @@ describe('email layout', () => {
     const ar = renderEmail({ subject: 's', body: 'b', lang: 'ar' }, b, DESIGN_DEFAULTS).html;
     expect(ar).toContain('>المكتب التنفيذي<'); expect(ar).toContain('>المقر الاجتماعي<'); expect(ar).toContain('>تابعونا<');
     expect(ar).toMatch(/<p class="e-tx" dir="ltr"[^>]*>Rue Arsat Bata/);                         // the addresses read left to right
-    expect(html).toMatch(/bgcolor="#1E8BE0"[\s\S]*bgcolor="#EF4B5F"[\s\S]*bgcolor="#F7A21B"[\s\S]*bgcolor="#43A85A"/);   // the logo's colours
+    expect(STRIPE).toHaveLength(32); expect(STRIPE.every((c) => /^#[0-9A-F]{6}$/.test(c))).toBe(true);
+    expect(STRIPE[0]).toBe('#567BF2'); expect(STRIPE[31]).toBe('#68C26B');                        // the site's gradient, blue → green
+    expect(html).toContain(`<table role="presentation" dir="ltr"`);                               // same direction in Arabic
+    expect(html).toMatch(new RegExp(STRIPE.map((c) => `bgcolor="${c}"`).join('[\\s\\S]*')));
   });
   it('links email addresses, and keeps references, dates and links left to right in Arabic', () => {
     const en = renderEmail({ subject: 's', body: 'Write to contact@afcdteam.com.' }, B, DESIGN_DEFAULTS).html;

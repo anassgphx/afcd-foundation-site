@@ -23,7 +23,8 @@ describe('contact page: fields', () => {
     expect(get('reach.phone')).toMatchObject({ type: 'text', sectionId: 'reach', default: '+212 663 618 536', label: 'Phone number' });
     expect(get('reach.email1')!.default).toBe('contact@afcdteam.com');
     expect(get('message.to3.email')).toMatchObject({ type: 'text', default: 'akaya@afcdteam.com' });
-    expect(get('message.office.text')!.default).toMatch(/^Roots in Ait Ourir/);
+    expect(get('message.office.text')!.default).toMatch(/^Rue Arsat Bata N°3/);
+    expect(get('message.office.registered')).toMatchObject({ label: 'Registered office · address', default: expect.stringMatching(/^Lotissement Anass/) });
     expect(get('faq.link1')).toMatchObject({ type: 'link', default: { label: 'Get Involved', href: 'get-involved.html#volunteer' } });
     expect(get('faq.head.label')!.default).toBe('Questions');
     // the links that follow a number or address shown inside them are not separate fields

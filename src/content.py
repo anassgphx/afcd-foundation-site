@@ -2851,7 +2851,7 @@ def contact():
         ('phone', 'Call us', '+212 663 618 536', 'tel:+212663618536', 'Call now'),
         ('mail', 'Executive team', 'contact@afcdteam.com', 'mailto:contact@afcdteam.com', 'Write an email'),
         ('board', 'Board leadership', 'akaya@afcdteam.com', 'mailto:akaya@afcdteam.com', 'Write an email'),
-        ('pin', 'Main office', 'Marrakech, Morocco', '#office', 'See details'),
+        ('pin', 'Executive office', 'Marrakech, Morocco', '#office', 'See details'),
     ]
     qcards = ''.join(f'''
       <li><a href="{h}" class="ct-q group"><span class="ct-ico">{ico(k)}</span><span class="mt-6 block text-[12px] font-medium uppercase tracking-[0.16em] text-ink-mid">{l}</span><span class="mt-2 block break-words text-[19px] font-semibold tracking-[-0.02em]">{v}</span><span class="ct-q-act">{a} <span aria-hidden="true">↗</span></span></a></li>''' for k, l, v, h, a in quick)
@@ -2918,10 +2918,11 @@ def contact():
 
     <div class="grid content-start gap-4 lg:col-span-5">
       <div id="office" class="os-band on-dark scroll-mt-32 text-white">
-        <p class="label text-white/60">Main office</p>
+        <p class="label text-white/60">Executive office</p>
         <p class="mt-4 text-[30px] font-semibold leading-[1.05] tracking-[-0.04em]">Marrakech, <span class="text-white/45">Morocco.</span></p>
-        <!-- TODO(AFCD): Publish a street address only after AFCD confirms the current office. Do not copy an unconfirmed legacy address into this page. -->
-        <p class="mt-3 text-[14.5px] leading-relaxed text-white/65">Roots in Ait Ourir and Al Haouz. Full street address to be confirmed before publication.</p>
+        <p class="mt-3 text-[14.5px] leading-relaxed text-white/65">Rue Arsat Bata N°3, Avenue Prince Moulay Abdellah, bureau N°14, 3e étage, Marrakech, Maroc</p>
+        <p class="label mt-8 text-white/60">Registered office</p>
+        <p class="mt-3 text-[14.5px] leading-relaxed text-white/65">Lotissement Anass, immeuble B, 3e étage, appartement 13, Aït Ourir, Al Haouz, Marrakech, Morocco</p>
         <p class="label mt-8 text-white/60">Who to contact</p>
         <ul class="mt-3 border-b border-white/10">{rhtml}</ul>
         <div class="mt-7 flex items-center gap-2" role="group" aria-label="AFCD on social media">{socials}</div>
@@ -2971,11 +2972,12 @@ def studio_contact_fields(s):
                                    ('mailto:akaya@afcdteam.com', 'reach.email2', 'mailto', 'Board leadership')):
         r(f'<a href="{href}" class="ct-q group">', f'<a href="{href}" class="ct-q group" data-sf="{key}" data-sf-type="{kind}">')
         r(lab + title + '</span>' + val, lab_k(key + '.label') + title + '</span>' + val_k(key))
-    r(lab + 'Main office</span>' + val, lab_k('reach.office.label') + 'Main office</span>' + val_k('reach.office'))
+    r(lab + 'Executive office</span>' + val, lab_k('reach.office.label') + 'Executive office</span>' + val_k('reach.office'))
     r('<span class="sh-num">01</span><span class="sh-label">Send a message</span>', '<span class="sh-num" data-sf="message.head.num">01</span><span class="sh-label" data-sf="message.head.label">Send a message</span>')
     r('md:text-[32px]">How can', 'md:text-[32px]" data-sf="message.title" data-sf-type="split">How can')
     r('tracking-[-0.04em]">Marrakech,', 'tracking-[-0.04em]" data-sf="message.office.title" data-sf-type="split">Marrakech,')
-    r('text-white/65">Roots', 'text-white/65" data-sf="message.office.text">Roots')
+    r('text-white/65">Rue Arsat', 'text-white/65" data-sf="message.office.text">Rue Arsat')
+    r('text-white/65">Lotissement', 'text-white/65" data-sf="message.office.registered">Lotissement')
     for i, (topic, email) in enumerate((('Volunteering, programmes &amp; alumni', 'contact@afcdteam.com'), ('Partnerships &amp; press', 'contact@afcdteam.com'), ('Board &amp; governance', 'akaya@afcdteam.com')), 1):
         r(f'<span class="text-[14.5px] text-white/80">{topic}</span><a class="text-[14px] font-medium hover:underline" href="mailto:{email}">',
           f'<span class="text-[14.5px] text-white/80" data-sf="message.to{i}.label">{topic}</span><a class="text-[14px] font-medium hover:underline" href="mailto:{email}" data-sf="message.to{i}.email" data-sf-type="email">')

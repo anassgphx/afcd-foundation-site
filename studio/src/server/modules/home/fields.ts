@@ -36,7 +36,7 @@ const FIELD_LABEL: Record<string, string> = {
   // contact page
   lead: 'Introduction', phone: 'Phone number', 'phone.label': 'Phone · card title', email1: 'First email address', 'email1.label': 'First email · card title',
   email2: 'Second email address', 'email2.label': 'Second email · card title', office: 'Office · city', 'office.label': 'Office · card title',
-  'office.title': 'Office · heading', 'office.text': 'Office · text', 'to1.label': 'Who to contact 1 · topic', 'to1.email': 'Who to contact 1 · email',
+  'office.title': 'Office · heading', 'office.text': 'Executive office · address', 'office.registered': 'Registered office · address', 'to1.label': 'Who to contact 1 · topic', 'to1.email': 'Who to contact 1 · email',
   'to2.label': 'Who to contact 2 · topic', 'to2.email': 'Who to contact 2 · email', 'to3.label': 'Who to contact 3 · topic', 'to3.email': 'Who to contact 3 · email',
   q1: 'Question 1', a1: 'Answer 1', link1: 'Answer 1 · link', q2: 'Question 2', a2: 'Answer 2', link2: 'Answer 2 · link',
   q3: 'Question 3', a3: 'Answer 3', link3: 'Answer 3 · link', q4: 'Question 4', a4: 'Answer 4', link4: 'Answer 4 · link', access: 'Accessibility text',

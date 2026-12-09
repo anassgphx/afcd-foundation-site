@@ -18,7 +18,7 @@ import { unsubscribeUrl } from './service.ts';
 import { toCsv } from '../forms/service.ts';
 import { blockProblems, blocksSchema, renderBlocks, okUrl, type Block } from './blocks.ts';
 import { imgUrl } from './images.ts';
-import { readMoreIn } from './sources.ts';
+import { readMoreIn, siteBase, siteLangLive, toEnglishLinks } from './sources.ts';
 import { utcToLocal, zonedToUtc } from '../apply/time.ts';
 
 type Me = NonNullable<Actor>;
@@ -284,12 +284,17 @@ export async function render(db: DB, cfg: Config, c: Pick<Campaign, 'content'> &
     unsubscribe: { url: unsub, text: w.text, label: w.label },
   };
   const out = await compose(db, content);
+  // French / Arabic switched off on the website: their /fr and /ar pages don't exist, so links go to the English pages
+  // (applied to the finished email, blocks included, so drafts saved earlier are covered too)
+  const english = l !== 'en' && !(await siteLangLive(db, cfg, l));
+  const base = english ? await siteBase(db) : '';
+  const fix = <T extends string | undefined>(x: T): T => (english && x ? toEnglishLinks(x, base, l) as T : x);
   if (rb) {
     const html = out.html?.replace(new RegExp(`<p\\b[^>]*>${MARK}</p>`), rb.html);
     if (out.html && html === out.html) throw new Error('The email layout changed: the newsletter blocks could not be placed. Nothing was sent.');
-    return { lang: l, subject: v.subject, unsubscribe: unsub, text: out.text.replace(MARK, rb.text), html };
+    return { lang: l, subject: v.subject, unsubscribe: unsub, text: fix(out.text.replace(MARK, rb.text)), html: fix(html) };
   }
-  return { lang: l, subject: v.subject, unsubscribe: unsub, ...out };
+  return { lang: l, subject: v.subject, unsubscribe: unsub, text: fix(out.text), html: fix(out.html) };
 }
 /** Always the branded HTML (even when branding is off, the preview shows the layout people would get with it on).
  *  `raw` previews unsaved edits of one language. */

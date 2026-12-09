@@ -3670,3 +3670,15 @@ html[lang="en"] .nav-lang-cur::before { content: "EN"; } html[lang="fr"] .nav-la
 .legal-text ul { list-style: disc; padding-inline-start: 1.25rem; display: grid; gap: 6px; }
 .legal-text li::marker { color: #6B6B6B; }
 .legal-gap { background: #FFF1B8; color: #4A3B00; border-radius: 4px; padding: 0 4px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+
+/* Header on screens 1280–1559px wide (most laptops): the 8-item menu, logo, language button and Get Involved did not fit,
+   so the page scrolled sideways and the right of the header was cut off. Slimmer side margins, logo and menu spacing here. */
+@media (min-width: 1280px) and (max-width: 1559.98px) {
+  .hdr-row.wrap { padding-left: max(32px, env(safe-area-inset-left, 0px)); padding-right: max(32px, env(safe-area-inset-right, 0px)); gap: 14px; }
+  .hdr-logo { height: 46px; }
+  #site-header.is-scrolled .hdr-logo { height: 40px; }
+  .nav-capsule .nav-item { padding: 0 9px; }
+  #desk-nav { font-size: 13px; }
+  .nav-cta { padding-left: 16px; gap: 8px; }
+  .nav-lang-btn { padding: 0 11px; }
+}

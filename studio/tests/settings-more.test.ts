@@ -1,7 +1,7 @@
 // Settings Center, second part: templates, notifications, domain checks, backups, live facts and their permissions.
 // Clearly fake data in a throwaway in-memory database; DNS and SMTP are replaced with fakes (no network).
 import { describe, it, expect, afterEach, beforeEach } from 'vitest';
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { makeApp, addUser, client } from './helpers.ts';
@@ -135,6 +135,24 @@ describe('backups', () => {
     expect((await u.admin.raw('DELETE', `/settings/backups/${r.body.name}`)).status).toBe(200);
     expect(readdirSync(join(h.cfg.dataDir, 'backups'))).toHaveLength(0);
     expect((await h.db.select().from(auditLog)).map((a) => a.action)).toEqual(expect.arrayContaining(['settings.backup_created', 'settings.backup_deleted']));
+  });
+
+  it('lists the server’s nightly backups from the list backup.sh writes, and only well-formed entries', async () => {
+    expect((await u.admin.get('/settings/backups')).body.server).toBeNull();
+    mkdirSync(h.cfg.dataDir, { recursive: true });
+    writeFileSync(join(h.cfg.dataDir, 'server-backups.json'), JSON.stringify({ updatedAt: '2026-12-09T03:31:11Z', keepDays: 14, schedule: 'Every night at 03:30 (server time)', backups: [
+      { name: '20261209-033001', createdAt: '2026-12-09T03:30:20Z', bytes: 1406781864, parts: { 'db.dump': 1505549, 'data.tgz': 1210096632, 'site-content.tgz': 195185583, '../x': 1 } },
+      { name: '20261208-033001', createdAt: '2026-12-08T03:30:20Z', bytes: 1200000000, parts: { 'db.dump': 1400000 } },
+      { name: '../../etc', createdAt: '2026-12-09T03:30:20Z', bytes: 1 }, { name: '20261207-033001', createdAt: 'yesterday', bytes: 1 }] }));
+    const list = (await u.admin.get('/settings/backups')).body;
+    expect(list.server).toMatchObject({ keepDays: 14, schedule: 'Every night at 03:30 (server time)' });
+    const server = list.backups.filter((b: { kind: string }) => b.kind === 'server');
+    expect(server.map((b: { name: string }) => b.name)).toEqual(['20261209-033001', '20261208-033001']);
+    expect(server[0].parts).toEqual({ 'db.dump': 1505549, 'data.tgz': 1210096632, 'site-content.tgz': 195185583 });
+    expect(list.covers).toMatch(/^Every night at 03:30 \(server time\), the server saves the whole database/);
+    expect((await u.admin.raw('DELETE', '/settings/backups/20261209-033001')).status).toBe(404);   // server backups are not deleted from Studio
+    writeFileSync(join(h.cfg.dataDir, 'server-backups.json'), '{not json');
+    expect((await u.admin.get('/settings/backups')).body.server).toBeNull();
   });
 });
 

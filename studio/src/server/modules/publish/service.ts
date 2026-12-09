@@ -1725,7 +1725,11 @@ export class Publisher {
   }
 
   /** Every page of the language carries the new revision, and its text came from the new file. */
-  private verifyTranslations(lang: TR.Lang, revision: string) {
+  private verifyTranslations(lang: TR.Lang, revision: string, live = true) {
+    // Switched off ("Public on the live site" unticked): a production build leaves the language out, so the English pages
+    // no longer link to it and their FR/AR button reads "coming soon". Old files may still sit in the folder; they are
+    // not copied to the public site (deploy/build-dist.mjs copies approved languages only).
+    if (!live && !readFileSync(resolve(this.cfg.siteRoot, 'index.html'), 'utf8').includes(`hreflang="${lang}"`)) return;
     const dir = resolve(this.cfg.siteRoot, lang);
     const home = resolve(dir, 'index.html');
     if (!existsSync(home)) throw new Error(`${lang}/index.html was not built (lib/i18n.mjs must build the ${lang} pages).`);
@@ -1742,7 +1746,7 @@ export class Publisher {
       const { job, log } = await this.deliver('publish_translations', actor, null, null, async (log) => {
         await this.writeSite({ translations: { lang, data, revision } });
         log.push(await this.runner(this.cfg, { kind: 'live' }));
-        this.verifyTranslations(lang, revision);
+        this.verifyTranslations(lang, revision, data.live);
       }, `Publishing ${TR.LANG_INFO[lang].name} translations failed`);
       await this.db.transaction(async (tx) => {
         await tx.update(seoSettings).set({ status: 'published', published: { ...data, _revision: revision }, publishedAt: new Date(), updatedAt: new Date() }).where(eq(seoSettings.key, TR.KEY_OF(lang)));

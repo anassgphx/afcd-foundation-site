@@ -12,6 +12,7 @@ import type { Config } from '../../config.ts';
 import { media, pages, pageRevisions, projects, projectRevisions, publishJobs } from '../../db/schema.ts';
 import { buildCtx, canvasHtml, docMediaIds, pageSource, type PageSnapshot } from '../pages/render.ts';
 import { snapshotOf } from '../pages/service.ts';
+import { pillarStems, prettyPath } from '../../../../../lib/urls.mjs';
 import { validateDoc } from '../pages/blocks.ts';
 import { articles, articleRevisions } from '../../db/schema.ts';
 import { articleFile, articleSource, bodyMediaIds, listingEntry, newsCtx, type ArticleSnapshot } from '../news/render.ts';
@@ -628,7 +629,9 @@ export class Publisher {
         log.push(await this.runner(this.cfg, { kind: 'live' }));
         const out = resolve(this.cfg.siteRoot, `${snap.slug}.html`);
         if (!existsSync(out) || !readFileSync(out, 'utf8').includes(`data-studio-page-rev="${rev.id}"`)) throw new Error(`${snap.slug}.html does not contain the published revision.`);
-        if (!snap.noindex && !readFileSync(resolve(this.cfg.siteRoot, 'sitemap.xml'), 'utf8').includes(`${snap.slug}.html`)) throw new Error('The page is missing from sitemap.xml.');
+        // The sitemap lists clean addresses (/privacy-policy) on the live site and .html files on older builds: accept either.
+        const map = readFileSync(resolve(this.cfg.siteRoot, 'sitemap.xml'), 'utf8');
+        if (!snap.noindex && !map.includes(`${snap.slug}.html`) && !map.includes(`${prettyPath(`${snap.slug}.html`, pillarStems(this.cfg.siteRoot))}</loc>`)) throw new Error('The page is missing from sitemap.xml.');
       }, `Publishing “${p.title}” failed`);
       await this.db.transaction(async (tx) => {
         await tx.update(pages).set({ status: 'published', publishedRevisionId: rev.id, publishedAt: new Date(), approvedRevisionId: null, updatedAt: new Date() }).where(eq(pages.id, pageId));

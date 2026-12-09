@@ -90,6 +90,8 @@ describe('settings validation', () => {
     ['contact', { ...CONTACT, street: '1 Fake Street' }, ''],
     ['general', { ...DEFAULTS.general, siteName: 'AFCD <script>' }, 'siteName'],
     ['general', { ...DEFAULTS.general, canonicalUrl: 'http://afcdfoundation.com/' }, 'canonicalUrl'],
+    ['general', { ...DEFAULTS.general, analyticsId: 'UA-123456-1' }, 'analyticsId'],
+    ['general', { ...DEFAULTS.general, analyticsId: 'G-"><script>' }, 'analyticsId'],
     ['branding', { ...DEFAULTS.branding, themeColor: '#FF0000' }, 'themeColor'],
     ['branding', { ...DEFAULTS.branding, logoMediaId: '00000000-0000-4000-8000-000000000000' }, 'logoMediaId'],
   ];
@@ -219,6 +221,16 @@ describe('publishing website settings', () => {
     expect((await h.db.select().from(auditLog)).some((a) => a.action === 'settings.publish')).toBe(true);
   });
 
+  it('publishes the Google Analytics Measurement ID (admin only), upper-cased', async () => {
+    await setup();
+    expect((await users.seo.put('/settings/general', { ...DEFAULTS.general, analyticsId: 'G-AB12CD34EF' })).status).toBe(422);
+    expect((await users.admin.put('/settings/general', { ...DEFAULTS.general, analyticsId: 'g-ab12cd34ef' })).status).toBe(200);
+    expect((await users.admin.post('/settings/publish')).status).toBe(200);
+    const file = JSON.parse(readFileSync(join(h.siteRoot, 'src/data/site-settings.json'), 'utf8'));
+    expect(file.site.analyticsId).toBe('G-AB12CD34EF');
+    expect(loadSiteSettings(join(h.siteRoot, 'src/data/site-settings.json'))!.analyticsId).toBe('G-AB12CD34EF');
+  });
+
   it('leaves everything unpublished when the build does not apply the settings', async () => {
     await setup(runner({ skipMarker: true }));
     await users.admin.put('/settings/contact', { ...CONTACT, phone: '+212 600 000 004' });
@@ -258,6 +270,8 @@ describe('build hook (lib/site-settings.mjs)', () => {
     expect(S.general).toBeNull(); expect(S.phone).toBeNull(); expect(S.tel).toBeNull();
     expect(S.social.facebook).toBe(CONTACT.social.facebook);
     expect(S.themeColor).toBeNull(); expect(S.logo).toBeNull(); expect(S.canonicalUrl).toBeNull(); expect(S.name).toBeNull();
+    expect(S.analyticsId).toBeNull();
+    expect(loadSiteSettings(file({ site: { name: 'AFCD Foundation', canonicalUrl: 'https://afcdfoundation.org/', environment: 'production', analyticsId: 'G-x"><script>' } }))!.analyticsId).toBeNull();
     expect(loadSiteSettings('/nonexistent/site-settings.json')).toBeNull();
   });
 });

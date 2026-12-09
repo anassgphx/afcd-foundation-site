@@ -3682,3 +3682,14 @@ html[lang="en"] .nav-lang-cur::before { content: "EN"; } html[lang="fr"] .nav-la
   .nav-cta { padding-left: 16px; gap: 8px; }
   .nav-lang-btn { padding: 0 11px; }
 }
+
+/* Cookie consent banner (assets/main.js, only when Google Analytics is set in Studio) */
+.ck-bar { position: fixed; z-index: 90; left: 16px; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); max-width: 720px; margin: 0 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 14px 20px; padding: 16px 18px; border-radius: 20px; border: 1px solid #E7E5E4; background: #fff; color: #1C1917; box-shadow: 0 24px 48px -24px rgba(0,0,0,.35); }
+.ck-text { flex: 1 1 320px; margin: 0; font-size: 14px; line-height: 1.5; }
+.ck-text a { text-decoration: underline; text-underline-offset: 2px; }
+.ck-btns { display: flex; gap: 8px; margin-inline-start: auto; }
+.ck-btn { min-height: 44px; padding: 0 18px; border-radius: 9999px; border: 1px solid #E7E5E4; background: #fff; color: #1C1917; font-size: 14px; font-weight: 600; cursor: pointer; }
+.ck-btn:hover { border-color: #1C1917; }
+.ck-btn.ck-yes { background: #000; border-color: #000; color: #fff; }
+.ck-btn.ck-yes:hover { background: #262626; }
+.ck-open { background: none; border: 0; padding: 0; cursor: pointer; font: inherit; }

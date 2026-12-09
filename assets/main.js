@@ -702,12 +702,14 @@
     var local = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
     var url = STUDIO_URL || (local ? 'http://localhost:4400/studio/' : '');
     if (!url) return;
-    $$('[data-studio-login]').forEach(function (a) {
+    /* The "Staff login" buttons ([data-studio-login]) stay hidden on the public site (AFCD's choice, Dec 2026): staff open
+       studio.afcdfoundation.com directly. Only on a local machine are they still shown, for development. */
+    if (local) $$('[data-studio-login]').forEach(function (a) {
       a.href = url; a.hidden = false;
       a.addEventListener('click', function () { try { localStorage.setItem('afcd.staff', '1'); } catch (e) { /* storage off */ } });
     });
-    /* Edit this page: once "Staff login" has been used in this browser, every page shows a small button that opens the
-       Studio editor for that page (Studio still asks to sign in). The x hides it until "Staff login" is used again. */
+    /* Edit this page: in a browser where "Staff login" was used before, every page shows a small button that opens the
+       Studio editor for that page (Studio still asks to sign in). The x hides it for good in that browser. */
     var staff = false; try { staff = localStorage.getItem('afcd.staff') === '1'; } catch (e) { /* storage off */ }
     if (!staff) return;
     // the page's file: named in the page (category/page addresses have no .html), else the last part of the address

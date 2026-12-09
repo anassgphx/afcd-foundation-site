@@ -1280,6 +1280,8 @@ body.show-notes .note { display: block; }
 .gi-calls { display: block; padding: 28px; border-radius: 32px; color: #fff; background: radial-gradient(700px 360px at 90% 0%, rgba(255,255,255,.08), transparent 70%), linear-gradient(160deg, #1A1A1A 0%, #0A0A0A 60%, #000 100%); transition: transform .35s cubic-bezier(.2,.7,.2,1); }
 .gi-calls:hover { transform: translateY(-3px); }
 @media (min-width: 1024px) { .gi-calls { padding: 52px; } }
+.gi-help { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px 32px; padding: 22px 28px; border-radius: 28px; border: 1px solid var(--light); background: #fff; }
+@media (min-width: 1024px) { .gi-help { padding: 26px 52px; } }
 
 /* ---------- Header: white version (top bar + main bar) ---------- */
 .topbar.topbar-light { background: #F7F7F6; color: var(--deep); }

@@ -26,7 +26,7 @@ const GROUPS = ['Live', 'Text', 'Media', 'Content', 'Action', 'Structure'];
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const rid = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), (x) => (x % 36).toString(36)).join('') + Date.now().toString(36).slice(-4);
 const SECTION_ICON: Record<string, string> = { hero: 'image', 'who-we-are': 'users', purpose: 'heart', pillars: 'layers', projects: 'folder', impact: 'dash', news: 'log', events: 'calendar', partners: 'partner', 'get-involved': 'send',
-  paths: 'users', how: 'layers', calls: 'send' };
+  calls: 'send', contact: 'mail' };
 
 /** `path` is the page's API ('/home', '/page-text/contact.html'); pages without a layout only edit their marked text. */
 export function HomeEditor({ path = '/home' }: { path?: string }) {
@@ -356,9 +356,7 @@ export function HomeEditor({ path = '/home' }: { path?: string }) {
 }
 
 // panel sub-group headings (fields.ts gives these sections sub-groups)
-const GROUP_LABEL: Record<string, string> = { purpose: 'Section header', 'purpose.mission': 'Our mission', 'purpose.vision': 'Our vision', 'purpose.values': 'Our values',
-  // Get Involved page: one group per path, plus the labels every path shares
-  paths: 'Labels shared by every path', 'paths.volunteer': 'Volunteer', 'paths.programs': 'Join a programme', 'paths.partner': 'Partner with us', 'paths.alumni': 'Alumni club', 'paths.note': '“Not sure where you fit?” note' };
+const GROUP_LABEL: Record<string, string> = { purpose: 'Section header', 'purpose.mission': 'Our mission', 'purpose.vision': 'Our vision', 'purpose.values': 'Our values' };
 
 // same limits as the server (modules/home/service.ts HEAD_MAX) for the numbered section headers
 const HEAD_MAX: Record<string, number> = { num: 4, label: 60, meta: 60 };

@@ -14,7 +14,7 @@ type Img = { id: string; url: string; width: number; height: number; alt: string
 type CatState<T> = { draft: T; published: T | null; defaults: T; unpublished: string[]; updatedAt: string | null; publishedAt: string | null };
 type General = { siteName: string; canonicalUrl: string; environment: 'preview' | 'production' };
 type Branding = { logoMediaId: string | null; logoLightMediaId: string | null; faviconMediaId: string | null; socialImageMediaId: string | null; socialImageAlt: string; themeColor: '#000000' | '#FFFFFF' };
-type Contact = { phone: string; generalEmail: string; boardEmail: string; social: { facebook: string; instagram: string; linkedin: string } };
+type Contact = { phone: string; generalEmail: string; boardEmail: string; social: { facebook: string; instagram: string; linkedin: string; x: string } };
 type Mail = { enabled: boolean; host: string; port: number; security: 'starttls' | 'tls' | 'none'; user: string; fromName: string; fromEmail: string; replyTo: string; hasPassword: boolean; ready: boolean; keySource: string; passwordState: string; updatedAt: string | null; updatedBy: string | null };
 type Rev = { id: string; category: string; changed: string[]; summary: string; restoredFrom: string | null; actorEmail: string | null; actorName: string | null; createdAt: string };
 type Data = {
@@ -278,9 +278,10 @@ function ContactPanel({ data, onSaved }: { data: Data; onSaved: () => void }) {
         </div>
         <p className="muted set-note">Only the foundation’s two public addresses can be used on the website.</p>
         <div className="set-ro" id="set-address" tabIndex={-1}>
-          <b>Office</b>
-          <p style={{ margin: '4px 0 0' }}>Marrakech, Morocco</p>
-          <p className="muted" style={{ margin: '2px 0 0' }}>The street address is not published until AFCD confirms it, so it has no field here.</p>
+          <b>Offices</b>
+          <p style={{ margin: '4px 0 0' }}>Executive office: Rue Arsat Bata N°3, Avenue Prince Moulay Abdellah, bureau N°14, 3e étage, Marrakech, Maroc</p>
+          <p style={{ margin: '2px 0 0' }}>Registered office: Lotissement Anass, immeuble B, 3e étage, appartement 13, Aït Ourir, Al Haouz, Marrakech, Morocco</p>
+          <p className="muted" style={{ margin: '2px 0 0' }}>Edit these on the contact page (Pages → Contact → Message and office). The footer shows them on every page.</p>
         </div>
       </div>
       <div className="set-card">
@@ -288,6 +289,7 @@ function ContactPanel({ data, onSaved }: { data: Data; onSaved: () => void }) {
         {soc('facebook', 'Facebook', 'https://www.facebook.com/…')}
         {soc('instagram', 'Instagram', 'https://www.instagram.com/…')}
         {soc('linkedin', 'LinkedIn', 'https://www.linkedin.com/company/…')}
+        {soc('x', 'X', 'https://x.com/…')}
       </div>
       {overrides.length > 0 && <div className="notice n-info"><Icon n="alert" /><span>Schema studio’s published organization profile also sets {overrides.join(', ')}. For the Organization markup on the homepage, Schema studio’s values win. Clear them there to use these.</span></div>}
       <SaveBar dirty={f.dirty} busy={f.busy} onSave={() => f.save()} onReset={f.reset} unpublished={st.unpublished} canEdit={p.update} />

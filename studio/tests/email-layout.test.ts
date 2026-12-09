@@ -5,7 +5,7 @@ import { DESIGN_DEFAULTS } from '../src/server/modules/settings/templates.ts';
 import { makeApp, addUser, client } from './helpers.ts';
 
 const B: Brand = { siteName: 'AFCD Foundation', siteUrl: 'https://afcdfoundation.com/', logoUrl: 'https://afcdfoundation.com/assets/brand/afcd-logo.png',
-  email: 'contact@afcdteam.com', phone: '+212 663 618 536', social: [{ label: 'Facebook', url: 'https://www.facebook.com/afcd.foundation' }], offices: OFFICES };
+  email: 'contact@afcdteam.com', phone: '+212 663 618 536', social: [{ label: 'Facebook', url: 'https://www.facebook.com/afcdfoundation' }], offices: OFFICES };
 
 describe('email layout', () => {
   it('escapes text, keeps only https/mailto links, and renders every part', () => {

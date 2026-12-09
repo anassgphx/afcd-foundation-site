@@ -242,7 +242,7 @@ describe('build hook (lib/site-settings.mjs)', () => {
   it('applies contact details, swaps emails, hides removed profiles and leaves JSON-LD to applyOrg', () => {
     const S = loadSiteSettings(file())!;
     const html = '<a href="tel:+212663618536">+212 663 618 536</a><a href="mailto:contact@afcdteam.com">contact@afcdteam.com</a><a href="mailto:akaya@afcdteam.com">x</a>'
-      + '<a class="s" href="https://www.instagram.com/afcd.foundation" aria-label="Instagram"><svg></svg></a><script type="application/ld+json">{"email":"contact@afcdteam.com"}</script>';
+      + '<a class="s" href="https://www.instagram.com/afcdfoundation" aria-label="Instagram"><svg></svg></a><script type="application/ld+json">{"email":"contact@afcdteam.com"}</script>';
     const out = applyPage(html, S);
     expect(out).toContain('href="tel:+212600000005">+212 600 000 005<');
     expect(out).toContain('href="mailto:akaya@afcdteam.com">akaya@afcdteam.com<');
@@ -250,7 +250,7 @@ describe('build hook (lib/site-settings.mjs)', () => {
     expect(out).not.toContain('instagram');
     expect(out).toContain('{"email":"contact@afcdteam.com"}');
     expect(applyHead('<meta name="theme-color" content="#000000">', S)).toBe('<meta name="theme-color" content="#FFFFFF">');
-    expect(applyOrg({ name: 'AFCD Foundation', email: 'contact@afcdteam.com' }, S, 'https://afcdfoundation.com/')).toMatchObject({ email: 'akaya@afcdteam.com', telephone: '+212600000005', sameAs: [CONTACT.social.facebook, CONTACT.social.linkedin] });
+    expect(applyOrg({ name: 'AFCD Foundation', email: 'contact@afcdteam.com' }, S, 'https://afcdfoundation.com/')).toMatchObject({ email: 'akaya@afcdteam.com', telephone: '+212600000005', sameAs: [CONTACT.social.facebook, CONTACT.social.linkedin, 'https://x.com/afcd_foundation'] });   // X: saved before it had a field, so AFCD's own
   });
   it('drops anything that does not pass: private emails, odd URLs, unsafe image paths', () => {
     const S = loadSiteSettings(file({ contact: { phone: '<b>', tel: 'x', generalEmail: 'person@gmail.test', boardEmail: 'akaya@afcdteam.com', social: { facebook: 'javascript:alert(1)' } },

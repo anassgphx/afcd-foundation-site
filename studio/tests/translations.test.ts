@@ -8,6 +8,7 @@ import { buildLanguages } from '../../lib/i18n.mjs';
 import type { BuildRunner } from '../src/server/modules/publish/service.ts';
 
 let h: Awaited<ReturnType<typeof makeApp>>;
+let prod = false;   // production build: drafts (switched-off languages) are left out
 const client = async (app: Parameters<typeof baseClient>[0], email: string) => { const c = await baseClient(app, email); return { ...c, patch: (p: string, b: unknown) => c.raw('PATCH', p, b) }; };
 afterEach(async () => { await h?.close(); });
 
@@ -19,7 +20,7 @@ const runner = (fail = () => false): BuildRunner => {
   const base = fakeRunner({ fail });
   return async (cfg, mode) => {
     const out = await base(cfg, mode);
-    if (mode.kind === 'live') buildLanguages({ src: join(cfg.siteRoot, 'src'), outDir: cfg.siteRoot, files: ['index.html'], site: 'https://afcdfoundation.org/', production: false, lastmod: () => '2026-11-22', noindexFiles: new Set() });
+    if (mode.kind === 'live') buildLanguages({ src: join(cfg.siteRoot, 'src'), outDir: cfg.siteRoot, files: ['index.html'], site: 'https://afcdfoundation.org/', production: prod, lastmod: () => '2026-11-22', noindexFiles: new Set() });
     return out;
   };
 };
@@ -66,7 +67,7 @@ describe('translation values', () => {
 describe('Translations workflow', () => {
   let failFn = () => false;
   beforeEach(async () => {
-    failFn = () => false;
+    failFn = () => false; prod = false;
     h = await makeApp({ runner: runner(() => failFn()) });
     await addUser(h.db, 'ed@afcd.test', 'content_editor'); await addUser(h.db, 'rev@afcd.test', 'content_reviewer'); await addUser(h.db, 'admin@afcd.test', 'website_admin');
     writeFileSync(join(h.siteRoot, 'src/pages/index.html'), PAGE);
@@ -140,6 +141,21 @@ describe('Translations workflow', () => {
     expect((await ed.post('/translations/record', { files: ['../secret.html'] })).status).toBe(422);
     const actions = (await h.db.select({ a: auditLog.action }).from(auditLog)).map((x) => x.a);
     expect(actions).toEqual(expect.arrayContaining(['translation.import', 'translation.update', 'translation.submit', 'translation.approve', 'translation.publish']));
+  });
+
+  it('switches a language off on a production build: it leaves the site and the button reads "coming soon"', async () => {
+    const ed = await client(h.app, 'ed@afcd.test'), rev = await client(h.app, 'rev@afcd.test'), admin = await client(h.app, 'admin@afcd.test');
+    prod = true;
+    // a language that was public: its pages are on disk from an earlier build
+    await ed.get('/translations/fr');
+    mkdirSync(join(h.siteRoot, 'fr'), { recursive: true }); writeFileSync(join(h.siteRoot, 'fr/index.html'), '<html lang="fr"><body>old</body></html>');
+    expect((await ed.patch('/translations/fr', { live: false, strings: { 'Hello world': 'Salut' } })).status).toBe(200);
+    await ed.post('/translations/fr/transition', { action: 'submit' }); await rev.post('/translations/fr/transition', { action: 'approve' });
+    const r = await admin.post('/translations/fr/publish');
+    expect(r.status).toBe(200);
+    expect(JSON.parse(readFileSync(join(h.siteRoot, 'src/i18n/fr.json'), 'utf8')).status).toBe('draft');
+    expect(readFileSync(join(h.siteRoot, 'index.html'), 'utf8')).not.toContain('hreflang="fr"');
+    expect((await admin.get('/translations')).body.find((l: { lang: string }) => l.lang === 'fr')).toMatchObject({ publishedLive: false });
   });
 
   it('restores the published translations when a delivery fails', async () => {

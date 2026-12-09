@@ -218,7 +218,7 @@ const ORG0 = {
   foundingLocation: { '@type': 'Place', name: 'Ait Ourir, Al Haouz, Morocco' },
   address: { '@type': 'PostalAddress', addressLocality: 'Marrakech', postalCode: '40000', addressCountry: 'MA' },
   areaServed: { '@type': 'Country', name: 'Morocco' },
-  sameAs: ['https://www.facebook.com/afcd.foundation', 'https://www.instagram.com/afcd.foundation', 'https://www.linkedin.com/company/afcd-foundation'],
+  sameAs: ['https://www.facebook.com/afcdfoundation', 'https://www.instagram.com/afcdfoundation', 'https://www.linkedin.com/company/afcd-foundation', 'https://x.com/afcd_foundation'],
 };
 const ORG = SETTINGS ? applyOrg(ORG0, SETTINGS, SITE) : ORG0;
 const WEBSITE = { '@context': 'https://schema.org', '@type': 'WebSite', '@id': SITE + '#website', name: SITE_NAME, url: SITE, inLanguage: 'en', publisher: { '@id': SITE + '#organization' } };

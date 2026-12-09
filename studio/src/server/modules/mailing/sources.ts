@@ -15,6 +15,9 @@ import { publicationFile } from '../publications/render.ts';
 import { applyFile } from '../apply/render.ts';
 import { listItems } from '../apply/listing.ts';
 import { brand } from '../settings/email-layout.ts';
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { loadRow } from '../translations/service.ts';
 import { prettyPath } from '../../../../../lib/urls.mjs';
 import type { Block, CardSource } from './blocks.ts';
 import type { Lang } from './i18n.ts';
@@ -34,8 +37,8 @@ export const readMoreIn = (lang: Lang) => WORDS[lang].readMore;
 
 /** Live website items for the "Insert from the website" panel, newest / soonest first. */
 export async function sources(db: DB, cfg: Config, publisher: Publisher, lang: Lang, now = new Date()) {
-  const site = { url: await siteBase(db) };
-  const link = (file: string) => `${site.url}${lang === 'en' ? '' : `/${lang}`}${prettyPath(file)}`;
+  const site = { url: await siteBase(db) }, pre = await langPrefix(db, cfg, lang);
+  const link = (file: string) => `${site.url}${pre}${prettyPath(file)}`;
   const w = WORDS[lang], today = todayMorocco(now);
   const out: SourceItem[] = [];
 
@@ -67,6 +70,26 @@ export async function sources(db: DB, cfg: Config, publisher: Publisher, lang: L
   const byId = new Map(rows.map((m) => [m.id, m]));
   for (const x of out) { const m = x.mediaId ? byId.get(x.mediaId) : undefined; x.alt = m ? (m.alt || x.title) : ''; if (m) x.thumb = `/studio/media-file/${m.key}-480.webp`; else x.mediaId = null; }
   return out.filter((x) => x.title && x.url);
+}
+
+/** Is French / Arabic public on the live website ("Public on the live site" in Studio → Translations, as published)?
+ *  English always is. While a language is switched off its /fr or /ar pages don't exist, so newsletter links in that
+ *  language go to the English pages. */
+export async function siteLangLive(db: DB, cfg: Config, lang: Lang): Promise<boolean> {
+  if (lang === 'en') return true;
+  const row = await loadRow(db, lang);
+  const pub = row?.published as { live?: boolean } | null | undefined;
+  if (pub && typeof pub.live === 'boolean') return pub.live;
+  const f = resolve(cfg.siteRoot, 'src/i18n', `${lang}.json`);
+  try { return existsSync(f) && JSON.parse(readFileSync(f, 'utf8')).status === 'approved'; } catch { return false; }
+}
+/** Path prefix for website links in a language: '/fr', '/ar', or '' (English, or a language switched off). */
+export const langPrefix = async (db: DB, cfg: Config, lang: Lang) => (lang !== 'en' && (await siteLangLive(db, cfg, lang)) ? `/${lang}` : '');
+/** Website links to /fr/… or /ar/… pages turned into the English page (for a language switched off on the site). */
+export function toEnglishLinks(s: string, base: string, lang: Lang) {
+  if (lang === 'en') return s;
+  const b = base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return s.replace(new RegExp(`${b}/${lang}(?=/|"|'|\\s|\\)|<|$)`, 'g'), base);
 }
 
 /** The website's address from Settings (canonical URL), without the trailing slash. */
@@ -110,8 +133,8 @@ const COPY: Record<TemplateKey, Record<Lang, T>> = {
 
 /** A filled campaign version for one template and language (website items pulled live). */
 export async function starter(db: DB, cfg: Config, publisher: Publisher, key: TemplateKey, lang: Lang, now = new Date()) {
-  const t = COPY[key][lang], site = { url: await siteBase(db) };
-  const home = `${site.url}${lang === 'en' ? '/' : `/${lang}/`}`;
+  const t = COPY[key][lang], site = { url: await siteBase(db) }, pre = await langPrefix(db, cfg, lang);
+  const home = `${site.url}${pre}/`;
   const items = await sources(db, cfg, publisher, lang, now);
   const of = (s: CardSource) => items.filter((x) => x.source === s);
   const text = (s: string): Block => ({ id: bid(), type: 'text', text: s });
@@ -124,15 +147,15 @@ export async function starter(db: DB, cfg: Config, publisher: Publisher, key: Te
   } else if (key === 'call') {
     const c = of('call')[0];
     if (c) blocks.push(cardOf(c, c.mediaId ? 'full' : 'compact'));
-    blocks.push({ id: bid(), type: 'button', label: t.button, url: c?.url ?? `${site.url}${lang === 'en' ? '' : `/${lang}`}/apply` });
+    blocks.push({ id: bid(), type: 'button', label: t.button, url: c?.url ?? `${site.url}${pre}/apply` });
   } else if (key === 'event') {
     const e = of('event')[0];
     if (e) blocks.push(cardOf(e, e.mediaId ? 'full' : 'compact'));
-    blocks.push(text(t.outro!), { id: bid(), type: 'button', label: t.button, url: e?.url ?? `${site.url}${lang === 'en' ? '' : `/${lang}`}${prettyPath('events.html')}` });
+    blocks.push(text(t.outro!), { id: bid(), type: 'button', label: t.button, url: e?.url ?? `${site.url}${pre}${prettyPath('events.html')}` });
   } else {
     const story = of('news')[0];
     if (story) blocks.push(cardOf(story, story.mediaId ? 'full' : 'compact'));
-    blocks.push({ id: bid(), type: 'quote', text: t.outro!.replace(/^[“«]|[”»]$/g, ''), cite: '' }, { id: bid(), type: 'button', label: t.button, url: `${site.url}${lang === 'en' ? '' : `/${lang}`}${prettyPath('news.html')}` });
+    blocks.push({ id: bid(), type: 'quote', text: t.outro!.replace(/^[“«]|[”»]$/g, ''), cite: '' }, { id: bid(), type: 'button', label: t.button, url: `${site.url}${pre}${prettyPath('news.html')}` });
   }
   return { subject: t.subject, preheader: t.preheader, heading: t.heading, body: '', buttonLabel: '', buttonUrl: '', blocks };
 }

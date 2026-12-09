@@ -344,7 +344,7 @@ describe('newsletter builder', () => {
     const t = (await admin.post('/mailing/templates/monthly')).body;
     expect(t.en.subject).toBe('This month at AFCD'); expect(t.fr.subject).toBe('Ce mois-ci à l’AFCD'); expect(t.ar.subject).toBe('هذا الشهر في AFCD');
     expect(t.en.blocks.map((b: any) => b.type)).toEqual(['text', 'divider', 'text', 'button']);   // nothing live on the test site
-    expect(t.ar.blocks.at(-1).url).toMatch(/\/ar\/$/);
+    expect(t.ar.blocks.at(-1).url).not.toMatch(/\/ar\/$/);   // Arabic is not public on the test site: the English home
     expect((await ed.post('/mailing/templates/monthly')).status).toBe(403);
     expect(Array.isArray((await admin.get('/mailing/sources?lang=fr')).body)).toBe(true);
   });
@@ -466,5 +466,41 @@ describe('campaigns list and actions', () => {
     expect((await h.app.request(`/studio/api/mailing/campaigns/${s}/results.csv`, { headers: { Cookie: ed.cookie } })).status).toBe(403);
     const [log] = (await h.db.select().from(auditLog)).filter((x) => x.action === 'mailing.campaign_export');
     expect(log.summary).toContain('1 recipient'); expect(JSON.stringify(log)).not.toContain('one@example.org');
+  });
+});
+
+// ---------------------------------------------------------------- Languages switched off on the website
+import { seoSettings } from '../src/server/db/schema.ts';
+import { toEnglishLinks, siteBase } from '../src/server/modules/mailing/sources.ts';
+
+describe('website languages switched off', () => {
+  const setLive = (lang: 'fr' | 'ar', live: boolean) => h.db.insert(seoSettings).values({ key: `i18n:${lang}`, draft: { strings: {}, live }, published: { strings: {}, live, _revision: 'r1' }, status: 'published' })
+    .onConflictDoUpdate({ target: seoSettings.key, set: { draft: { strings: {}, live }, published: { strings: {}, live, _revision: 'r2' } } });
+
+  it('turns /fr and /ar website links into English ones, and only those', () => {
+    const b = 'https://afcdfoundation.org';
+    expect(toEnglishLinks(`<a href="${b}/ar/news/x">x</a> ${b}/ar/ ${b}/ar ${b}/arabic-day ${b}/fr/news/y https://other.org/ar/z`, b, 'ar'))
+      .toBe(`<a href="${b}/news/x">x</a> ${b}/ ${b} ${b}/arabic-day ${b}/fr/news/y https://other.org/ar/z`);
+  });
+
+  it('sends Arabic newsletters with English website links while Arabic is off, and Arabic links once it is public', async () => {
+    const base = await siteBase(h.db);
+    await h.db.insert(newsletterSubscribers).values({ email: 'ar@example.org', status: 'subscribed', lang: 'ar', consentAt: new Date(), confirmedAt: new Date() });
+    const c = (await admin.post('/mailing/campaigns', { title: 'AR links' })).body;
+    const blocks = [{ id: 't', type: 'text', text: `اقرأ [الخبر](${base}/ar/news/story).` }, { id: 'b', type: 'button', label: 'ترشّح', url: `${base}/ar/apply/call` }];
+    await admin.put(`/mailing/campaigns/${c.id}`, { title: 'AR links', content: { en: { subject: 'Links', blocks: [{ id: 'e', type: 'text', text: 'English text here.' }] }, ar: { subject: 'روابط', blocks } }, audience: { langs: [], tags: [] } });
+    let pv = (await admin.get(`/mailing/campaigns/${c.id}/preview?lang=ar`)).body;
+    expect(pv.html).toContain(`href="${base}/news/story"`); expect(pv.html).toContain(`href="${base}/apply/call"`); expect(pv.html).not.toContain(`${base}/ar/`);
+    expect(pv.text).toContain(`${base}/apply/call`);
+    await setLive('ar', true);
+    pv = (await admin.get(`/mailing/campaigns/${c.id}/preview?lang=ar`)).body;
+    expect(pv.html).toContain(`href="${base}/ar/apply/call"`);
+    // the template and the subscriber pages follow the same switch
+    expect((await admin.post('/mailing/templates/monthly')).body.ar.blocks.at(-1).url).toMatch(/\/ar\/$/);
+    const [s] = await h.db.select().from(newsletterSubscribers);
+    expect(await (await h.app.request(`/mail/v1/unsubscribe/${s.token}`)).text()).toContain('/ar/"');
+    await setLive('ar', false);
+    expect(await (await h.app.request(`/mail/v1/unsubscribe/${s.token}`)).text()).not.toContain('/ar/"');
+    expect((await admin.post('/mailing/templates/monthly')).body.ar.blocks.at(-1).url).not.toMatch(/\/ar\/$/);
   });
 });

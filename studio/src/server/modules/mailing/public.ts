@@ -9,6 +9,7 @@ import type { Config } from '../../config.ts';
 import { WORDS, isLang, type Lang } from './i18n.ts';
 import * as MS from './service.ts';
 import { emailImage } from './images.ts';
+import { langPrefix } from './sources.ts';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
@@ -18,9 +19,10 @@ function guessLang(c: Context<Env>): Lang {
   const m = al.match(/\b(ar|fr|en)\b/); return m && isLang(m[1]) ? m[1] : 'en';
 }
 
-export function page(cfg: Config, lang: Lang, o: { title: string; text: string; button?: { label: string; action: string }; done?: boolean }) {
+export function page(cfg: Config, lang: Lang, o: { title: string; text: string; button?: { label: string; action: string }; done?: boolean; prefix?: string }) {
   const w = WORDS[lang].page;
-  const site = cfg.publicSiteUrl.replace(/\/+$/, '') + (lang === 'en' ? '/' : `/${lang}/`);
+  // prefix: '/fr' or '/ar' only while that language is public on the website (else the English home)
+  const site = cfg.publicSiteUrl.replace(/\/+$/, '') + (o.prefix ?? (lang === 'en' ? '' : `/${lang}`)) + '/';
   const rtl = lang === 'ar';
   return `<!doctype html><html lang="${lang}"${rtl ? ' dir="rtl"' : ''}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex"><title>${esc(o.title)} · AFCD</title>
@@ -40,20 +42,21 @@ ${o.button ? `<form method="post" action="${esc(o.button.action)}"><button type=
 }
 
 export function registerMailingPublicRoutes(app: Hono<Env>, db: DB, cfg: Config) {
+  const pg = async (lang: Lang, o: Parameters<typeof page>[2]) => page(cfg, lang, { ...o, prefix: await langPrefix(db, cfg, lang) });
   const html = (c: Context<Env>, body: string, status: 200 | 404 = 200) => { c.header('Cache-Control', 'no-store'); c.header('X-Robots-Tag', 'noindex'); return c.html(body, status); };
   const limit = bodyLimit({ maxSize: 4 * 1024 });
 
   app.get('/mail/v1/confirm/:token', async (c) => {
     const s = await MS.byConfirmToken(db, c.req.param('token'));
     const lang = s && isLang(s.lang) ? s.lang : guessLang(c), w = WORDS[lang].page;
-    if (!s) return html(c, page(cfg, lang, { title: w.badTitle, text: w.badText }), 404);
-    return html(c, page(cfg, lang, { title: w.confirmTitle, text: w.confirmText, button: { label: w.confirmButton, action: c.req.path } }));
+    if (!s) return html(c, await pg(lang, { title: w.badTitle, text: w.badText }), 404);
+    return html(c, await pg(lang, { title: w.confirmTitle, text: w.confirmText, button: { label: w.confirmButton, action: c.req.path } }));
   });
   app.post('/mail/v1/confirm/:token', limit, async (c) => {
     const s = await MS.confirm(db, c.req.param('token'));
     const lang = s && isLang(s.lang) ? s.lang : guessLang(c), w = WORDS[lang].page;
-    if (!s) return html(c, page(cfg, lang, { title: w.badTitle, text: w.badText }), 404);
-    return html(c, page(cfg, lang, { title: w.confirmedTitle, text: w.confirmedText, done: true }));
+    if (!s) return html(c, await pg(lang, { title: w.badTitle, text: w.badText }), 404);
+    return html(c, await pg(lang, { title: w.confirmedTitle, text: w.confirmedText, done: true }));
   });
 
   // newsletter images as JPEG (only images used in a campaign); cached for a day by email clients and proxies
@@ -66,17 +69,17 @@ export function registerMailingPublicRoutes(app: Hono<Env>, db: DB, cfg: Config)
   app.get('/mail/v1/unsubscribe/:token', async (c) => {
     const s = await MS.byToken(db, c.req.param('token'));
     const lang = s && isLang(s.lang) ? s.lang : guessLang(c), w = WORDS[lang].page;
-    if (!s) return html(c, page(cfg, lang, { title: w.badTitle, text: w.badText }), 404);
-    if (s.status === 'unsubscribed') return html(c, page(cfg, lang, { title: w.unsubDoneTitle, text: w.unsubDoneText, done: true }));
+    if (!s) return html(c, await pg(lang, { title: w.badTitle, text: w.badText }), 404);
+    if (s.status === 'unsubscribed') return html(c, await pg(lang, { title: w.unsubDoneTitle, text: w.unsubDoneText, done: true }));
     const camp = c.req.query('c');
-    return html(c, page(cfg, lang, { title: w.unsubTitle, text: w.unsubText, button: { label: w.unsubButton, action: c.req.path + (camp && /^[0-9a-f-]{36}$/.test(camp) ? `?c=${camp}` : '') } }));
+    return html(c, await pg(lang, { title: w.unsubTitle, text: w.unsubText, button: { label: w.unsubButton, action: c.req.path + (camp && /^[0-9a-f-]{36}$/.test(camp) ? `?c=${camp}` : '') } }));
   });
   app.post('/mail/v1/unsubscribe/:token', limit, async (c) => {
     const oneClick = /List-Unsubscribe=One-Click/i.test(await c.req.text().catch(() => ''));
     const camp = c.req.query('c');
     const s = await MS.unsubscribeByToken(db, c.req.param('token'), oneClick ? 'one_click' : 'link', new Date(), camp && /^[0-9a-f-]{36}$/.test(camp) ? camp : null);
     const lang = s && isLang(s.lang) ? s.lang : guessLang(c), w = WORDS[lang].page;
-    if (!s) return html(c, page(cfg, lang, { title: w.badTitle, text: w.badText }), 404);
-    return html(c, page(cfg, lang, { title: w.unsubDoneTitle, text: w.unsubDoneText, done: true }));
+    if (!s) return html(c, await pg(lang, { title: w.badTitle, text: w.badText }), 404);
+    return html(c, await pg(lang, { title: w.unsubDoneTitle, text: w.unsubDoneText, done: true }));
   });
 }

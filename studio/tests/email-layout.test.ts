@@ -54,6 +54,8 @@ describe('email layout', () => {
     const { html, text } = renderEmail({ subject: 's', body: 'b' }, B, { ...DESIGN_DEFAULTS, showContact: false, showSocial: false });
     expect(html).not.toContain('Rue Arsat Bata'); expect(html).not.toContain('Facebook');
     expect(text).not.toContain('Rue Arsat Bata'); expect(html).toContain('>afcdfoundation.com</a>');   // the website link stays
+    expect(html).not.toContain('contact@afcdteam.com'); expect(html).not.toContain('+212'); expect(text).not.toContain('+212');
+    expect(html).toContain('>AFCD Foundation</p>');                                                 // the name stays
   });
   it('has the footer: website, the four social profiles and both offices, in the email language', () => {
     const b = { ...B, siteUrl: 'https://afcdfoundation.org/', social: SOCIAL };
@@ -65,6 +67,10 @@ describe('email layout', () => {
     expect(html).toContain('Lotissement Anass, immeuble B, 3e étage, appartement 13, Aït Ourir, Al Haouz, Marrakech, Morocco');
     expect(html).toContain('>Executive office<'); expect(html).toContain('>Registered office<'); expect(html).toContain('>Follow us<');
     expect(text).toContain('Registered office: Lotissement Anass');
+    expect(html).toMatch(/<p class="e-ink"[^>]*font-weight:700[^>]*>AFCD Foundation<\/p>/);       // the name, then website · email · phone
+    expect(html).toContain('href="mailto:contact@afcdteam.com"'); expect(html).toContain('>contact@afcdteam.com</a>');
+    expect(html).toContain('href="tel:+212663618536"'); expect(html).toContain('>+212 663 618 536</a>');
+    expect(text).toContain('AFCD Foundation\nhttps://afcdfoundation.org/\ncontact@afcdteam.com · +212 663 618 536');
     const fr = renderEmail({ subject: 's', body: 'b', lang: 'fr' }, b, DESIGN_DEFAULTS).html;
     expect(fr).toContain('>Bureau exécutif<'); expect(fr).toContain('>Siège social<'); expect(fr).toContain('>Suivez-nous<');
     const ar = renderEmail({ subject: 's', body: 'b', lang: 'ar' }, b, DESIGN_DEFAULTS).html;

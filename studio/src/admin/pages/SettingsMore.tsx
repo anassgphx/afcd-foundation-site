@@ -83,7 +83,7 @@ function TemplatesEditor({ c, d, onSaved }: { c: Cat; d: TplData; onSaved: () =>
         {sel === 'ack' ? <AckEditor /> : <>
         <div className="set-card et-ed">
           {sel === 'design' ? <>
-            <div className="et-ed-h"><h3>Email design</h3><p className="muted">Used by Inbox replies, test emails and notifications. The logo comes from <Link to="/studio/settings/branding">Branding</Link>. The footer shows the website, the X, Facebook, Instagram and LinkedIn profiles, and the executive and registered office addresses.</p></div>
+            <div className="et-ed-h"><h3>Email design</h3><p className="muted">Used by Inbox replies, test emails and notifications. The logo comes from <Link to="/studio/settings/branding">Branding</Link>. The footer shows the name, website, email and phone (from Contact &amp; social), the X, Facebook, Instagram and LinkedIn profiles, and the executive and registered office addresses.</p></div>
             <label className="check et-check"><input type="checkbox" checked={design.branded} disabled={ro} onChange={(x) => updD({ branded: x.target.checked })} />
               <span><b>Send emails in the branded design</b><small className="muted">Off: plain text only, like a personal email.</small></span></label>
             <F id="et-sig" label="Signature" effect="immediate" error={e('signature')} hint="Added under every Inbox reply. Leave it empty if your templates already sign off.">
@@ -94,7 +94,7 @@ function TemplatesEditor({ c, d, onSaved }: { c: Cat; d: TplData; onSaved: () =>
               <textarea id="set-et-foot" className="textarea" rows={2} maxLength={300} value={design.footerNote} disabled={ro} onChange={(x) => updD({ footerNote: x.target.value })} />
             </F>
             <div className="et-toggles">
-              <label className="check"><input type="checkbox" checked={design.showContact} disabled={ro || !design.branded} onChange={(x) => updD({ showContact: x.target.checked })} /><span>Show the office addresses in the footer</span></label>
+              <label className="check"><input type="checkbox" checked={design.showContact} disabled={ro || !design.branded} onChange={(x) => updD({ showContact: x.target.checked })} /><span>Show the email, phone and office addresses in the footer</span></label>
               <label className="check"><input type="checkbox" checked={design.showSocial} disabled={ro || !design.branded} onChange={(x) => updD({ showSocial: x.target.checked })} /><span>Show social links in the footer</span></label>
             </div>
           </> : t ? <>

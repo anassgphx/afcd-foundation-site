@@ -2,7 +2,7 @@
 // One table-based, inline-styled design that renders the same in Gmail, Outlook, Apple Mail and on phones: a thin bar in
 // the website's brand gradient, the logo, an optional heading, the text (with its greeting, sign-off and any quoted
 // original message recognised and set apart), an optional black button and details card, a sign-off, and a footer panel
-// in the card with the website, the social profiles and the two office addresses; under the card the reason line, an
+// in the card with the name, website, email and phone, the social profiles and the two office addresses; under the card the reason line, an
 // unsubscribe link when there is one, and the copyright. Arabic is laid out right to left, with references, dates, emails
 // and links kept left to right. Apple Mail / iOS Mail / Outlook.com get a dark version; other clients keep it light.
 // Every message also gets a plain-text version and a preview line. All values are escaped; links must be https:// or mailto:.
@@ -16,7 +16,7 @@ export type Brand = {
   siteName: string; siteUrl: string; logoUrl: string;
   logoDarkUrl?: string;                                    // white logo for dark mode (where the client supports it)
   email: string; phone: string; social: { label: string; url: string }[];
-  offices?: Office[];                                      // footer addresses (shown when the design's showContact is on)
+  offices?: Office[];                                      // footer addresses (shown, with email and phone, when the design's showContact is on)
 };
 export type EmailContent = {
   subject: string;
@@ -250,8 +250,15 @@ ${rows.length ? `<table role="presentation" width="100%" cellpadding="0" cellspa
     const gap = i === 0 ? (rtl ? '20px 0 0 16px' : '20px 16px 0 0') : (rtl ? '20px 16px 0 0' : '20px 0 0 16px');
     return `<td class="e-col" valign="top" width="${offices.length > 1 ? '50%' : '100%'}" style="padding:${offices.length > 1 ? gap : '20px 0 0'};text-align:${start}">${cap(o.label[lang] ?? o.label.en)}<p class="e-tx" dir="ltr" style="margin:0;font-family:${FONT};font-size:13px;line-height:20px;color:${TEXT};text-align:${start}">${esc(o.text.trim())}</p></td>`;
   };
+  // name, then website · email · phone (email and phone follow the design's showContact, like the offices)
+  const link = (href: string, label: string) => `<a href="${esc(href)}" target="_blank" class="e-tx" dir="ltr" style="color:${TEXT};text-decoration:none;white-space:nowrap;unicode-bidi:isolate">${esc(label)}</a>`;
+  const reach = [link(url(), host),
+    d.showContact && b.email.trim() ? link(`mailto:${b.email.trim()}`, b.email.trim()) : '',
+    d.showContact && b.phone.trim() ? link(`tel:${b.phone.replace(/[^\d+]/g, '')}`, b.phone.trim()) : ''].filter(Boolean);
+  const sep = `<span class="e-mu" style="color:${SOFT}">&nbsp;&nbsp;·&nbsp;&nbsp;</span>`;
   const footPanel = `<tr><td class="e-foot e-pad" bgcolor="${PANEL}" style="padding:28px 44px ${offices.length ? '30px' : '20px'};background:${PANEL};border-top:1px solid ${LINE};font-family:${font};text-align:${start}">
-<p style="margin:0 0 ${social.length || offices.length ? '18px' : '0'};text-align:${start}"><a href="${esc(url())}" target="_blank" class="e-ink" dir="ltr" style="font-family:${FONT};font-size:15px;line-height:20px;font-weight:700;color:${INK};text-decoration:none">${esc(host)}</a></p>
+<p class="e-ink" style="margin:0 0 6px;font-family:${font};font-size:16px;line-height:22px;font-weight:700;color:${INK};text-align:${start}">${esc(b.siteName)}</p>
+<p class="e-tx" style="margin:0 0 ${social.length || offices.length ? '20px' : '0'};font-family:${FONT};font-size:13px;line-height:22px;color:${TEXT};text-align:${start}">${reach.join(sep)}</p>
 ${social.length ? `${cap(FOLLOW[lang])}<p style="margin:4px 0 ${offices.length ? '12px' : '0'};line-height:36px;text-align:${start}">${social.map(chip).join('&nbsp;&nbsp;')}</p>` : ''}
 ${offices.length ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="e-line" style="border-top:1px solid ${LINE}"><tr>${offices.map(office).join('')}</tr></table>` : ''}
 </td></tr>`;
@@ -299,7 +306,7 @@ ${below}
     btnUrl ? `${c.button!.label}: ${btnUrl}` : '',
     rows.length || c.details?.title ? [c.details?.title ?? '', ...rows.map((r) => (r.label.trim() ? `${r.label.trim()}: ${r.value}` : r.value))].filter(Boolean).join('\n') : '',
     c.signature?.trim() ?? '',
-    ['--', b.siteName, b.siteUrl, social.map((s) => `${s.label}: ${s.url}`).join('\n'),
+    ['--', b.siteName, b.siteUrl, d.showContact ? [b.email, b.phone].map((x) => x.trim()).filter(Boolean).join(' · ') : '', social.map((s) => `${s.label}: ${s.url}`).join('\n'),
       offices.map((o) => `${o.label[lang] ?? o.label.en}: ${o.text.trim()}`).join('\n'), note,
       unsubUrl ? `${c.unsubscribe!.text} ${c.unsubscribe!.label}: ${unsubUrl}` : ''].filter(Boolean).join('\n'),
   ].filter((x) => x.trim()).join('\n\n');

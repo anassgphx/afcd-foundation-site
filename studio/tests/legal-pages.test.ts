@@ -91,7 +91,7 @@ describe('legal pages', () => {
     const none = legalLinks(footer, dir);
     expect(none).toContain('href="contact.html#privacy">Privacy Policy</a>');
     expect(none).not.toContain('terms.html'); expect(none).not.toContain('Terms &amp; Conditions');
-    expect(none).toContain('href="contact.html#accessibility">Accessibility</a>');
+    expect(none).not.toContain('Accessibility');   // the contact page's accessibility box is hidden, so the footer has no link to it
     writeFileSync(join(dir, 'privacy-policy.html'), ''); writeFileSync(join(dir, 'terms.html'), '');
     const both = legalLinks(footer, dir);
     expect(both).toContain('href="privacy-policy.html">Privacy Policy</a>');

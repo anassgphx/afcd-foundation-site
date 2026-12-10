@@ -9,6 +9,7 @@ import { Icon, Link, Modal, ago, fmtDate, navigate, useCan, useMe, useToast } fr
 import { EmptyState } from '../DataTable.tsx';
 import { Loading } from './Dashboard.tsx';
 import { MediaPicker, type MediaItem } from './Media.tsx';
+import { GroupDot, useLists } from './MailingGroups.tsx';
 
 export type Lang = 'en' | 'fr' | 'ar';
 const LANGS: [Lang, string][] = [['en', 'English'], ['fr', 'French'], ['ar', 'Arabic']];
@@ -30,13 +31,14 @@ export type Block =
 export type Version = { subject: string; preheader: string; heading: string; body: string; buttonLabel: string; buttonUrl: string; blocks?: Block[] };
 type Stats = { total: number; queued: number; sending: number; sent: number; failed: number; skipped: number; cancelled: number; bounced: number };
 type Check = { key: string; label: string; ok: boolean; required: boolean; detail: string };
-export type Campaign = { id: string; title: string; status: 'draft' | 'scheduled' | 'sending' | 'sent' | 'cancelled' | 'archived'; content: Partial<Record<Lang, Version>>; audience: { langs: Lang[]; tags: string[] };
+type Audience = { langs: Lang[]; tags: string[]; lists: string[] };
+export type Campaign = { id: string; kind: 'campaign' | 'welcome'; title: string; folderId: string | null; status: 'draft' | 'scheduled' | 'sending' | 'sent' | 'cancelled' | 'archived' | 'live'; content: Partial<Record<Lang, Version>>; audience: Audience;
   scheduledAt: string | null; scheduledLocal: string | null; startedAt: string | null; finishedAt: string | null; updatedAt: string; versions: Lang[]; problems: string[]; stats: Stats;
-  audienceCount?: { total: number; byLang: Record<Lang, number> }; checks?: Check[]; report?: { unsubscribes: number } | null };
+  audienceCount?: { total: number; byLang: Record<Lang, number> }; checks?: Check[]; report?: { unsubscribes: number; clicks: number; links: { url: string; clicks: number }[] } | null };
 type Queue = { queued: number; failedThisWeek: number; sentLast24h: number; pace: { perMinute: number; perDay: number }; mailReady: boolean; etaMinutes: number };
 type Item = { source: Src; refId: string; title: string; text: string; meta: string; url: string; mediaId: string | null; alt: string; date: string; thumb?: string };
 const SRC_LABEL: Record<Src, string> = { news: 'News & Stories', event: 'Events', call: 'Open calls', opportunity: 'Opportunities', publication: 'Publications' };
-const C_LABEL: Record<Campaign['status'], string> = { draft: 'Draft', scheduled: 'Scheduled', sending: 'Sending', sent: 'Sent', cancelled: 'Stopped', archived: 'Archived' };
+const C_LABEL: Record<Campaign['status'], string> = { draft: 'Draft', scheduled: 'Scheduled', sending: 'Sending', sent: 'Sent', cancelled: 'Stopped', archived: 'Archived', live: 'On' };
 const EMPTY: Version = { subject: '', preheader: '', heading: '', body: '', buttonLabel: '', buttonUrl: '', blocks: [] };
 const morocco = (local: string | null) => (local ? `${new Date(`${local}:00Z`).toLocaleString('en-GB', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })} Morocco time` : '');
 
@@ -80,12 +82,13 @@ const thumbOf = (id: string | null, known: Record<string, string>) => (id ? know
 export function CampaignEditor({ id, MailNotice, Delivery }: { id: string; MailNotice: (p: { q: Queue }) => ReactNode; Delivery: (p: { c: Campaign; onChange: () => void }) => ReactNode }) {
   const can = useCan(); const toast = useToast(); const me = useMe();
   const [c, setC] = useState<Campaign | null>(null);
-  const [draft, setDraft] = useState<{ title: string; content: Partial<Record<Lang, Version>>; audience: { langs: Lang[]; tags: string[] } } | null>(null);
+  const [draft, setDraft] = useState<{ title: string; content: Partial<Record<Lang, Version>>; audience: Audience } | null>(null);
+  const [lists] = useLists();
   const [lang, setLang] = useState<Lang>('en');
   const [saved, setSaved] = useState<'saved' | 'saving' | 'dirty' | 'error'>('saved');
   const [tags, setTags] = useState<string[]>([]);
   const [count, setCount] = useState<{ total: number; byLang: Record<Lang, number> } | null>(null);
-  const [dialog, setDialog] = useState<null | 'send' | 'stop' | 'delete' | 'templates' | 'web' | 'pick'>(null);
+  const [dialog, setDialog] = useState<null | 'send' | 'stop' | 'delete' | 'templates' | 'web' | 'pick' | 'welcome'>(null);
   const [insertAt, setInsertAt] = useState<number>(-1);          // where "From the website" / an image goes
   const [pickFor, setPickFor] = useState<string | null>(null);   // block id waiting for an image
   const [mail, setMail] = useState<Queue | null>(null);
@@ -94,13 +97,13 @@ export function CampaignEditor({ id, MailNotice, Delivery }: { id: string; MailN
   const first = useRef(true);   // a draft set by loading is not an edit: the autosave skips it
   const load = useCallback(() => api<Campaign>(`/mailing/campaigns/${id}`).then((x) => {
     setC(x); setCount(x.audienceCount ?? null); first.current = true;
-    setDraft({ title: x.title, content: Object.fromEntries(Object.entries(x.content).map(([l, v]) => [l, toBlocks({ ...EMPTY, ...v! })])) as Partial<Record<Lang, Version>>, audience: x.audience });
+    setDraft({ title: x.title, content: Object.fromEntries(Object.entries(x.content).map(([l, v]) => [l, toBlocks({ ...EMPTY, ...v! })])) as Partial<Record<Lang, Version>>, audience: { ...x.audience, lists: x.audience.lists ?? [] } });
   }).catch((e) => toast(e.message, true)), [id]);
   useEffect(() => { load(); api<{ facets: { tags: { tag: string }[] }; queue: Queue }>('/mailing/overview').then((o) => { setTags(o.facets.tags.map((t) => t.tag)); setMail(o.queue); }).catch(() => undefined); }, [load]);
   const editable = c?.status === 'draft' && can('mailing.manage');
   const askedToSend = useRef(new URLSearchParams(location.search).get('send') === '1');
   useEffect(() => {
-    if (!askedToSend.current || c?.status !== 'draft' || !can('mailing.send')) return;
+    if (!askedToSend.current || c?.kind !== 'campaign' || c.status !== 'draft' || !can('mailing.send')) return;
     askedToSend.current = false; setDialog('send');
     const u = new URL(location.href); u.searchParams.delete('send'); history.replaceState(history.state, '', u);
   }, [c?.status]);
@@ -141,24 +144,28 @@ export function CampaignEditor({ id, MailNotice, Delivery }: { id: string; MailN
   if (!c || !draft) return <div className="card"><Loading /></div>;
   const rtl = lang === 'ar';
   const sentLike = c.status === 'sending' || c.status === 'sent' || c.status === 'cancelled' || !!c.startedAt;   // an archived draft that never went out has no report
-  const toggleAud = (k: 'langs' | 'tags', x: string) => { const cur = draft.audience[k] as string[]; setDraft({ ...draft, audience: { ...draft.audience, [k]: cur.includes(x) ? cur.filter((y) => y !== x) : [...cur, x] } }); };
+  const welcome = c.kind === 'welcome';
+  const switchWelcome = async (on: boolean) => { try { await post(`/mailing/welcome/${on ? 'on' : 'off'}`); toast(on ? 'Welcome email is on' : 'Welcome email is off'); load(); } catch (e) { toast((e as Error).message, true); } };
+  const toggleAud = (k: 'langs' | 'tags' | 'lists', x: string) => { const cur = draft.audience[k] as string[]; setDraft({ ...draft, audience: { ...draft.audience, [k]: cur.includes(x) ? cur.filter((y) => y !== x) : [...cur, x] } }); };
 
   return <div className="nl-page nl-editor">
     <div className="nl-ed-bar">
       <Link to="/studio/mailing/campaigns" className="btn btn-ghost btn-sm"><Icon n="chev" style={{ transform: 'rotate(180deg)' }} />Campaigns</Link>
-      {editable ? <input className="input nl-title" aria-label="Campaign name (only your team sees it)" value={draft.title} maxLength={120} onChange={(e) => setDraft({ ...draft, title: e.target.value })} /> : <h1 className="nl-title-ro">{c.title}</h1>}
-      <span className={`nl-st c-${c.status}`}>{C_LABEL[c.status]}</span>
+      {editable && !welcome ? <input className="input nl-title" aria-label="Campaign name (only your team sees it)" value={draft.title} maxLength={120} onChange={(e) => setDraft({ ...draft, title: e.target.value })} /> : <h1 className="nl-title-ro">{c.title}</h1>}
+      <span className={`nl-st c-${c.status}`}>{welcome && c.status === 'draft' ? 'Off' : C_LABEL[c.status]}</span>
       {editable && <span className={`nl-save ${saved}`} aria-live="polite">{saved === 'saved' ? <><Glyph n="check" /> Saved</> : saved === 'saving' ? 'Saving…' : saved === 'dirty' ? 'Editing…' : 'Not saved'}</span>}
       <span className="nl-grow" />
       {editable && <button className="btn btn-sm" onClick={() => setDialog('templates')}><Glyph n="wand" />Templates</button>}
-      {can('mailing.manage') && <button className="btn btn-sm" onClick={async () => { try { const d = await post<Campaign>(`/mailing/campaigns/${id}/duplicate`); navigate(`/studio/mailing/campaigns/${d.id}`); } catch (e) { toast((e as Error).message, true); } }}><Glyph n="copy" />Duplicate</button>}
-      {can('mailing.manage') && (c.status === 'draft' || c.status === 'cancelled') && <button className="btn btn-sm btn-ghost btn-danger" onClick={() => setDialog('delete')} aria-label="Delete campaign" title="Delete campaign"><Glyph n="trash" /></button>}
-      {can('mailing.send') && c.status === 'draft' && <button className="btn btn-primary" onClick={() => setDialog('send')} disabled={saved === 'saving' || saved === 'dirty'}><Icon n="send" />Send or schedule</button>}
+      {can('mailing.manage') && !welcome && <button className="btn btn-sm" onClick={async () => { try { const d = await post<Campaign>(`/mailing/campaigns/${id}/duplicate`); navigate(`/studio/mailing/campaigns/${d.id}`); } catch (e) { toast((e as Error).message, true); } }}><Glyph n="copy" />Duplicate</button>}
+      {can('mailing.manage') && !welcome && (c.status === 'draft' || c.status === 'cancelled') && <button className="btn btn-sm btn-ghost btn-danger" onClick={() => setDialog('delete')} aria-label="Delete campaign" title="Delete campaign"><Glyph n="trash" /></button>}
+      {can('mailing.send') && welcome && (c.status === 'live' ? <button className="btn" onClick={() => switchWelcome(false)}><Glyph n="stop" />Switch off</button> : <button className="btn btn-primary" disabled={saved !== 'saved'} onClick={() => setDialog('welcome')}>Switch on</button>)}
+      {can('mailing.send') && !welcome && c.status === 'draft' && <button className="btn btn-primary" onClick={() => setDialog('send')} disabled={saved === 'saving' || saved === 'dirty'}><Icon n="send" />Send or schedule</button>}
       {can('mailing.send') && (c.status === 'scheduled' || c.status === 'sending') && <button className="btn" onClick={() => setDialog('stop')}><Glyph n="stop" />{c.status === 'scheduled' ? 'Unschedule' : 'Stop sending'}</button>}
     </div>
     {mail && <MailNotice q={mail} />}
     {c.status === 'scheduled' && <div className="nl-notice info"><Glyph n="clock" /><div><b>Scheduled for {morocco(c.scheduledLocal)}.</b> Unschedule it to make changes.</div></div>}
-    {sentLike && c.status !== 'scheduled' && <><Report c={c} /><Delivery c={c} onChange={load} /></>}
+    {welcome && <div className="nl-notice info"><Icon n="mail" /><div>{c.status === 'live' ? <><b>On.</b> Each person gets it once, right after confirming their sign-up. Switch it off to edit it.</> : <><b>Off.</b> Nobody gets this email until you switch it on. People already subscribed won’t get it.</>}</div></div>}
+    {(sentLike || (welcome && c.stats.total > 0)) && c.status !== 'scheduled' && <><Report c={c} /><Delivery c={c} onChange={load} /></>}
 
     <div className="nl-ed-grid">
       <div className="nl-ed-form">
@@ -201,20 +208,24 @@ export function CampaignEditor({ id, MailNotice, Delivery }: { id: string; MailN
           </div>}
         </section>
 
-        <section className="card">
+        {!welcome && <section className="card">
           <div className="card-h"><h2 className="nl-h2">Audience</h2><span className="muted">{count ? <><b className="nl-count">{plural(count.total, 'person', 'people')}</b> will receive it</> : '…'}</span></div>
           <div className="card-b nl-aud">
             <div><span className="nl-lbl">Languages</span><div className="nl-chips">
               <button disabled={!editable} className={`nl-chip ${draft.audience.langs.length === 0 ? 'on' : ''}`} onClick={() => setDraft({ ...draft, audience: { ...draft.audience, langs: [] } })}>Everyone</button>
               {LANGS.map(([l, label]) => <button key={l} disabled={!editable} className={`nl-chip ${draft.audience.langs.includes(l) ? 'on' : ''}`} aria-pressed={draft.audience.langs.includes(l)} onClick={() => toggleAud('langs', l)}>{label}{count ? <em>{n(count.byLang[l])}</em> : null}</button>)}
             </div></div>
+            {(lists.length > 0 || draft.audience.lists.length > 0) && <div><span className="nl-lbl">Lists <small className="muted">people on any of these</small></span><div className="nl-chips">
+              {lists.map((l) => <button key={l.id} disabled={!editable} className={`nl-chip ${draft.audience.lists.includes(l.id) ? 'on' : ''}`} aria-pressed={draft.audience.lists.includes(l.id)} onClick={() => toggleAud('lists', l.id)}><GroupDot color={l.color} />{l.name}<em>{n(l.subscribed)}</em></button>)}
+              {draft.audience.lists.filter((x) => !lists.some((l) => l.id === x)).map((x) => <button key={x} disabled={!editable} className="nl-chip on" onClick={() => toggleAud('lists', x)}>Deleted list ×</button>)}
+            </div></div>}
             <div><span className="nl-lbl">Segments (tags) <small className="muted">people with any of these</small></span><div className="nl-chips">
               {tags.length === 0 && <span className="muted">No tags yet. Tag people in Subscribers to send to a group.</span>}
               {tags.map((t) => <button key={t} disabled={!editable} className={`nl-chip ${draft.audience.tags.includes(t) ? 'on' : ''}`} aria-pressed={draft.audience.tags.includes(t)} onClick={() => toggleAud('tags', t)}>{t}</button>)}
             </div></div>
-            <p className="nl-hint">Only people who confirmed their subscription. Each gets their own email, in their language; nobody sees anyone else’s address.</p>
+            <p className="nl-hint">Only people who confirmed their subscription. Each gets their own email, in their language; nobody sees anyone else’s address.{[draft.audience.langs, draft.audience.tags, draft.audience.lists].filter((x) => x.length).length > 1 ? ' People must match every row you chose from.' : ''}</p>
           </div>
-        </section>
+        </section>}
         {c.status === 'draft' && c.checks && <Checklist checks={c.checks} />}
       </div>
       <Preview id={id} lang={lang} setLang={setLang} version={draft.content[lang]} savedAt={c.updatedAt} canTest={can('mailing.send') && !!mail?.mailReady} me={me.user.email} onTested={load} />
@@ -227,6 +238,8 @@ export function CampaignEditor({ id, MailNotice, Delivery }: { id: string; MailN
       setDialog(null); setPickFor(null);
     }} />}
     {dialog === 'send' && <SendDialog c={c} count={count} queue={mail} onClose={() => setDialog(null)} onDone={load} />}
+    {dialog === 'welcome' && <Modal title="Switch on the welcome email?" size="sm" onClose={() => setDialog(null)} footer={<><button className="btn" onClick={() => setDialog(null)}>Cancel</button><button className="btn btn-primary" onClick={() => { setDialog(null); switchWelcome(true); }}>Switch on</button></>}>
+      <div className="modal-b"><p>From now on, each person who confirms their sign-up gets this email once. The {n(count?.total ?? 0)} already subscribed won’t get it.</p></div></Modal>}
     {dialog === 'stop' && <Modal title={c.status === 'scheduled' ? 'Unschedule this campaign?' : 'Stop sending?'} size="sm" onClose={() => setDialog(null)} footer={<><button className="btn" onClick={() => setDialog(null)}>Keep going</button>
       <button className="btn btn-danger" onClick={async () => { try { await post(`/mailing/campaigns/${id}/cancel`); toast(c.status === 'scheduled' ? 'Unscheduled: back to draft' : 'Stopped'); setDialog(null); load(); } catch (e) { toast((e as Error).message, true); } }}>{c.status === 'scheduled' ? 'Unschedule' : 'Stop sending'}</button></>}>
       <div className="modal-b"><p>{c.status === 'scheduled' ? 'It goes back to a draft you can edit and schedule again.' : `Emails already sent can’t be recalled. The ${n(c.stats.queued)} not sent yet are cancelled.`}</p></div></Modal>}
@@ -379,10 +392,15 @@ function Report({ c }: { c: Campaign }) {
     <div className="card-h"><h2 className="nl-h2">Report</h2><span className="muted">{c.finishedAt ? `Finished ${ago(c.finishedAt)}` : c.status === 'sending' ? 'Sending now…' : ''}</span></div>
     <div className="card-b nl-kpi-row">
       <div><b>{n(s.sent)}</b><span>Delivered to the mail server</span></div>
+      <div><b>{n(c.report?.clicks ?? 0)}</b><span>Link clicks, in all</span></div>
       <div><b>{n(s.failed)}</b><span>Failed{s.bounced ? ` (${n(s.bounced)} bounced)` : ''}</span></div>
       <div><b>{n(c.report?.unsubscribes ?? 0)}</b><span>Unsubscribed from this email</span></div>
       <div><b>{n(s.queued + s.sending)}</b><span>Still waiting</span></div>
     </div>
+    {!!c.report?.links.length && <div className="nl-table-wrap"><table className="table nl-table nl-linkt">
+      <thead><tr><th>Link</th><th className="num">Clicks</th></tr></thead>
+      <tbody>{c.report.links.map((l) => <tr key={l.url}><td><a href={l.url} target="_blank" rel="noreferrer">{l.url.replace(/^https:\/\//, '')}</a></td><td className="num">{n(l.clicks)}</td></tr>)}</tbody>
+    </table><p className="muted nl-note nl-pad">Totals only: who clicked isn’t recorded. Security scanners open links too, so read these as approximate.</p></div>}
   </section>;
 }
 

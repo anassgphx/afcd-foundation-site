@@ -2,16 +2,17 @@
 // subscribed person in the audience), then sends what is due, slowly enough for Gmail's limits. Confirmation emails go
 // first. A person who unsubscribed or bounced after the campaign was queued is skipped at send time. An address the
 // server refuses outright (5xx) is marked bounced and never mailed again; other failures retry with backoff.
-import { and, asc, count, eq, gte, inArray, isNull, lte, sql } from 'drizzle-orm';
+import { and, asc, count, eq, gte, isNull, lte, sql } from 'drizzle-orm';
 import type { DB } from '../../db/client.ts';
 import type { Config } from '../../config.ts';
 import { applyMessages, newsletterCampaigns, newsletterMessages, newsletterSubscribers } from '../../db/schema.ts';
 import { deliver, mailSettings } from '../inbox/mail.ts';
 import { ackSentSince } from '../inbox/ack.ts';
 import { compose } from '../settings/email-layout.ts';
-import { render, versionFor } from './campaigns.ts';
+import { audienceWhere, render, versionFor } from './campaigns.ts';
 import { WORDS, isLang } from './i18n.ts';
 import { confirmUrl } from './service.ts';
+import { trackLinks } from './links.ts';
 
 const C = newsletterCampaigns, M = newsletterMessages, S = newsletterSubscribers;
 const BACKOFF_MIN = [2, 10, 30, 90, 240];
@@ -38,10 +39,7 @@ export async function startDue(db: DB, now = new Date()) {
   for (const c of due) {
     const [claimed] = await db.update(C).set({ status: 'sending', startedAt: now, updatedAt: now }).where(and(eq(C.id, c.id), eq(C.status, 'scheduled'))).returning();
     if (!claimed) continue;
-    const parts = [eq(S.status, 'subscribed')];
-    if (c.audience.langs.length) parts.push(inArray(S.lang, c.audience.langs));
-    if (c.audience.tags.length) parts.push(sql`${S.tags} ?| array[${sql.join(c.audience.tags.map((t) => sql`${t}`), sql`, `)}]::text[]`);
-    const people = await db.select({ id: S.id, email: S.email, lang: S.lang }).from(S).where(and(...parts));
+    const people = await db.select({ id: S.id, email: S.email, lang: S.lang }).from(S).where(audienceWhere(c.audience));
     for (let i = 0; i < people.length; i += 500) {
       const chunk = people.slice(i, i + 500);
       await db.insert(M).values(chunk.map((p) => ({ kind: 'campaign', campaignId: c.id, subscriberId: p.id, toEmail: p.email, lang: versionFor(c, p.lang).lang, nextAttemptAt: now }))).onConflictDoNothing();
@@ -63,8 +61,8 @@ export async function processQueue(db: DB, cfg: Config, now = new Date()) {
   out.budget = Math.max(0, budget);
   if (budget > 0) {
     const due = await db.select().from(M).where(and(eq(M.status, 'queued'), lte(M.nextAttemptAt, now)))
-      .orderBy(sql`case when ${M.kind} = 'confirm' then 0 else 1 end`, asc(M.nextAttemptAt), asc(M.createdAt)).limit(budget);
-    const campaigns = new Map<string, typeof C.$inferSelect | null>();
+      .orderBy(sql`case when ${M.kind} = 'confirm' then 0 when ${M.kind} = 'welcome' then 1 else 2 end`, asc(M.nextAttemptAt), asc(M.createdAt)).limit(budget);
+    const campaigns = new Map<string, typeof C.$inferSelect | null>(), links = new Map<string, Map<string, string>>();
     for (const m of due) {
       const [claimed] = await db.update(M).set({ status: 'sending', attempts: m.attempts + 1, updatedAt: new Date() }).where(and(eq(M.id, m.id), eq(M.status, 'queued'))).returning();
       if (!claimed) continue;
@@ -82,7 +80,13 @@ export async function processQueue(db: DB, cfg: Config, now = new Date()) {
           if (!campaigns.has(m.campaignId!)) campaigns.set(m.campaignId!, (await db.select().from(C).where(eq(C.id, m.campaignId!)))[0] ?? null);
           const c = campaigns.get(m.campaignId!);
           if (!c || c.status === 'cancelled') { await skip('Campaign stopped'); continue; }
+          if (m.kind === 'welcome' && c.status !== 'live') { await skip('The welcome email was switched off'); continue; }
           const r = await render(db, cfg, c, m.lang, sub);
+          if (r.html) {   // counting clicks must never stop an email: if it fails, links go straight to their page
+            if (!links.has(c.id)) links.set(c.id, new Map());
+            const html = r.html;
+            r.html = await trackLinks(db, cfg, c.id, html, links.get(c.id)!).catch((e) => { console.error('[mailing] click links', e); return html; });
+          }
           msg = { subject: r.subject, text: r.text, html: r.html, headers: { 'List-Unsubscribe': `<${r.unsubscribe}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click', Precedence: 'bulk' } };
         }
         const res = await deliver(cfg, { to: sub.email, ...msg });

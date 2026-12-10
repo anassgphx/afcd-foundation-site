@@ -290,7 +290,7 @@ describe('newsletter builder', () => {
     expect(sent[0].headers!['List-Unsubscribe']).toContain(`?c=${id}`);
     const url = sent[0].headers!['List-Unsubscribe'].slice(1, -1).replace('http://localhost:4400', '');
     expect((await h.app.request(url, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'List-Unsubscribe=One-Click' })).status).toBe(200);
-    expect((await admin.get(`/mailing/campaigns/${id}`)).body.report).toEqual({ unsubscribes: 1 });
+    expect((await admin.get(`/mailing/campaigns/${id}`)).body.report).toMatchObject({ unsubscribes: 1 });
   });
 
   it('only links https and mailto, and keeps placeholders out of the text', () => {
@@ -502,5 +502,119 @@ describe('website languages switched off', () => {
     await setLive('ar', false);
     expect(await (await h.app.request(`/mail/v1/unsubscribe/${s.token}`)).text()).not.toContain('/ar/"');
     expect((await admin.post('/mailing/templates/monthly')).body.ar.blocks.at(-1).url).not.toMatch(/\/ar\/$/);
+  });
+});
+
+describe('folders, lists, welcome email and click totals', () => {
+  const person = async (email: string, over: Record<string, unknown> = {}) =>
+    (await h.db.insert(newsletterSubscribers).values({ email, status: 'subscribed', consentAt: new Date(), confirmedAt: new Date(), ...over } as never).returning())[0].id;
+  const content = { en: { subject: 'Hello', blocks: [{ id: 't', type: 'text', text: 'Read [our news](https://afcdfoundation.org/news?a=1&b=2) and [our news again](https://afcdfoundation.org/news?a=1&b=2).' }] } };
+  const campaign = async (over: Record<string, unknown> = {}) => (await admin.post('/mailing/campaigns', { title: 'Folder test', content, ...over })).body.id as string;
+
+  it('files newsletters in folders; deleting a folder keeps them', async () => {
+    const f = (await admin.post('/mailing/folders', { name: 'Monthly news', color: 'blue' })).body;
+    expect((await admin.post('/mailing/folders', { name: 'monthly NEWS' })).status).toBe(409);
+    expect((await admin.post('/mailing/folders', { name: ' ' })).status).toBe(422);
+    expect((await admin.post('/mailing/folders', { name: 'X', color: 'javascript' })).status).toBe(422);
+    expect((await ed.post('/mailing/folders', { name: 'Mine' })).status).toBe(403);
+    const a = await campaign({ folderId: f.id }), b = await campaign();
+    const ids = async (q: string) => (await admin.get(`/mailing/campaigns?folder=${q}`)).body.rows.map((r: any) => r.id);
+    expect(await ids(f.id)).toEqual([a]); expect(await ids('none')).toEqual([b]); expect((await ids('')).length).toBe(2);
+    expect((await admin.get('/mailing/campaigns')).body).toMatchObject({ folders: [{ id: f.id, name: 'Monthly news', color: 'blue', n: 1 }], unfiled: 1, total: 2 });
+    const before = (await admin.get(`/mailing/campaigns/${b}`)).body.updatedAt;
+    expect((await ed.post('/mailing/campaigns/move', { ids: [b], folderId: f.id })).status).toBe(403);
+    expect((await admin.post('/mailing/campaigns/move', { ids: [a, b], folderId: f.id })).body.moved).toBe(1);
+    expect((await admin.get(`/mailing/campaigns/${b}`)).body.updatedAt).toBe(before);   // filing is not editing
+    expect((await admin.raw('PATCH', `/mailing/folders/${f.id}`, { name: 'News', color: 'red' })).body).toMatchObject({ name: 'News', color: 'red' });
+    expect((await admin.raw('DELETE', `/mailing/folders/${f.id}`)).status).toBe(200);
+    expect((await ids('none')).length).toBe(2);
+    expect((await admin.post('/mailing/campaigns/move', { ids: [a], folderId: f.id })).status).toBe(404);
+  });
+
+  it('sends only to the subscribed people on the chosen lists, and never wider when a list is gone', async () => {
+    const [a, b, c, d] = [await person('a@example.org'), await person('b@example.org'), await person('c@example.org'), await person('d@example.org', { status: 'unsubscribed' })];
+    const l1 = (await admin.post('/mailing/lists', { name: 'Partners' })).body.id, l2 = (await admin.post('/mailing/lists', { name: 'Alumni' })).body.id;
+    expect((await admin.post(`/mailing/lists/${l1}/members`, { ids: [a, d] })).body.changed).toBe(2);
+    expect((await admin.post(`/mailing/lists/${l1}/members`, { ids: [a] })).body.changed).toBe(0);
+    await admin.post(`/mailing/lists/${l2}/members`, { ids: [a, b] });
+    expect((await ed.post(`/mailing/lists/${l1}/members`, { ids: [c] })).status).toBe(403);
+    expect((await admin.get('/mailing/lists')).body).toMatchObject([{ name: 'Alumni', subscribed: 2, total: 2 }, { name: 'Partners', subscribed: 1, total: 2 }]);
+    expect((await admin.get(`/mailing/subscribers?list=${l1}`)).body.rows.map((r: any) => r.email).sort()).toEqual(['a@example.org', 'd@example.org']);
+    const gone = '00000000-0000-4000-8000-000000000000';
+    const count = async (lists: string[]) => (await admin.post('/mailing/audience', { langs: [], tags: [], lists })).body.total;
+    expect([await count([]), await count([l1]), await count([l1, l2]), await count([gone])]).toEqual([3, 1, 2, 0]);
+    const id = await campaign({ audience: { langs: [], tags: [], lists: [l1, l2] } });
+    expect((await admin.raw('DELETE', `/mailing/lists/${l1}`)).status).toBe(409);   // a draft goes to it
+    expect((await admin.post(`/mailing/campaigns/${id}/send`, {})).status).toBe(200);
+    for (let i = 0; i < 3; i++) await run(new Date(Date.now() + i * 61_000));
+    expect(sent.map((m) => m.to).sort()).toEqual(['a@example.org', 'b@example.org']);   // once each, though a@ is on both
+    expect((await admin.raw('DELETE', `/mailing/lists/${l1}`)).status).toBe(200);
+    expect((await h.db.select().from(newsletterSubscribers)).length).toBe(4);   // the people stay
+    const lost = await campaign({ audience: { langs: [], tags: [], lists: [gone] } });
+    expect((await admin.post(`/mailing/campaigns/${lost}/send`, {})).status).toBe(422);
+    expect((await admin.raw('PATCH', `/mailing/subscribers/${c}`, { lists: [l2] })).status).toBe(200);
+    expect((await admin.get(`/mailing/subscribers/${c}`)).body.subscriber.lists).toEqual([l2]);
+  });
+
+  it('imports into lists, including people already on the mailing list but not those who left', async () => {
+    const on = await person('on@example.org'), left = await person('left@example.org', { status: 'unsubscribed' });
+    const l = (await admin.post('/mailing/lists', { name: 'Event' })).body.id;
+    const body = { text: 'on@example.org left@example.org new@example.org', mode: 'confirm', lang: 'en', tags: [], lists: [l] };
+    await admin.post('/mailing/import', body);
+    expect((await admin.get('/mailing/lists')).body[0].total).toBe(0);   // only checked so far
+    expect((await admin.post('/mailing/import', { ...body, dryRun: false })).status).toBe(200);
+    const rows = (await admin.get(`/mailing/subscribers?list=${l}`)).body.rows;
+    expect(rows.map((r: any) => r.email).sort()).toEqual(['new@example.org', 'on@example.org']);
+    expect(rows.find((r: any) => r.id === on).lists).toEqual([l]); expect(rows.some((r: any) => r.id === left)).toBe(false);
+    expect((await admin.post('/mailing/import', { ...body, lists: ['00000000-0000-4000-8000-000000000000'], dryRun: false })).status).toBe(409);
+  });
+
+  it('welcomes new subscribers once, only while switched on', async () => {
+    await subscribe('early@example.org');
+    const { id } = (await admin.post('/mailing/welcome', {})).body;
+    expect((await admin.post('/mailing/welcome', {})).body.id).toBe(id);   // there is one
+    await subscribe('off@example.org'); await run();
+    expect(sent.filter((m) => m.subject.includes('Welcome'))).toHaveLength(0);
+    expect((await ed.post('/mailing/welcome/on', {})).status).toBe(403);
+    expect((await admin.post('/mailing/welcome/on', {})).body.status).toBe('live');
+    expect((await admin.put(`/mailing/campaigns/${id}`, { title: 'Welcome email', content })).status).toBe(409);   // locked while on
+    for (const r of [await admin.post(`/mailing/campaigns/${id}/send`, {}), await admin.raw('DELETE', `/mailing/campaigns/${id}`), await admin.post(`/mailing/campaigns/${id}/archive`, {})]) expect(r.status).toBe(409);
+    await subscribe('new@example.org', 'fr'); await run();
+    const got = sent.filter((m) => /Bienvenue|Welcome/.test(m.subject));
+    expect(got.map((m) => m.to)).toEqual(['new@example.org']);
+    expect(got[0].headers!['List-Unsubscribe']).toContain('/mail/v1/unsubscribe/');
+    // leaves, signs up again: not welcomed twice
+    await h.db.update(newsletterSubscribers).set({ status: 'unsubscribed', confirmSentAt: null }).where(eq(newsletterSubscribers.email, 'new@example.org'));
+    await subscribe('new@example.org', 'fr'); await run();
+    expect(sent.filter((m) => /Bienvenue/.test(m.subject))).toHaveLength(1);
+    expect((await admin.get('/mailing/campaigns')).body.rows).toEqual([]);   // not among the newsletters
+    expect((await admin.get('/mailing/overview')).body).toMatchObject({ welcomeOn: true, draftCount: 0, drafts: [], last: null });
+    // one waiting when it is switched off is not sent
+    await subscribe('late@example.org');
+    expect((await admin.post('/mailing/welcome/off', {})).body.status).toBe('draft');
+    const n = sent.length; await run(new Date(Date.now() + 61_000)); expect(sent.length).toBe(n);
+  });
+
+  it('counts clicks per link without saying who, and leaves tests, previews and unsubscribe links alone', async () => {
+    await person('a@example.org'); await person('b@example.org');
+    const id = await campaign();
+    await admin.post(`/mailing/campaigns/${id}/test`, { lang: 'en' });
+    expect(sent[0].html).not.toContain('/mail/v1/l/');
+    expect((await admin.get(`/mailing/campaigns/${id}/preview?lang=en`)).body.html).not.toContain('/mail/v1/l/');
+    sent = [];
+    await admin.post(`/mailing/campaigns/${id}/send`, {}); await run(); await run(new Date(Date.now() + 61_000));
+    expect(sent).toHaveLength(2);
+    const links = (m: SendInput) => [...m.html!.matchAll(/href="http:\/\/localhost:4400(\/mail\/v1\/l\/[0-9a-f-]+)"/g)].map((x) => x[1]);
+    expect(links(sent[0])).toEqual(links(sent[1]));   // the same for everyone: a click can't be tied to a person
+    expect(sent[0].html).toContain('/mail/v1/unsubscribe/'); expect(sent[0].text).toContain('https://afcdfoundation.org/news');
+    const target = 'https://afcdfoundation.org/news?a=1&b=2';
+    const opened = await Promise.all([...new Set(links(sent[0]))].map(async (p) => [p, (await h.app.request(p, { method: 'HEAD' })).headers.get('location')] as const));
+    const news = opened.find(([, to]) => to === target)![0];
+    expect((await admin.get(`/mailing/campaigns/${id}`)).body.report.clicks).toBe(0);   // a check is not a click
+    const r = await h.app.request(news); expect(r.status).toBe(302); expect(r.headers.get('location')).toBe(target); expect(r.headers.get('set-cookie')).toBeNull();
+    await h.app.request(news);
+    const rep = (await admin.get(`/mailing/campaigns/${id}`)).body.report;
+    expect(rep.clicks).toBe(2); expect(rep.links[0]).toEqual({ url: target, clicks: 2 });
+    for (const bad of ['nope', '00000000-0000-4000-8000-000000000000']) { const x = await h.app.request(`/mail/v1/l/${bad}`); expect([x.status, x.headers.get('location')]).toEqual([302, h.cfg.publicSiteUrl]); }
   });
 });

@@ -358,6 +358,13 @@
       "when": 1796925770457,
       "tag": "0050_apply_reminders",
       "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1796927757987,
+      "tag": "0051_mailing_folders",
+      "breakpoints": true
     }
   ]
 }

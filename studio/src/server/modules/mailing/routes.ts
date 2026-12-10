@@ -1,7 +1,7 @@
 // Mailing list routes (personal data). mailing.read: see subscribers, campaigns and delivery; mailing.manage: add,
 // edit, tag, unsubscribe, delete, import, export and write campaigns; mailing.send: send tests, send and schedule.
 import type { Context, Hono } from 'hono';
-import { desc } from 'drizzle-orm';
+import { desc, eq } from 'drizzle-orm';
 import { clientIp, perm, type Env } from '../../http.ts';
 import { newsletterCampaigns } from '../../db/schema.ts';
 import { LANGS } from './i18n.ts';
@@ -9,6 +9,8 @@ import * as MS from './service.ts';
 import * as CP from './campaigns.ts';
 import * as Q from './queue.ts';
 import * as SRC from './sources.ts';
+import * as GR from './groups.ts';
+import * as WE from './welcome.ts';
 import { isLang } from './i18n.ts';
 import { AppError } from '../../http.ts';
 
@@ -22,10 +24,11 @@ export function registerMailingRoutes(api: Hono<Env>) {
 
   api.get('/mailing/overview', perm('mailing.read'), async (c) => {
     const db = c.var.db;
-    const recent = await db.select().from(newsletterCampaigns).orderBy(desc(newsletterCampaigns.updatedAt)).limit(5);
+    const recent = await db.select().from(newsletterCampaigns).where(eq(newsletterCampaigns.kind, 'campaign')).orderBy(desc(newsletterCampaigns.updatedAt)).limit(5);
     const st = await CP.stats(db, recent.map((r) => r.id));
     return c.json({
       facets: await MS.facets(db), growth: await MS.growth(db), queue: await Q.queueState(db, c.var.cfg), dashboard: await MS.dashboard(db),
+      welcomeOn: (await WE.welcome(db))?.status === 'live', ...(await CP.desk(db)),
       campaigns: await Promise.all(recent.map(async (r) => ({ id: r.id, title: r.title, status: r.status, scheduledAt: r.scheduledAt, startedAt: r.startedAt, finishedAt: r.finishedAt, updatedAt: r.updatedAt, versions: CP.versions(r), stats: st.get(r.id) ?? null, report: await CP.report(db, r) }))),
     });
   });
@@ -41,15 +44,28 @@ export function registerMailingRoutes(api: Hono<Env>) {
   api.post('/mailing/subscribers/tags', perm('mailing.manage'), async (c) => c.json({ changed: await MS.tagMany(c.var.db, me(c), await c.req.json()) }));
   api.post('/mailing/import', perm('mailing.manage'), async (c) => c.json(await MS.importCsv(c.var.db, c.var.cfg, me(c), await c.req.json(), clientIp(c))));
 
+  // folders (newsletters), lists (people) and the automatic welcome email
+  for (const kind of ['folder', 'list'] as const) {
+    api.post(`/mailing/${kind}s`, perm('mailing.manage'), async (c) => c.json(await GR.createGroup(c.var.db, me(c), kind, await c.req.json())));
+    api.patch(`/mailing/${kind}s/:id`, perm('mailing.manage'), async (c) => c.json(await GR.editGroup(c.var.db, me(c), kind, c.req.param('id') as string, await c.req.json())));
+    api.delete(`/mailing/${kind}s/:id`, perm('mailing.manage'), async (c) => { await GR.removeGroup(c.var.db, me(c), kind, c.req.param('id') as string); return c.json({ ok: true }); });
+  }
+  api.get('/mailing/lists', perm('mailing.read'), async (c) => c.json(await GR.lists(c.var.db)));
+  api.post('/mailing/lists/:id/members', perm('mailing.manage'), async (c) => c.json({ changed: await GR.changeMembers(c.var.db, me(c), c.req.param('id'), await c.req.json()) }));
+  api.post('/mailing/campaigns/move', perm('mailing.manage'), async (c) => c.json({ moved: await GR.moveCampaigns(c.var.db, me(c), await c.req.json()) }));
+  api.post('/mailing/welcome', perm('mailing.manage'), async (c) => c.json({ id: (await WE.ensureWelcome(c.var.db, me(c))).id }));
+  api.post('/mailing/welcome/on', perm('mailing.send'), async (c) => c.json({ status: (await WE.switchWelcome(c.var.db, c.var.cfg, me(c), true)).status }));
+  api.post('/mailing/welcome/off', perm('mailing.send'), async (c) => c.json({ status: (await WE.switchWelcome(c.var.db, c.var.cfg, me(c), false)).status }));
+
   // campaigns
   api.get('/mailing/campaigns', perm('mailing.read'), async (c) => c.json(await CP.list(c.var.db, c.req.query())));
   api.post('/mailing/campaigns/bulk', perm('mailing.manage'), async (c) => c.json(await CP.bulk(c.var.db, me(c), await c.req.json())));
   api.post('/mailing/campaigns', perm('mailing.manage'), async (c) => c.json(await CP.create(c.var.db, me(c), await c.req.json())));
   api.post('/mailing/audience', perm('mailing.read'), async (c) => {
-    const b = await c.req.json().catch(() => ({})) as { langs?: unknown; tags?: unknown };
+    const b = await c.req.json().catch(() => ({})) as { langs?: unknown; tags?: unknown; lists?: unknown };
     const langs = Array.isArray(b.langs) ? b.langs.filter((l): l is (typeof LANGS)[number] => (LANGS as readonly string[]).includes(l as string)) : [];
     const tags = Array.isArray(b.tags) ? b.tags.filter((t): t is string => typeof t === 'string').slice(0, 20) : [];
-    return c.json(await CP.audienceCount(c.var.db, { langs, tags }));
+    return c.json(await CP.audienceCount(c.var.db, { langs, tags, lists: GR.listIds.catch([]).parse(b.lists ?? []) }));
   });
   api.get('/mailing/campaigns/:id', perm('mailing.read'), async (c) => c.json(await CP.get(c.var.db, c.var.cfg, c.req.param('id'))));
   // live preview of unsaved edits of one language version

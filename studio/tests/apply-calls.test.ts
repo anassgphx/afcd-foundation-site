@@ -253,6 +253,7 @@ describe('migrations 0028 and 0027 rollback', () => {
     await pg.exec(`insert into apply_calls (reference, slug, title) values ('AFCD-2099-001', 'fake-call', 'Fake call')`);
     await pg.exec(`insert into apply_forms (call_id, definition) select id, '{}'::jsonb from apply_calls`);
     await pg.exec(`insert into opportunities (slug, title, apply_method) values ('fake-opp', 'Fake', 'studio')`);
+    await pg.exec(readFileSync(join(MIGRATIONS, 'recovery/0051_mailing_folders_down.sql'), 'utf8'));
     await pg.exec(readFileSync(join(MIGRATIONS, 'recovery/0050_apply_reminders_down.sql'), 'utf8'));
     await pg.exec(readFileSync(join(MIGRATIONS, 'recovery/0049_apply_announce_down.sql'), 'utf8'));
     await pg.exec(readFileSync(join(MIGRATIONS, 'recovery/0048_apply_retention_down.sql'), 'utf8'));

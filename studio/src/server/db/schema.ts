@@ -644,11 +644,34 @@ export const newsletterSubscribers = pgTable('newsletter_subscribers', {
 
 export type CampaignLang = 'en' | 'fr' | 'ar';
 export type CampaignVersion = { subject: string; preheader: string; heading: string; body: string; buttonLabel: string; buttonUrl: string; blocks?: unknown[] };   // blocks: modules/mailing/blocks.ts
-export type CampaignAudience = { langs: CampaignLang[]; tags: string[] };   // empty = everyone subscribed
+export type CampaignAudience = { langs: CampaignLang[]; tags: string[]; lists?: string[] };   // empty = everyone subscribed; a list that no longer exists matches nobody
+/** Folders for newsletters (one level). Deleting one leaves its newsletters unfiled. */
+export const newsletterFolders = pgTable('newsletter_folders', {
+  id: id(),
+  name: text('name').notNull(),
+  color: text('color').notNull().default('gray'),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [uniqueIndex('newsletter_folders_name_uq').on(sql`lower(${t.name})`)]);
+/** Lists of people to send to (Partners, Alumni…). Being on a list is not consent: only subscribed people get email. */
+export const newsletterLists = pgTable('newsletter_lists', {
+  id: id(),
+  name: text('name').notNull(),
+  color: text('color').notNull().default('gray'),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [uniqueIndex('newsletter_lists_name_uq').on(sql`lower(${t.name})`)]);
+export const newsletterListMembers = pgTable('newsletter_list_members', {
+  listId: uuid('list_id').notNull().references(() => newsletterLists.id, { onDelete: 'cascade' }),
+  subscriberId: uuid('subscriber_id').notNull().references(() => newsletterSubscribers.id, { onDelete: 'cascade' }),
+  createdAt: createdAt(),
+}, (t) => [uniqueIndex('newsletter_list_members_uq').on(t.listId, t.subscriberId), index('newsletter_list_members_sub_idx').on(t.subscriberId)]);
 export const newsletterCampaigns = pgTable('newsletter_campaigns', {
   id: id(),
+  kind: text('kind').notNull().default('campaign'),                       // campaign | welcome (the one automatic welcome email: draft = off, live = on)
+  folderId: uuid('folder_id').references(() => newsletterFolders.id, { onDelete: 'set null' }),
   title: text('title').notNull(),                                         // internal name
-  status: text('status').notNull().default('draft'),                      // draft | scheduled | sending | sent | cancelled
+  status: text('status').notNull().default('draft'),                      // draft | scheduled | sending | sent | cancelled | archived | live (welcome only)
   content: jsonb('content').$type<Partial<Record<CampaignLang, CampaignVersion>>>().notNull().default(sql`'{}'::jsonb`),
   audience: jsonb('audience').$type<CampaignAudience>().notNull().default(sql`'{"langs":[],"tags":[]}'::jsonb`),
   scheduledAt: timestamp('scheduled_at', { withTimezone: true }),
@@ -659,13 +682,23 @@ export const newsletterCampaigns = pgTable('newsletter_campaigns', {
   updatedBy: uuid('updated_by').references(() => users.id, { onDelete: 'set null' }),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
-}, (t) => [index('newsletter_campaigns_status_idx').on(t.status, t.scheduledAt)]);
+}, (t) => [index('newsletter_campaigns_status_idx').on(t.status, t.scheduledAt), uniqueIndex('newsletter_campaigns_welcome_uq').on(t.kind).where(sql`kind = 'welcome'`)]);
+
+/** Links in sent newsletters, with a total of clicks. Nothing says who clicked: everyone gets the same link. Rows outlive
+ *  a deleted campaign so links in delivered emails keep working. */
+export const newsletterLinks = pgTable('newsletter_links', {
+  id: id(),
+  campaignId: uuid('campaign_id').references(() => newsletterCampaigns.id, { onDelete: 'set null' }),
+  url: text('url').notNull(),
+  clicks: integer('clicks').notNull().default(0),
+  createdAt: createdAt(),
+}, (t) => [uniqueIndex('newsletter_links_campaign_url_uq').on(t.campaignId, t.url)]);
 
 /** The mailing list's outbox: one row per email and per person (never a shared To/CC/BCC), for campaigns and
  *  confirmation emails. Throttled and retried by modules/mailing/queue.ts. */
 export const newsletterMessages = pgTable('newsletter_messages', {
   id: id(),
-  kind: text('kind').notNull(),                                            // campaign | confirm
+  kind: text('kind').notNull(),                                            // campaign | confirm | welcome
   campaignId: uuid('campaign_id').references(() => newsletterCampaigns.id, { onDelete: 'cascade' }),
   subscriberId: uuid('subscriber_id').references(() => newsletterSubscribers.id, { onDelete: 'set null' }),
   toEmail: text('to_email').notNull(),

@@ -8,11 +8,12 @@ import { and, asc, count, desc, eq, gte, ilike, inArray, isNotNull, lt, or, sql,
 import { z } from 'zod';
 import type { DB } from '../../db/client.ts';
 import type { Config } from '../../config.ts';
-import { auditLog, newsletterMessages, newsletterSubscribers, SUBSCRIBER_STATUSES, type Consent, type SubscriberStatus } from '../../db/schema.ts';
+import { auditLog, newsletterListMembers as LM, newsletterMessages, newsletterSubscribers, SUBSCRIBER_STATUSES, type Consent, type SubscriberStatus } from '../../db/schema.ts';
 import { AppError } from '../../http.ts';
 import { audit, type Actor } from '../../audit.ts';
 import { ipSalt, toCsv } from '../forms/service.ts';
 import { CONSENT_TEXT, LANGS, isLang, type Lang } from './i18n.ts';
+import { addToLists, assertLists, listIds, listsOf, setLists } from './groups.ts';
 
 type Me = NonNullable<Actor>;
 const S = newsletterSubscribers;
@@ -101,6 +102,7 @@ export const listQuery = z.object({
   lang: z.enum(['', ...LANGS]).catch(''),
   source: z.string().max(200).optional().default(''),
   tag: z.string().max(40).optional().default(''),
+  list: z.string().uuid().or(z.literal('')).optional().catch('').default(''),
   from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).catch('').optional().default(''),   // date added, inclusive (UTC days)
   to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).catch('').optional().default(''),
   sort: z.enum(['newest', 'oldest', 'email']).catch('newest'),
@@ -118,6 +120,7 @@ function where(q: ListQuery): SQL | undefined {
   if (q.from && !Number.isNaN(Date.parse(q.from))) parts.push(gte(S.createdAt, new Date(`${q.from}T00:00:00Z`)));
   if (q.to && !Number.isNaN(Date.parse(q.to))) parts.push(lt(S.createdAt, new Date(Date.parse(`${q.to}T00:00:00Z`) + 864e5)));
   if (q.tag) parts.push(sql`${S.tags} @> ${JSON.stringify([q.tag])}::jsonb`);
+  if (q.list) parts.push(sql`${S.id} in (select ${LM.subscriberId} from ${LM} where ${LM.listId} = ${q.list})`);
   if (q.q.length >= 2) parts.push(or(ilike(S.email, like(q.q)), ilike(S.name, like(q.q)))!);
   return parts.length ? and(...parts) : undefined;
 }
@@ -141,7 +144,8 @@ export async function list(db: DB, me: Me, q: ListQuery, ip: string | null) {
   const rows = await db.select().from(S).where(w).orderBy(order, asc(S.id)).limit(PAGE).offset((q.page - 1) * PAGE);
   const [{ total }] = await db.select({ total: count() }).from(S).where(w);
   await auditView(db, me, ip);
-  return { rows: rows.map(pub), total, page: q.page, pageSize: PAGE, facets: await facets(db) };
+  const on = await listsOf(db, rows.map((r) => r.id));
+  return { rows: rows.map((r) => ({ ...pub(r), lists: on.get(r.id) ?? [] })), total, page: q.page, pageSize: PAGE, facets: await facets(db) };
 }
 
 export async function facets(db: DB) {
@@ -169,7 +173,7 @@ export async function detail(db: DB, id: string) {
   const s = await one(db, id);
   const mails = await db.select({ id: newsletterMessages.id, kind: newsletterMessages.kind, campaignId: newsletterMessages.campaignId, status: newsletterMessages.status, sentAt: newsletterMessages.sentAt, lastError: newsletterMessages.lastError, createdAt: newsletterMessages.createdAt })
     .from(newsletterMessages).where(eq(newsletterMessages.subscriberId, id)).orderBy(desc(newsletterMessages.createdAt)).limit(50);
-  return { subscriber: pub(s), messages: mails };
+  return { subscriber: { ...pub(s), lists: (await listsOf(db, [id])).get(id) ?? [] }, messages: mails };
 }
 
 // ---------------------------------------------------------------- Staff: add, edit, unsubscribe, delete, tags
@@ -180,6 +184,7 @@ const addSchema = z.object({
   name: z.string().trim().max(120).optional().default(''),
   lang: z.enum(LANGS).default('en'),
   tags: tagsSchema.optional().default([]),
+  lists: listIds.optional().default([]),
   // confirm: send them a confirmation email (they're on the list once they click it)
   // consented: they already agreed elsewhere (a paper form, an event) — say where, it goes into their consent record
   mode: z.enum(['confirm', 'consented']),
@@ -193,26 +198,31 @@ export async function add(db: DB, cfg: Config, me: Me, raw: unknown, ip: string 
   const [cur] = await db.select().from(S).where(eq(S.email, email));
   if (cur?.status === 'subscribed') throw new AppError(409, 'This address is already subscribed.');
   if (cur?.status === 'unsubscribed') throw new AppError(409, 'This person unsubscribed. Only they can subscribe again, from the form on the website.');
+  await assertLists(db, d.lists);
   if (d.mode === 'confirm') {
     const q = await signup(db, cfg, { email, lang: d.lang, page: 'studio', ipHash: null }, now);
     const [row] = await db.update(S).set({ name: d.name || cur?.name || '', tags: d.tags.length ? d.tags : cur?.tags ?? [], addedBy: me.id, source: cur?.source && cur.source !== 'studio' ? cur.source : 'studio',
       consent: { method: 'double_opt_in', at: now.toISOString(), form: 'studio', lang: d.lang, text: CONSENT_TEXT, by: me.email } }).where(eq(S.email, email)).returning();
+    await addToLists(db, d.lists, [row.id]);
     await audit(db, me, 'mailing.subscriber_add', { type: 'subscriber', id: row.id }, q.queued ? 'Added a subscriber; a confirmation email is queued' : 'Added a subscriber (a confirmation email was sent recently)', undefined, ip);
     return { subscriber: pub(row), queued: q.queued };
   }
   const consent: Consent = { method: 'staff_added', at: now.toISOString(), by: me.email, note: d.note, lang: d.lang, text: CONSENT_TEXT };
   const v = { status: 'subscribed', name: d.name, lang: d.lang, tags: d.tags, source: 'studio', consentAt: now, consent, confirmedAt: now, confirmTokenHash: null, bouncedAt: null, lastError: null, addedBy: me.id, updatedAt: now };
   const [row] = cur ? await db.update(S).set(v).where(eq(S.id, cur.id)).returning() : await db.insert(S).values({ email, ...v }).returning();
+  await addToLists(db, d.lists, [row.id]);
   await audit(db, me, 'mailing.subscriber_add', { type: 'subscriber', id: row.id }, 'Added a subscriber who already agreed', { note: d.note }, ip);
   return { subscriber: pub(row), queued: false };
 }
 
-const editSchema = z.object({ name: z.string().trim().max(120).optional(), lang: z.enum(LANGS).optional(), tags: tagsSchema.optional() }).strict();
+const editSchema = z.object({ name: z.string().trim().max(120).optional(), lang: z.enum(LANGS).optional(), tags: tagsSchema.optional(), lists: listIds.optional() }).strict();
 export async function edit(db: DB, me: Me, id: string, raw: unknown) {
   const s = await one(db, id);
   const r = editSchema.safeParse(raw);
   if (!r.success) throw new AppError(422, r.error.issues[0]?.message ?? 'Check the details.');
-  const [row] = await db.update(S).set({ ...r.data, updatedAt: new Date() }).where(eq(S.id, s.id)).returning();
+  const { lists: onLists, ...person } = r.data;
+  if (onLists) await setLists(db, id, onLists);
+  const [row] = await db.update(S).set({ ...person, updatedAt: new Date() }).where(eq(S.id, s.id)).returning();
   await audit(db, me, 'mailing.subscriber_edit', { type: 'subscriber', id }, `Edited a subscriber: ${Object.keys(r.data).join(', ') || 'nothing'}`);
   return pub(row);
 }
@@ -293,6 +303,7 @@ const importSchema = z.object({
   note: z.string().trim().max(300).optional().default(''),
   lang: z.enum(LANGS).default('en'),
   tags: tagsSchema.optional().default([]),
+  lists: listIds.optional().default([]),
   dryRun: z.boolean().optional().default(true),
 }).strict().refine((v) => v.mode === 'confirm' || v.note.length >= 3, { message: 'Say how these people agreed to receive the newsletter.', path: ['note'] })
   .refine((v) => !!(v.csv?.trim() || v.text?.trim()), { message: 'Paste some email addresses or choose a CSV file.', path: ['text'] });
@@ -341,6 +352,7 @@ export async function importCsv(db: DB, cfg: Config, me: Me, raw: unknown, ip: s
   report.added = fresh.length;
   const result = { ...report, invalid: report.invalid.filter((x) => x.row > 0), invalidCount: report.invalid.length, dryRun: d.dryRun, mode: d.mode, people: fresh.slice(0, 8).map((p) => ({ email: p.email, name: p.name, lang: p.lang })) };
   if (d.dryRun) return result;
+  await assertLists(db, d.lists);
   const now = new Date();
   for (const p of fresh) {
     if (d.mode === 'confirm') {
@@ -350,6 +362,10 @@ export async function importCsv(db: DB, cfg: Config, me: Me, raw: unknown, ip: s
       await db.insert(S).values({ email: p.email, name: p.name, lang: p.lang, tags: p.tags, status: 'subscribed', source: 'import', consentAt: now, confirmedAt: now, addedBy: me.id,
         consent: { method: 'import', at: now.toISOString(), by: me.email, note: d.note, lang: p.lang, text: CONSENT_TEXT } }).onConflictDoNothing();
     }
+  }
+  if (d.lists.length) {   // everyone in the import joins the lists, people already on the mailing list too (not those who left)
+    const all = [...seen];
+    for (let i = 0; i < all.length; i += 500) await addToLists(db, d.lists, (await db.select({ id: S.id }).from(S).where(and(inArray(S.email, all.slice(i, i + 500)), sql`${S.status} <> 'unsubscribed'`))).map((x) => x.id));
   }
   await audit(db, me, 'mailing.import', { type: 'mailing' }, `Imported ${fresh.length} subscriber(s) ${pasted ? 'from pasted addresses' : 'from CSV'} (${d.mode === 'confirm' ? 'confirmation emails queued' : 'already agreed'}); skipped ${report.existing} already on the list, ${report.unsubscribed} unsubscribed, ${report.invalid.length} invalid`, { mode: d.mode, note: d.note || null }, ip);
   return result;

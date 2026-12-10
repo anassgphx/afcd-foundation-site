@@ -7,7 +7,7 @@ import { resolve } from 'node:path';
 import { z } from 'zod';
 import type { DB } from '../../db/client.ts';
 import type { Config } from '../../config.ts';
-import { auditLog, newsletterCampaigns, newsletterMessages, newsletterSubscribers, type CampaignAudience, type CampaignLang, type CampaignVersion } from '../../db/schema.ts';
+import { auditLog, newsletterCampaigns, newsletterListMembers as LM, newsletterMessages, newsletterSubscribers, type CampaignAudience, type CampaignLang, type CampaignVersion } from '../../db/schema.ts';
 import { AppError } from '../../http.ts';
 import { audit, type Actor } from '../../audit.ts';
 import { deliver, mailSettings } from '../inbox/mail.ts';
@@ -20,6 +20,8 @@ import { blockProblems, blocksSchema, renderBlocks, okUrl, type Block } from './
 import { imgUrl } from './images.ts';
 import { readMoreIn, siteBase, siteLangLive, toEnglishLinks } from './sources.ts';
 import { utcToLocal, zonedToUtc } from '../apply/time.ts';
+import { folders, listIds, loadFolder } from './groups.ts';
+import { campaignLinks } from './links.ts';
 
 type Me = NonNullable<Actor>;
 const C = newsletterCampaigns, M = newsletterMessages, S = newsletterSubscribers;
@@ -38,8 +40,9 @@ const LANG_NAME: Record<Lang, string> = { en: 'English', fr: 'French', ar: 'Arab
 const saveSchema = z.object({
   title: z.string().trim().min(1, 'Give the campaign a name.').max(120),
   content: z.object({ en: versionSchema.optional(), fr: versionSchema.optional(), ar: versionSchema.optional() }).strict().default({}),
-  audience: z.object({ langs: z.array(z.enum(LANGS)).max(3).default([]), tags: z.array(z.string().trim().toLowerCase().max(40)).max(20).default([]) }).strict().default({ langs: [], tags: [] }),
+  audience: z.object({ langs: z.array(z.enum(LANGS)).max(3).default([]), tags: z.array(z.string().trim().toLowerCase().max(40)).max(20).default([]), lists: listIds.default([]) }).strict().default({ langs: [], tags: [], lists: [] }),
 }).strict();
+const createSchema = saveSchema.extend({ folderId: z.string().uuid().nullable().default(null) }).strict();
 
 const blocksOf = (v?: Partial<CampaignVersion>) => (v?.blocks ?? []) as Block[];
 const filled = (v?: Partial<CampaignVersion>) => !!v && !!(v.subject?.trim() || v.body?.trim() || blocksOf(v).length);
@@ -67,10 +70,12 @@ export function problems(c: Pick<Campaign, 'content' | 'audience'>): string[] {
 }
 
 // ---------------------------------------------------------------- Audience
-function audienceWhere(a: CampaignAudience): SQL {
+/** Subscribed people matching every filter chosen: one of the languages, one of the tags and one of the lists. */
+export function audienceWhere(a: CampaignAudience): SQL {
   const parts: SQL[] = [eq(S.status, 'subscribed')];
   if (a.langs.length) parts.push(inArray(S.lang, a.langs));
   if (a.tags.length) parts.push(sql`${S.tags} ?| array[${sql.join(a.tags.map((t) => sql`${t}`), sql`, `)}]::text[]`);
+  if (a.lists?.length) parts.push(sql`${S.id} in (select ${LM.subscriberId} from ${LM} where ${inArray(LM.listId, a.lists)})`);
   return and(...parts)!;
 }
 export async function audienceCount(db: DB, a: CampaignAudience) {
@@ -83,6 +88,12 @@ async function load(db: DB, id: string) {
   if (!z.string().uuid().safeParse(id).success) throw new AppError(404, 'Campaign not found.');
   const [c] = await db.select().from(C).where(eq(C.id, id));
   if (!c) throw new AppError(404, 'Campaign not found.');
+  return c;
+}
+/** A newsletter: the automatic welcome email can't be sent, archived, deleted or filed like one. */
+async function loadCampaign(db: DB, id: string) {
+  const c = await load(db, id);
+  if (c.kind !== 'campaign') throw new AppError(409, 'The welcome email is sent automatically: switch it on or off instead.');
   return c;
 }
 export async function stats(db: DB, ids: string[]) {
@@ -104,13 +115,18 @@ export const listQuery = z.object({
   status: z.enum(['', 'active', ...CAMPAIGN_STATUSES]).catch('active').default('active'),   // 'active' = everything but archived
   lang: z.enum(['', ...LANGS]).catch(''),
   sort: z.enum(['updated', 'newest', 'sent', 'title']).catch('updated'),
-}).partial().transform((v) => ({ q: v.q ?? '', status: v.status ?? 'active', lang: v.lang ?? '', sort: v.sort ?? 'updated' }));
+  folder: z.union([z.literal(''), z.literal('none'), z.string().uuid()]).catch(''),   // 'none' = in no folder
+}).partial().transform((v) => ({ folder: v.folder ?? '', q: v.q ?? '', status: v.status ?? 'active', lang: v.lang ?? '', sort: v.sort ?? 'updated' }));
 export type ListQuery = z.infer<typeof listQuery>;
 
 const subjectOf = (c: Pick<Campaign, 'content'>) => c.content.en?.subject || c.content.fr?.subject || c.content.ar?.subject || '';
 export async function list(db: DB, raw: unknown = {}, limit = 500) {
   const q = listQuery.parse(raw ?? {});
-  const all = await db.select().from(C).orderBy(desc(C.updatedAt)).limit(limit);
+  const every = await db.select().from(C).where(eq(C.kind, 'campaign')).orderBy(desc(C.updatedAt)).limit(limit);
+  const open = every.filter((c) => c.status !== 'archived');
+  const inFolder = (id: string | null) => open.filter((c) => c.folderId === id).length;
+  const rail = { folders: (await folders(db)).map((f) => ({ id: f.id, name: f.name, color: f.color, n: inFolder(f.id) })), unfiled: inFolder(null), total: open.length };
+  const all = every.filter((c) => !q.folder || c.folderId === (q.folder === 'none' ? null : q.folder));
   const counts = Object.fromEntries(CAMPAIGN_STATUSES.map((k) => [k, all.filter((c) => c.status === k).length])) as Record<(typeof CAMPAIGN_STATUSES)[number], number>;
   const needle = q.q.toLowerCase();
   let rows = all.filter((c) => (q.status === 'active' ? c.status !== 'archived' : !q.status || c.status === q.status)
@@ -127,7 +143,20 @@ export async function list(db: DB, raw: unknown = {}, limit = 500) {
     const audience = r.status === 'draft' || r.status === 'scheduled' ? (await audienceCount(db, r.audience)).total : s?.total ?? 0;
     out.push({ ...view(r, s), subject: subjectOf(r), audienceSize: audience, report: await report(db, r) });
   }
-  return { rows: out, counts: { ...counts, active: all.length - counts.archived, all: all.length } };
+  return { rows: out, counts: { ...counts, active: all.length - counts.archived, all: all.length }, ...rail };
+}
+
+/** What needs attention, for the overview: drafts, what is scheduled next, and how the last newsletter did. */
+export async function desk(db: DB) {
+  const of = (...st: string[]) => and(eq(C.kind, 'campaign'), inArray(C.status, st));
+  const drafts = await db.select({ id: C.id, title: C.title, updatedAt: C.updatedAt }).from(C).where(of('draft')).orderBy(desc(C.updatedAt)).limit(3);
+  const [{ n: draftCount }] = await db.select({ n: count() }).from(C).where(of('draft'));
+  const scheduled = await db.select({ id: C.id, title: C.title, scheduledAt: C.scheduledAt }).from(C).where(of('scheduled')).orderBy(C.scheduledAt).limit(3);
+  const [last] = await db.select().from(C).where(of('sending', 'sent')).orderBy(desc(C.startedAt)).limit(1);
+  return {
+    drafts, draftCount, scheduled: scheduled.map((c) => ({ ...c, scheduledLocal: c.scheduledAt ? utcToLocal(c.scheduledAt, TZ) : null })),
+    last: last ? { id: last.id, title: last.title, startedAt: last.startedAt, stats: (await stats(db, [last.id])).get(last.id) ?? null, report: await report(db, last) } : null,
+  };
 }
 
 // ---------------------------------------------------------------- Row actions: rename, archive, export, bulk
@@ -143,7 +172,7 @@ export async function rename(db: DB, me: Me, id: string, raw: unknown) {
 /** Archived campaigns leave the default list but keep everything (content, delivery records, report). Restoring puts
  *  back the status it had: sent, stopped or draft. Scheduled and sending campaigns can't be archived. */
 export async function archive(db: DB, me: Me, id: string, on: boolean) {
-  const c = await load(db, id);
+  const c = await loadCampaign(db, id);
   if (on) {
     if (c.status === 'archived') return view(c);
     if (c.status === 'scheduled' || c.status === 'sending') throw new AppError(409, c.status === 'scheduled' ? 'Unschedule the campaign before archiving it.' : 'Stop the campaign before archiving it.');
@@ -175,7 +204,7 @@ export async function bulk(db: DB, me: Me, raw: unknown) {
   const r = bulkSchema.safeParse(raw); if (!r.success) throw new AppError(422, 'Choose campaigns and an action.');
   const done: string[] = [], skipped: { id: string; title: string; why: string }[] = [];
   for (const id of r.data.ids) {
-    const [c] = await db.select().from(C).where(eq(C.id, id));
+    const [c] = await db.select().from(C).where(and(eq(C.id, id), eq(C.kind, 'campaign')));
     if (!c) continue;
     try {
       if (r.data.action === 'delete') {
@@ -217,7 +246,7 @@ export async function checklist(db: DB, cfg: Config, c: Campaign, aud: Awaited<R
   if (written.length) { try { const r = await render(db, cfg, c, 'en', { token: 'f'.repeat(64) }); unsub = r.text.includes('/mail/v1/unsubscribe/') && (r.html ?? r.text).includes('/mail/v1/unsubscribe/'); } catch { unsub = false; } }
   const missing = (['fr', 'ar'] as const).filter((l) => !written.includes(l) && aud.byLang[l] > 0);
   const names = (ls: readonly Lang[]) => ls.map((l) => LANG_NAME[l]).join(', ');
-  return [
+  const out: Check[] = [
     { key: 'content', label: 'Message written', ok: written.includes('en') && !other.length, required: true, detail: other[0] ?? (written.includes('en') ? names(written) : 'Write the English version first.') },
     { key: 'subject', label: 'Subject line', ok: written.length > 0 && !noSubject.length, required: true, detail: noSubject.length ? `Missing in ${names(noSubject)}.` : '' },
     { key: 'preheader', label: 'Preview text', ok: written.length > 0 && !noPre.length, required: false, detail: noPre.length ? `Missing in ${names(noPre)}: inboxes show the first line instead.` : '' },
@@ -228,37 +257,41 @@ export async function checklist(db: DB, cfg: Config, c: Campaign, aud: Awaited<R
     { key: 'languages', label: 'Every language covered', ok: !missing.length, required: false, detail: missing.length ? missing.map((l) => `${aud.byLang[l]} ${LANG_NAME[l]} reader(s) will get English`).join('; ') + '.' : '' },
     { key: 'test', label: 'Test sent to yourself', ok: tested, required: false, detail: tested ? 'You have been sent the current version.' : lastTest ? 'Edited since the last test: send another.' : 'Send yourself a test before sending.' },
   ];
+  return c.kind === 'welcome' ? out.filter((x) => x.key !== 'audience' && x.key !== 'languages') : out;   // the welcome goes out one by one as people join
 }
 
 /** After sending: delivery from the outbox, and unsubscribes made from this campaign's link. */
 export async function report(db: DB, c: Pick<Campaign, 'id' | 'status'>) {
   if (c.status === 'draft' || c.status === 'scheduled') return null;
   const [{ unsubscribes }] = await db.select({ unsubscribes: count() }).from(auditLog).where(and(eq(auditLog.action, 'mailing.unsubscribe'), sql`${auditLog.meta}->>'campaign' = ${c.id}`));
-  return { unsubscribes };
+  const links = await campaignLinks(db, c.id);
+  return { unsubscribes, links, clicks: links.reduce((s, l) => s + l.clicks, 0) };
 }
 export async function create(db: DB, me: Me, raw: unknown) {
-  const r = saveSchema.safeParse(raw ?? {});
+  const r = createSchema.safeParse(raw ?? {});
   if (!r.success) throw new AppError(422, r.error.issues[0]?.message ?? 'Check the campaign.');
-  const [c] = await db.insert(C).values({ title: r.data.title, content: r.data.content, audience: r.data.audience, createdBy: me.id, updatedBy: me.id }).returning();
+  if (r.data.folderId) await loadFolder(db, r.data.folderId);
+  const [c] = await db.insert(C).values({ title: r.data.title, content: r.data.content, audience: r.data.audience, folderId: r.data.folderId, createdBy: me.id, updatedBy: me.id }).returning();
   await audit(db, me, 'mailing.campaign_create', { type: 'campaign', id: c.id }, `Created campaign “${c.title}”`);
   return view(c);
 }
 export async function save(db: DB, me: Me, id: string, raw: unknown) {
   const c = await load(db, id);
-  if (c.status !== 'draft') throw new AppError(409, c.status === 'scheduled' ? 'Unschedule the campaign before editing it.' : 'This campaign was sent and can no longer be edited. Duplicate it to send a new one.');
+  if (c.status !== 'draft') throw new AppError(409, c.status === 'live' ? 'Switch the welcome email off before editing it.' : c.status === 'scheduled' ? 'Unschedule the campaign before editing it.' : 'This campaign was sent and can no longer be edited. Duplicate it to send a new one.');
   const r = saveSchema.safeParse(raw);
   if (!r.success) throw new AppError(422, r.error.issues[0]?.message ?? 'Check the campaign.', r.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })));
-  const [u] = await db.update(C).set({ title: r.data.title, content: r.data.content, audience: r.data.audience, updatedBy: me.id, updatedAt: new Date() }).where(eq(C.id, id)).returning();
+  const [u] = await db.update(C).set({ title: r.data.title, content: r.data.content, audience: c.kind === 'welcome' ? c.audience : r.data.audience, updatedBy: me.id, updatedAt: new Date() }).where(and(eq(C.id, id), eq(C.status, 'draft'))).returning();
+  if (!u) throw new AppError(409, 'This email was just sent or switched on and can no longer be edited.');
   return view(u);
 }
 export async function duplicate(db: DB, me: Me, id: string) {
   const c = await load(db, id);
-  const [d] = await db.insert(C).values({ title: `${c.title.replace(/ \(copy( \d+)?\)$/, '')} (copy)`.slice(0, 120), content: c.content, audience: c.audience, createdBy: me.id, updatedBy: me.id }).returning();
+  const [d] = await db.insert(C).values({ title: `${c.title.replace(/ \(copy( \d+)?\)$/, '')} (copy)`.slice(0, 120), content: c.content, audience: c.audience, folderId: c.folderId, createdBy: me.id, updatedBy: me.id }).returning();
   await audit(db, me, 'mailing.campaign_create', { type: 'campaign', id: d.id }, `Duplicated campaign “${c.title}”`);
   return view(d);
 }
 export async function remove(db: DB, me: Me, id: string) {
-  const c = await load(db, id);
+  const c = await loadCampaign(db, id);
   if (!(await deletable(db, c))) throw new AppError(409, 'Only drafts and stopped campaigns can be deleted; sent campaigns stay as a record. Archive it instead.');
   await db.delete(C).where(eq(C.id, id));
   await audit(db, me, 'mailing.campaign_delete', { type: 'campaign', id }, `Deleted campaign “${c.title}”`);
@@ -335,7 +368,7 @@ export async function sendTest(db: DB, cfg: Config, me: Me, id: string, raw: unk
 // ---------------------------------------------------------------- Send, schedule, cancel
 const sendSchema = z.object({ at: z.string().datetime({ offset: true }).nullable().optional(), atLocal: z.string().max(20).nullable().optional() }).strict();
 export async function send(db: DB, cfg: Config, me: Me, id: string, raw: unknown) {
-  const c = await load(db, id);
+  const c = await loadCampaign(db, id);
   if (c.status !== 'draft') throw new AppError(409, 'This campaign was already scheduled or sent.');
   const r = sendSchema.safeParse(raw ?? {}); if (!r.success) throw new AppError(422, 'Choose a valid date and time.');
   const p = problems(c); if (p.length) throw new AppError(422, p[0], p.map((message) => ({ path: 'content', message })));

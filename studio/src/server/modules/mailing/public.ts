@@ -8,6 +8,8 @@ import type { DB } from '../../db/client.ts';
 import type { Config } from '../../config.ts';
 import { WORDS, isLang, type Lang } from './i18n.ts';
 import * as MS from './service.ts';
+import { openLink } from './links.ts';
+import { queueWelcome } from './welcome.ts';
 import { emailImage } from './images.ts';
 import { langPrefix } from './sources.ts';
 
@@ -54,6 +56,7 @@ export function registerMailingPublicRoutes(app: Hono<Env>, db: DB, cfg: Config)
   });
   app.post('/mail/v1/confirm/:token', limit, async (c) => {
     const s = await MS.confirm(db, c.req.param('token'));
+    if (s) await queueWelcome(db, s).catch((e) => console.error('[mailing] welcome email', e));   // they are subscribed either way
     const lang = s && isLang(s.lang) ? s.lang : guessLang(c), w = WORDS[lang].page;
     if (!s) return html(c, await pg(lang, { title: w.badTitle, text: w.badText }), 404);
     return html(c, await pg(lang, { title: w.confirmedTitle, text: w.confirmedText, done: true }));
@@ -65,6 +68,12 @@ export function registerMailingPublicRoutes(app: Hono<Env>, db: DB, cfg: Config)
     if (!buf) return c.body(null, 404);
     c.header('Content-Type', 'image/jpeg'); c.header('Cache-Control', 'public, max-age=86400'); c.header('Cross-Origin-Resource-Policy', 'cross-origin');
     return c.body(new Uint8Array(buf));
+  });
+  // a link in a newsletter: counts the click (a total, never who) and goes to the page
+  app.get('/mail/v1/l/:id', async (c) => {
+    const url = await openLink(db, c.req.param('id'), c.req.method === 'GET');
+    c.header('Cache-Control', 'no-store'); c.header('X-Robots-Tag', 'noindex'); c.header('Referrer-Policy', 'no-referrer');
+    return c.redirect(url ?? cfg.publicSiteUrl, 302);
   });
   app.get('/mail/v1/unsubscribe/:token', async (c) => {
     const s = await MS.byToken(db, c.req.param('token'));

@@ -10,6 +10,7 @@ import { EmptyState, useUrlState } from '../DataTable.tsx';
 import { Loading } from './Dashboard.tsx';
 import { CampaignEditor } from './MailingEditor.tsx';
 import { MoreMenu, type MenuItem } from '../PageShell.tsx';
+import { GroupDot, GroupRail, ListPicker, MoveDialog, PeopleListDialog, useLists, type Group } from './MailingGroups.tsx';
 
 type Lang = 'en' | 'fr' | 'ar';
 type SubStatus = 'unconfirmed' | 'subscribed' | 'unsubscribed' | 'bounced';
@@ -22,14 +23,15 @@ const CONSENT_LABEL: Record<string, string> = {
   application: 'Ticked the newsletter question in an application (selected participant)',
 };
 type Facets = { statuses: Record<SubStatus, number>; langs: Record<Lang, number>; sources: { source: string; n: number }[]; sourceKinds?: Record<'website' | 'import' | 'studio' | 'application' | 'other', number>; tags: { tag: string; n: number }[] };
-type Sub = { id: string; email: string; name: string; status: SubStatus; lang: Lang; tags: string[]; source: string; consent: Record<string, string | null> | null; consentAt: string; confirmedAt: string | null; confirmSentAt: string | null; unsubscribedAt: string | null; unsubscribeReason: string | null; bouncedAt: string | null; lastError: string | null; createdAt: string };
+type Sub = { id: string; email: string; name: string; status: SubStatus; lang: Lang; tags: string[]; lists: string[]; source: string; consent: Record<string, string | null> | null; consentAt: string; confirmedAt: string | null; confirmSentAt: string | null; unsubscribedAt: string | null; unsubscribeReason: string | null; bouncedAt: string | null; lastError: string | null; createdAt: string };
 type Stats = { total: number; queued: number; sending: number; sent: number; failed: number; skipped: number; cancelled: number; bounced: number };
 type Version = { subject: string; preheader: string; heading: string; body: string; buttonLabel: string; buttonUrl: string };
-type Campaign = { id: string; title: string; status: 'draft' | 'scheduled' | 'sending' | 'sent' | 'cancelled' | 'archived'; subject?: string; audienceSize?: number; report?: { unsubscribes: number } | null; scheduledLocal?: string | null; createdAt?: string; content: Partial<Record<Lang, Version>>; audience: { langs: Lang[]; tags: string[] }; scheduledAt: string | null; startedAt: string | null; finishedAt: string | null; updatedAt: string; versions: Lang[]; problems: string[]; stats: Stats; audienceCount?: { total: number; byLang: Record<Lang, number> } };
+type Campaign = { id: string; title: string; folderId: string | null; status: 'draft' | 'scheduled' | 'sending' | 'sent' | 'cancelled' | 'archived' | 'live'; subject?: string; audienceSize?: number; report?: CReport | null; scheduledLocal?: string | null; createdAt?: string; content: Partial<Record<Lang, Version>>; audience: { langs: Lang[]; tags: string[] }; scheduledAt: string | null; startedAt: string | null; finishedAt: string | null; updatedAt: string; versions: Lang[]; problems: string[]; stats: Stats; audienceCount?: { total: number; byLang: Record<Lang, number> } };
+type CReport = { unsubscribes: number; clicks: number; links: { url: string; clicks: number }[] };
 type Queue = { queued: number; failedThisWeek: number; sentLast24h: number; pace: { perMinute: number; perDay: number }; mailReady: boolean; etaMinutes: number };
 type Overview = { facets: Facets; growth: { week: string; joined: number; left: number }[]; queue: Queue; campaigns: (Pick<Campaign, 'id' | 'title' | 'status' | 'scheduledAt' | 'startedAt' | 'finishedAt' | 'updatedAt' | 'versions'> & { stats: Stats | null; report?: { unsubscribes: number } | null })[] };
 
-const C_LABEL: Record<Campaign['status'], string> = { draft: 'Draft', scheduled: 'Scheduled', sending: 'Sending', sent: 'Sent', cancelled: 'Stopped', archived: 'Archived' };
+const C_LABEL: Record<Campaign['status'], string> = { draft: 'Draft', scheduled: 'Scheduled', sending: 'Sending', sent: 'Sent', cancelled: 'Stopped', archived: 'Archived', live: 'On' };
 const n = (x: number) => x.toLocaleString('en-GB');
 const plural = (x: number, one: string, many = `${one}s`) => `${n(x)} ${x === 1 ? one : many}`;
 const sourceLabel = (s: string) => (s === 'studio' ? 'Added in Studio' : s === 'import' ? 'Imported' : s === 'application' ? 'From an application' : s ? `Website · ${s.replace(/^\/(fr|ar)\//, '$1 · ').replace(/\.html$/, '').replace(/^\//, '') || 'home'}` : '—');
@@ -85,101 +87,106 @@ function MailNotice({ q }: { q: Queue }) {
 type Dash = { series: { week: string; joined: number; left: number; total: number }[]; joined30: number; left30: number; net30: number; signups30: number; confirmed30: number; confirmRate: number | null; subscribedNow: number };
 const wk = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 
-/** Subscribed people over time (line) with weekly joins and departures (bars). Real dates only. */
-function GrowthChart({ series }: { series: Dash['series'] }) {
-  const W = 720, H = 220, P = { l: 36, r: 12, t: 14, b: 26 };
+/** Subscribed people over time (line) with weekly joins and departures (bars), from shortly before the first sign-up.
+ *  Drawn at the width it has, so its text stays the size of the page's. */
+function GrowthChart({ series: all }: { series: Dash['series'] }) {
+  const first = all.findIndex((s) => s.total || s.joined || s.left);
+  const series = all.slice(Math.max(0, Math.min(first - 1, all.length - 6)));
+  const box = useRef<HTMLDivElement>(null);
+  const [W, setW] = useState(640);
+  useEffect(() => { const el = box.current; if (!el) return; const ro = new ResizeObserver(([e]) => setW(Math.max(260, Math.round(e.contentRect.width)))); ro.observe(el); return () => ro.disconnect(); }, []);
+  const H = 190, P = { l: 30, r: 8, t: 12, b: 24 };
   const [hover, setHover] = useState<number | null>(null);
-  const maxT = Math.max(4, ...series.map((s) => s.total)), maxB = Math.max(2, ...series.map((s) => Math.max(s.joined, s.left)));
-  const x = (i: number) => P.l + ((W - P.l - P.r) * (i + 0.5)) / series.length;
+  const maxT = Math.ceil(Math.max(4, ...series.map((s) => s.total)) / 2) * 2, maxB = Math.max(2, ...series.map((s) => Math.max(s.joined, s.left)));
+  const step = (W - P.l - P.r) / series.length;
+  const x = (i: number) => P.l + step * (i + 0.5);
   const y = (v: number) => P.t + (H - P.t - P.b) * (1 - v / maxT);
-  const bw = Math.max(3, ((W - P.l - P.r) / series.length) * 0.28);
+  const bw = Math.min(16, Math.max(3, step * 0.22));
   const by = (v: number) => (v / maxB) * (H - P.t - P.b) * 0.35;
+  const every = Math.ceil(series.length / Math.max(2, Math.floor((W - P.l) / 80)));
   const line = series.map((s, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(s.total).toFixed(1)}`).join(' ');
   const area = `${line} L${x(series.length - 1).toFixed(1)},${H - P.b} L${x(0).toFixed(1)},${H - P.b} Z`;
-  const ticks = [0, Math.round(maxT / 2), maxT];
   const h = hover !== null ? series[hover] : null;
-  return <div className="nl-gchart">
-    <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Subscribed people over ${series.length} weeks: from ${series[0]?.total ?? 0} to ${series[series.length - 1]?.total ?? 0}`} onMouseLeave={() => setHover(null)}>
-      {ticks.map((t) => <g key={t}><line x1={P.l} x2={W - P.r} y1={y(t)} y2={y(t)} className="gl" /><text x={P.l - 8} y={y(t) + 4} className="gt" textAnchor="end">{t}</text></g>)}
+  return <div className="nl-gchart" ref={box}>
+    <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Subscribed people over ${series.length} weeks: from ${series[0]?.total ?? 0} to ${series[series.length - 1]?.total ?? 0}`} onMouseLeave={() => setHover(null)}>
+      {[0, maxT / 2, maxT].map((t) => <g key={t}><line x1={P.l} x2={W - P.r} y1={y(t)} y2={y(t)} className="gl" /><text x={P.l - 8} y={y(t) + 4} className="gt" textAnchor="end">{t}</text></g>)}
       {series.map((s, i) => <g key={s.week}>
         <rect x={x(i) - bw - 1} y={H - P.b - by(s.joined)} width={bw} height={by(s.joined)} className="bj" rx="1.5" />
         <rect x={x(i) + 1} y={H - P.b - by(s.left)} width={bw} height={by(s.left)} className="bl" rx="1.5" />
-        {(i % Math.ceil(series.length / 6) === 0 || i === series.length - 1) && <text x={x(i)} y={H - 8} className="gt" textAnchor="middle">{wk(s.week)}</text>}
-        <rect x={x(i) - (W - P.l - P.r) / series.length / 2} y={P.t} width={(W - P.l - P.r) / series.length} height={H - P.t - P.b} fill="transparent" onMouseEnter={() => setHover(i)} />
+        {(series.length - 1 - i) % every === 0 && <text x={x(i)} y={H - 6} className="gt" textAnchor="middle">{wk(s.week)}</text>}
+        <rect x={x(i) - step / 2} y={P.t} width={step} height={H - P.t - P.b} fill="transparent" onMouseEnter={() => setHover(i)} />
       </g>)}
       <path d={area} className="ga" /><path d={line} className="gline" />
-      {h && hover !== null && <g><line x1={x(hover)} x2={x(hover)} y1={P.t} y2={H - P.b} className="gh" /><circle cx={x(hover)} cy={y(h.total)} r="4" className="gd" /></g>}
+      {h && hover !== null && <g pointerEvents="none"><line x1={x(hover)} x2={x(hover)} y1={P.t} y2={H - P.b} className="gh" /><circle cx={x(hover)} cy={y(h.total)} r="4" className="gd" /></g>}
     </svg>
-    <div className="nl-gtip" aria-live="polite">{h ? <><b>Week of {wk(h.week)}</b><span>{n(h.total)} subscribed</span><span className="j">+{n(h.joined)} confirmed</span><span className="l">−{n(h.left)} left</span></>
-      : <span className="muted">Point at a week to see its numbers.</span>}</div>
-    <div className="nl-legend"><span><i className="line" />Subscribed</span><span><i className="j" />Confirmed that week</span><span><i className="l" />Unsubscribed or bounced</span></div>
+    <div className="nl-gfoot">{h ? <div className="nl-gtip" aria-live="polite"><b>Week of {wk(h.week)}</b><span>{n(h.total)} subscribed</span><span className="j">+{n(h.joined)} confirmed</span><span className="l">−{n(h.left)} left</span></div>
+      : <div className="nl-legend"><span><i className="line" />Subscribed</span><span><i className="j" />Confirmed that week</span><span><i className="l" />Left</span></div>}</div>
   </div>;
 }
+
 function Bars({ rows, total }: { rows: [string, number, string?][]; total: number }) {
   return <div className="nl-bars-list">{rows.map(([label, v, cls]) => <div key={label} className="nl-bar-row"><span>{label}</span><div className="nl-meter"><i className={cls} style={{ width: `${total ? (v / total) * 100 : 0}%` }} /></div><b>{n(v)}</b><em>{total ? `${Math.round((v / total) * 100)}%` : '—'}</em></div>)}</div>;
 }
 
+type Desk = { drafts: { id: string; title: string; updatedAt: string }[]; draftCount: number; scheduled: { id: string; title: string; scheduledLocal: string | null }[]; welcomeOn: boolean;
+  last: { id: string; title: string; startedAt: string; stats: Stats | null; report: CReport | null } | null };
+/** One screen: the numbers, growth, what to do next, the last newsletter's results and who is on the list. */
 function OverviewTab() {
   const toast = useToast(); const can = useCan();
-  const [o, setO] = useState<(Overview & { dashboard: Dash }) | null>(null);
-  useEffect(() => { api<Overview & { dashboard: Dash }>('/mailing/overview').then(setO).catch((e) => toast(e.message, true)); }, []);
+  const [o, setO] = useState<(Overview & Desk & { dashboard: Dash }) | null>(null);
+  useEffect(() => { api<Overview & Desk & { dashboard: Dash }>('/mailing/overview').then(setO).catch((e) => toast(e.message, true)); }, []);
   if (!o) return <div className="card"><Loading /></div>;
-  const f = o.facets, d = o.dashboard, total = Object.values(f.statuses).reduce((a, b) => a + b, 0);
-  const subs = f.statuses.subscribed;
-  const kinds = f.sourceKinds ?? { website: 0, import: 0, studio: 0, application: 0, other: 0 };
+  const f = o.facets, d = o.dashboard, subs = f.statuses.subscribed, total = Object.values(f.statuses).reduce((a, b) => a + b, 0);
+  const manage = can('mailing.manage'), last = o.last, s = last?.stats;
+  const create = () => post<Campaign>('/mailing/campaigns', { title: `Newsletter · ${new Date().toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}` }).then((c) => navigate(`/studio/mailing/campaigns/${c.id}`)).catch((e) => toast(e.message, true));
   return <div className="nl-stack nl-dash">
     <MailNotice q={o.queue} />
-    <div className="nl-hero">
-      <Link to="/studio/mailing/subscribers?status=subscribed" className="nl-hero-main">
-        <span>Subscribed</span><b>{n(subs)}</b>
-        <small className={d.net30 > 0 ? 'up' : d.net30 < 0 ? 'down' : ''}>{d.net30 > 0 ? '▲' : d.net30 < 0 ? '▼' : '•'} {d.net30 > 0 ? '+' : ''}{n(d.net30)} in the last 30 days</small>
-      </Link>
-      <div className="nl-hero-kpis">
-        <div><span>Joined, 30 days</span><b>{n(d.joined30)}</b><small>confirmed their address</small></div>
-        <div><span>Left, 30 days</span><b>{n(d.left30)}</b><small>unsubscribed or bounced</small></div>
-        <div><span>Confirmation rate</span><b>{d.confirmRate === null ? '—' : `${d.confirmRate}%`}</b><small>{d.signups30 ? `${n(d.confirmed30)} of ${plural(d.signups30, 'sign-up')} in 30 days` : 'no website sign-ups in 30 days'}</small></div>
-        <Link to="/studio/mailing/subscribers?status=unconfirmed"><span>Awaiting confirmation</span><b>{n(f.statuses.unconfirmed)}</b><small>deleted after 30 days if not confirmed</small></Link>
-      </div>
-    </div>
-    <section className="card">
-      <div className="card-h"><h2 className="nl-h2">Subscribers over time</h2><span className="muted">Last {d.series.length} weeks</span></div>
-      <div className="card-b">{total === 0 ? <EmptyState icon="mail" text="No subscribers yet" sub="The chart fills in as people confirm their sign-up." /> : <GrowthChart series={d.series} />}</div>
-    </section>
-    <div className="nl-grid3">
-      <section className="card"><div className="card-h"><h2 className="nl-h2">By status</h2><span className="muted">{plural(total, 'address', 'addresses')}</span></div>
-        <div className="card-b"><div className="nl-stackbar" aria-hidden="true">{(['subscribed', 'unconfirmed', 'unsubscribed', 'bounced'] as SubStatus[]).map((k) => <i key={k} className={`s-${k}`} style={{ width: `${total ? (f.statuses[k] / total) * 100 : 0}%` }} />)}</div>
-          <Bars total={total} rows={(['subscribed', 'unconfirmed', 'unsubscribed', 'bounced'] as SubStatus[]).map((k) => [SUB_LABEL[k], f.statuses[k], `s-${k}`])} /></div></section>
-      <section className="card"><div className="card-h"><h2 className="nl-h2">By language</h2><span className="muted">subscribed people</span></div>
-        <div className="card-b"><Bars total={subs} rows={LANGS.map(([l, label]) => [label, f.langs[l]])} /></div></section>
-      <section className="card"><div className="card-h"><h2 className="nl-h2">How they joined</h2><span className="muted">all addresses</span></div>
-        <div className="card-b"><Bars total={total} rows={[['Website form', kinds.website], ['Imported', kinds.import], ['Added in Studio', kinds.studio], ['From an application', kinds.application], ...(kinds.other ? [['Other', kinds.other]] as [string, number][] : [])]} /></div></section>
+    <div className="nl-kpi5">
+      <Link to="/studio/mailing/subscribers?status=subscribed" className="main"><span>Subscribed</span><b>{n(subs)}</b><small>{d.net30 > 0 ? `▲ +${n(d.net30)}` : d.net30 < 0 ? `▼ ${n(d.net30)}` : 'No change'} in 30 days</small></Link>
+      <div><span>Joined, 30 days</span><b>{n(d.joined30)}</b><small>confirmed their address</small></div>
+      <div><span>Left, 30 days</span><b>{n(d.left30)}</b><small>unsubscribed or bounced</small></div>
+      <div><span>Confirmation rate</span><b>{d.confirmRate === null ? '—' : `${d.confirmRate}%`}</b><small>{d.signups30 ? `${n(d.confirmed30)} of ${plural(d.signups30, 'sign-up')}, 30 days` : 'no sign-ups in 30 days'}</small></div>
+      <Link to="/studio/mailing/subscribers?status=unconfirmed"><span>Awaiting confirmation</span><b>{n(f.statuses.unconfirmed)}</b><small>removed after 30 days</small></Link>
     </div>
     <div className="nl-grid">
       <section className="card">
-        <div className="card-h"><h2 className="nl-h2">Recent campaigns</h2><Link to="/studio/mailing/campaigns" className="btn btn-sm btn-ghost">All campaigns</Link></div>
-        {o.campaigns.length ? <div className="nl-table-wrap"><table className="table nl-table nl-ctable">
-          <thead><tr><th>Campaign</th><th>Status</th><th className="num">Recipients</th><th className="num">Delivered</th><th className="num nl-hide-s">Failed</th><th className="num nl-hide-s">Unsubscribed</th></tr></thead>
-          <tbody>{o.campaigns.map((c) => <tr key={c.id}>
-            <td><Link to={`/studio/mailing/campaigns/${c.id}`} className="nl-link"><b>{c.title}</b><small>{c.finishedAt ? `Sent ${fmtDate(c.finishedAt)}` : c.status === 'scheduled' && c.scheduledAt ? `Scheduled ${fmtDate(c.scheduledAt)}` : `Edited ${ago(c.updatedAt)}`} · {c.versions.map((v) => LANG_SHORT[v]).join(' ') || '—'}</small></Link></td>
-            <td><span className={`nl-st c-${c.status}`}>{C_LABEL[c.status]}</span></td>
-            <td className="num">{c.stats?.total ? n(c.stats.total) : '—'}</td>
-            <td className="num">{c.stats?.total ? <>{n(c.stats.sent)} <small className="muted">{Math.round((c.stats.sent / c.stats.total) * 100)}%</small></> : '—'}</td>
-            <td className="num nl-hide-s">{c.stats?.total ? n(c.stats.failed) : '—'}</td>
-            <td className="num nl-hide-s">{c.report ? n(c.report.unsubscribes) : '—'}</td>
-          </tr>)}</tbody></table></div>
-          : <EmptyState icon="send" text="No campaigns yet" sub="Write your first newsletter from a template." action={can('mailing.manage') ? <Link to="/studio/mailing/campaigns" className="btn btn-sm">Go to campaigns</Link> : undefined} />}
-        <p className="muted nl-note nl-pad">Opens and clicks aren’t tracked: no tracking pixels or rewritten links, to respect readers’ privacy.</p>
+        <div className="card-h"><h2 className="nl-h2">Subscribers over time</h2></div>
+        <div className="card-b">{total === 0 ? <EmptyState icon="mail" text="No subscribers yet" sub="The chart fills in as people confirm their sign-up." /> : <GrowthChart series={d.series} />}</div>
+      </section>
+      <section className="card">
+        <div className="card-h"><h2 className="nl-h2">Next up</h2>{manage && <button className="btn btn-primary btn-sm" onClick={create}><Icon n="plus" />New newsletter</button>}</div>
+        <ul className="nl-next">
+          {o.scheduled.map((c) => <li key={c.id}><Link to={`/studio/mailing/campaigns/${c.id}`}><Icon n="calendar" /><span><b>{c.title}</b><small>Scheduled for {morocco(c.scheduledLocal)} (Morocco)</small></span></Link></li>)}
+          {o.drafts.map((c) => <li key={c.id}><Link to={`/studio/mailing/campaigns/${c.id}`}><Icon n="edit" /><span><b>{c.title}</b><small>Draft, edited {ago(c.updatedAt)}</small></span></Link></li>)}
+          {o.draftCount > o.drafts.length && <li><Link to="/studio/mailing/campaigns?cstatus=draft"><Icon n="folder" /><span><small>All {n(o.draftCount)} drafts</small></span></Link></li>}
+          {manage && <li><button onClick={() => openWelcome().catch((e) => toast(e.message, true))}><Icon n="mail" /><span><b>Welcome email</b><small>{o.welcomeOn ? 'On: sent when people confirm' : 'Off: set it up to greet new subscribers'}</small></span></button></li>}
+          {manage && <li><Link to="/studio/mailing/subscribers"><Icon n="users" /><span><b>Add or import people</b></span></Link></li>}
+        </ul>
+      </section>
+    </div>
+    <div className="nl-grid3">
+      <section className="card">
+        <div className="card-h"><h2 className="nl-h2">Last newsletter</h2><Link to="/studio/mailing/campaigns" className="btn btn-sm btn-ghost">All campaigns</Link></div>
+        <div className="card-b">{last ? <><Link to={`/studio/mailing/campaigns/${last.id}`} className="nl-link nl-lastt"><b>{last.title}</b><small>{fmtDate(last.startedAt)}</small></Link>
+          <div className="nl-facts">
+            <div><span>Delivered</span><b>{n(s?.sent ?? 0)} of {n(s?.total ?? 0)}</b></div>
+            <div><span>Link clicks</span><b>{n(last.report?.clicks ?? 0)}</b></div>
+            <div><span>Failed</span><b>{n(s?.failed ?? 0)}</b></div>
+            <div><span>Unsubscribed</span><b>{n(last.report?.unsubscribes ?? 0)}</b></div>
+          </div></> : <p className="muted">Nothing sent yet. Results show here after your first newsletter.</p>}</div>
+      </section>
+      <section className="card">
+        <div className="card-h"><h2 className="nl-h2">Who is on the list</h2><span className="muted">{plural(total, 'address', 'addresses')}</span></div>
+        <div className="card-b"><Bars total={total} rows={(['subscribed', 'unconfirmed', 'unsubscribed', 'bounced'] as SubStatus[]).map((k) => [SUB_LABEL[k], f.statuses[k], `s-${k}`])} />
+          <p className="muted nl-note">Languages: {LANGS.map(([l, label]) => `${label} ${n(f.langs[l])}`).join(' · ')}</p></div>
       </section>
       <section className="card">
         <div className="card-h"><h2 className="nl-h2">Sending</h2><span className={`nl-pill ${o.queue.mailReady ? 'ok' : 'warn'}`}>{o.queue.mailReady ? 'Email ready' : 'Not set up'}</span></div>
         <div className="card-b nl-facts">
           <div><span>Sent in the last 24 h</span><b>{n(o.queue.sentLast24h)} / {n(o.queue.pace.perDay)}</b></div>
-          <div className="nl-meter nl-meter-lg"><i style={{ width: `${Math.min(100, (o.queue.sentLast24h / Math.max(1, o.queue.pace.perDay)) * 100)}%` }} /></div>
-          <div><span>Waiting in the queue</span><b>{n(o.queue.queued)}</b></div>
-          {o.queue.queued > 0 && <div><span>Queue done in about</span><b>{eta(o.queue.etaMinutes)}</b></div>}
+          <div><span>Waiting in the queue</span><b>{n(o.queue.queued)}{o.queue.queued > 0 ? ` (about ${eta(o.queue.etaMinutes)})` : ''}</b></div>
           <div><span>Failed this week</span><b>{n(o.queue.failedThisWeek)}</b></div>
           <div><span>Pace</span><b>{o.queue.pace.perMinute} a minute</b></div>
-          <p className="muted">The daily limit counts every email Studio sends, and stays under Gmail’s limit.</p>
         </div>
       </section>
     </div>
@@ -189,28 +196,30 @@ function OverviewTab() {
 // ================================================================ Subscribers
 function SubscribersTab() {
   const can = useCan(); const toast = useToast();
-  const [st, set] = useUrlState({ status: '', lang: '', source: '', tag: '', from: '', to: '', q: '', sort: 'newest', page: '1' });
+  const [st, set] = useUrlState({ status: '', lang: '', source: '', tag: '', list: '', from: '', to: '', q: '', sort: 'newest', page: '1' });
   const [qIn, setQIn] = useState(st.q);
   useEffect(() => { const t = setTimeout(() => { if (qIn !== st.q) { set('q', qIn); set('page', '1'); } }, 250); return () => clearTimeout(t); }, [qIn]);
   const [data, setData] = useState<{ rows: Sub[]; total: number; page: number; pageSize: number; facets: Facets } | null>(null);
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [open, setOpen] = useState<string | null>(null);
-  const [dialog, setDialog] = useState<null | 'add' | 'import' | 'tag' | 'untag' | 'unsub' | 'delete'>(null);
+  const [dialog, setDialog] = useState<null | 'add' | 'import' | 'tag' | 'untag' | 'list' | 'unlist' | 'unsub' | 'delete'>(null);
+  const [lists, reloadLists] = useLists();
   const qs = useMemo(() => new URLSearchParams(Object.entries(st).filter(([, v]) => v)).toString(), [st]);
-  const load = useCallback(() => api<typeof data>(`/mailing/subscribers?${qs}`).then((d) => { setData(d); setSel(new Set()); }).catch((e) => toast(e.message, true)), [qs]);
+  const load = useCallback(() => api<typeof data>(`/mailing/subscribers?${qs}`).then((d) => { setData(d); setSel(new Set()); reloadLists(); }).catch((e) => toast(e.message, true)), [qs]);
   useEffect(() => { load(); }, [load]);
   const choose = (k: string, v: string) => { set(k, v); set('page', '1'); };
   if (!data) return <div className="card"><Loading /></div>;
   const f = data.facets, all = Object.values(f.statuses).reduce((a, b) => a + b, 0);
   const pages = Math.max(1, Math.ceil(data.total / data.pageSize));
-  const filtered = !!(st.status || st.lang || st.source || st.tag || st.from || st.to || st.q);
-  const clearAll = () => { ['status', 'lang', 'source', 'tag', 'from', 'to', 'q'].forEach((k) => set(k, '')); setQIn(''); set('page', '1'); };
+  const filtered = !!(st.status || st.lang || st.source || st.tag || st.list || st.from || st.to || st.q);
+  const clearAll = () => { ['status', 'lang', 'source', 'tag', 'list', 'from', 'to', 'q'].forEach((k) => set(k, '')); setQIn(''); set('page', '1'); };
   const datePreset = DATE_PRESETS.find(([k]) => presetRange(k).join() === [st.from, st.to].join())?.[0] ?? (st.from || st.to ? 'custom' : '');
   const chips: [string, string, () => void][] = [
     ...(st.status ? [[`Status: ${SUB_LABEL[st.status as SubStatus]}`, 'status', () => choose('status', '')]] as [string, string, () => void][] : []),
     ...(st.lang ? [[`Language: ${LANGS.find((x) => x[0] === st.lang)?.[1]}`, 'lang', () => choose('lang', '')]] as [string, string, () => void][] : []),
     ...(st.source ? [[`Source: ${SOURCE_KIND[st.source] ?? sourceLabel(st.source)}`, 'source', () => choose('source', '')]] as [string, string, () => void][] : []),
     ...(st.tag ? [[`Tag: ${st.tag}`, 'tag', () => choose('tag', '')]] as [string, string, () => void][] : []),
+    ...(st.list ? [[`List: ${lists.find((l) => l.id === st.list)?.name ?? '…'}`, 'list', () => choose('list', '')]] as [string, string, () => void][] : []),
     ...(st.from || st.to ? [[`Added: ${dateLabel(st.from, st.to)}`, 'date', () => { set('from', ''); set('to', ''); set('page', '1'); }]] as [string, string, () => void][] : []),
     ...(st.q ? [[`Search: “${st.q}”`, 'q', () => { setQIn(''); set('q', ''); }]] as [string, string, () => void][] : []),
   ];
@@ -218,7 +227,9 @@ function SubscribersTab() {
   const toggle = (id: string) => setSel((s) => { const x = new Set(s); if (x.has(id)) x.delete(id); else x.add(id); return x; });
   const exportHref = `/studio/api/mailing/subscribers/export.csv?${new URLSearchParams(Object.entries({ ...st, page: '' }).filter(([, v]) => v)).toString()}`;
 
-  return <div className="nl-stack">
+  return <div className="nl-with-rail">
+    <GroupRail kind="list" title="Lists" top={[['', 'Everyone', all]]} groups={lists.map((l) => ({ ...l, n: l.total }))} value={st.list} canEdit={can('mailing.manage')} onPick={(id) => choose('list', id)} onChange={reloadLists} />
+    <div className="nl-stack">
     <div className="nl-actions">
       <div className="seg nl-status" role="tablist" aria-label="Status">
         {([['', 'All', all], ['subscribed', 'Subscribed', f.statuses.subscribed], ['unconfirmed', 'Awaiting', f.statuses.unconfirmed], ['unsubscribed', 'Unsubscribed', f.statuses.unsubscribed], ['bounced', 'Bounced', f.statuses.bounced]] as [string, string, number][]).map(([k, l, c]) =>
@@ -258,6 +269,8 @@ function SubscribersTab() {
       </div>
       {sel.size > 0 && can('mailing.manage') && <div className="nl-bulk" role="region" aria-label="Selection">
         <b>{plural(sel.size, 'person', 'people')} selected</b>
+        <button className="btn btn-sm" onClick={() => setDialog('list')}><Icon n="users" />Add to list</button>
+        {lists.length > 0 && <button className="btn btn-sm" onClick={() => setDialog('unlist')}>Take off list</button>}
         <button className="btn btn-sm" onClick={() => setDialog('tag')}><Glyph n="tag" />Add tag</button>
         <button className="btn btn-sm" onClick={() => setDialog('untag')}><Glyph n="minus" />Remove tag</button>
         <button className="btn btn-sm" onClick={() => setDialog('unsub')}>Unsubscribe</button>
@@ -269,14 +282,14 @@ function SubscribersTab() {
         : <div className="nl-table-wrap"><table className="table nl-table">
           <thead><tr>
             {can('mailing.manage') && <th className="nl-ck"><input type="checkbox" aria-label="Select all on this page" checked={allSel} onChange={() => setSel(allSel ? new Set() : new Set(rows.map((r) => r.id)))} /></th>}
-            <th>Email</th><th>Status</th><th className="nl-hide-s">Language</th><th className="nl-hide-s">Tags</th><th className="nl-hide-s">Source</th><th className="nl-hide-s">Signed up</th>
+            <th>Email</th><th>Status</th><th className="nl-hide-s">Language</th><th className="nl-hide-s">Lists and tags</th><th className="nl-hide-s">Source</th><th className="nl-hide-s">Signed up</th>
           </tr></thead>
           <tbody>{rows.map((r) => <tr key={r.id} className={sel.has(r.id) ? 'sel' : ''}>
             {can('mailing.manage') && <td className="nl-ck"><input type="checkbox" aria-label={`Select ${r.email}`} checked={sel.has(r.id)} onChange={() => toggle(r.id)} /></td>}
             <td><button className="nl-link" onClick={() => setOpen(r.id)}><b>{r.email}</b>{r.name && <small>{r.name}</small>}</button></td>
             <td><span className={`nl-st s-${r.status}`}>{SUB_LABEL[r.status]}</span></td>
             <td className="nl-hide-s"><span className="nl-lang-tag">{LANG_SHORT[r.lang]}</span></td>
-            <td className="nl-hide-s">{r.tags.length ? r.tags.map((t) => <span key={t} className="nl-tag">{t}</span>) : <span className="muted">—</span>}</td>
+            <td className="nl-hide-s">{lists.filter((l) => r.lists.includes(l.id)).map((l) => <span key={l.id} className="nl-tag nl-tag-l"><GroupDot color={l.color} />{l.name}</span>)}{r.tags.map((t) => <span key={t} className="nl-tag">{t}</span>)}{!r.tags.length && !r.lists.length && <span className="muted">—</span>}</td>
             <td className="nl-hide-s muted">{sourceLabel(r.source)}</td>
             <td className="nl-hide-s muted" title={fmtDate(r.createdAt)}>{ago(r.createdAt)}</td>
           </tr>)}</tbody>
@@ -286,8 +299,10 @@ function SubscribersTab() {
         <button className="btn btn-sm" disabled={data.page >= pages} onClick={() => set('page', String(data.page + 1))}>Next</button></div>}
     </section>
     {open && <SubscriberDrawer id={open} tags={f.tags.map((t) => t.tag)} onClose={() => setOpen(null)} onChange={load} />}
-    {dialog === 'add' && <AddDialog onClose={() => setDialog(null)} onDone={load} />}
-    {dialog === 'import' && <ImportDialog onClose={() => setDialog(null)} onDone={load} />}
+    </div>
+    {(dialog === 'list' || dialog === 'unlist') && <PeopleListDialog ids={[...sel]} remove={dialog === 'unlist'} onClose={() => setDialog(null)} onDone={load} />}
+    {dialog === 'add' && <AddDialog list={st.list} onClose={() => setDialog(null)} onDone={load} />}
+    {dialog === 'import' && <ImportDialog list={st.list} onClose={() => setDialog(null)} onDone={load} />}
     {(dialog === 'tag' || dialog === 'untag') && <TagDialog remove={dialog === 'untag'} ids={[...sel]} known={f.tags.map((t) => t.tag)} onClose={() => setDialog(null)} onDone={load} />}
     {(dialog === 'unsub' || dialog === 'delete') && <ConfirmMany kind={dialog} ids={[...sel]} onClose={() => setDialog(null)} onDone={load} />}
   </div>;
@@ -296,11 +311,11 @@ function SubscribersTab() {
 function SubscriberDrawer({ id, tags: known, onClose, onChange }: { id: string; tags: string[]; onClose: () => void; onChange: () => void }) {
   const can = useCan(); const toast = useToast();
   const [d, setD] = useState<{ subscriber: Sub; messages: { id: string; kind: string; campaignId: string | null; status: string; sentAt: string | null; lastError: string | null; createdAt: string }[] } | null>(null);
-  const [edit, setEdit] = useState<{ name: string; lang: Lang; tags: string } | null>(null);
-  const load = () => api<typeof d>(`/mailing/subscribers/${id}`).then((x) => { setD(x); setEdit({ name: x!.subscriber.name, lang: x!.subscriber.lang, tags: x!.subscriber.tags.join(', ') }); }).catch((e) => toast(e.message, true));
+  const [edit, setEdit] = useState<{ name: string; lang: Lang; tags: string; lists: string[] } | null>(null);
+  const load = () => api<typeof d>(`/mailing/subscribers/${id}`).then((x) => { setD(x); setEdit({ name: x!.subscriber.name, lang: x!.subscriber.lang, tags: x!.subscriber.tags.join(', '), lists: x!.subscriber.lists }); }).catch((e) => toast(e.message, true));
   useEffect(() => { load(); }, [id]);
   async function save() {
-    try { await patch(`/mailing/subscribers/${id}`, { name: edit!.name, lang: edit!.lang, tags: edit!.tags.split(',').map((t) => t.trim()).filter(Boolean) }); toast('Saved'); load(); onChange(); } catch (e) { toast((e as Error).message, true); }
+    try { await patch(`/mailing/subscribers/${id}`, { name: edit!.name, lang: edit!.lang, tags: edit!.tags.split(',').map((t) => t.trim()).filter(Boolean), lists: edit!.lists }); toast('Saved'); load(); onChange(); } catch (e) { toast((e as Error).message, true); }
   }
   const s = d?.subscriber;
   return <Modal title={s ? s.email : 'Subscriber'} onClose={onClose} footer={s && can('mailing.manage') ? <>
@@ -318,6 +333,7 @@ function SubscriberDrawer({ id, tags: known, onClose, onChange }: { id: string; 
         <label className="field"><span>Name <em>optional</em></span><input className="input" value={edit.name} maxLength={120} onChange={(e) => setEdit({ ...edit, name: e.target.value })} /></label>
         <label className="field"><span>Language of their emails</span><select className="select" value={edit.lang} onChange={(e) => setEdit({ ...edit, lang: e.target.value as Lang })}>{LANGS.map(([l, x]) => <option key={l} value={l}>{x}</option>)}</select></label>
         <label className="field nl-span"><span>Tags <em>separate with commas</em></span><input className="input" list="nl-known-tags" value={edit.tags} onChange={(e) => setEdit({ ...edit, tags: e.target.value })} placeholder="volunteers, alumni" /><datalist id="nl-known-tags">{known.map((t) => <option key={t} value={t} />)}</datalist></label>
+        <ListPicker value={edit.lists} onChange={(ids) => setEdit({ ...edit, lists: ids })} />
       </div> : null}
       <h3 className="nl-h3">Consent record</h3>
       <dl className="nl-dl">
@@ -330,16 +346,16 @@ function SubscriberDrawer({ id, tags: known, onClose, onChange }: { id: string; 
       </dl>
       <h3 className="nl-h3">Emails</h3>
       {d!.messages.length ? <ul className="nl-mails">{d!.messages.map((m) => <li key={m.id}><span className={`nl-st m-${m.status}`}>{m.status}</span>
-        <span>{m.kind === 'confirm' ? 'Confirmation email' : m.campaignId ? <Link to={`/studio/mailing/campaigns/${m.campaignId}`}>Campaign</Link> : 'Campaign'}</span>
+        <span>{m.kind === 'confirm' ? 'Confirmation email' : m.kind === 'welcome' ? 'Welcome email' : m.campaignId ? <Link to={`/studio/mailing/campaigns/${m.campaignId}`}>Campaign</Link> : 'Campaign'}</span>
         <span className="muted nl-r">{m.sentAt ? fmtDate(m.sentAt) : fmtDate(m.createdAt)}</span>{m.lastError && <small className="nl-err">{m.lastError}</small>}</li>)}</ul>
         : <p className="muted">No emails yet.</p>}
     </div>}
   </Modal>;
 }
 
-function AddDialog({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+function AddDialog({ list, onClose, onDone }: { list: string; onClose: () => void; onDone: () => void }) {
   const toast = useToast();
-  const [v, setV] = useState({ email: '', name: '', lang: 'en' as Lang, tags: '', mode: 'confirm' as 'confirm' | 'consented', note: '' });
+  const [v, setV] = useState({ email: '', name: '', lang: 'en' as Lang, tags: '', mode: 'confirm' as 'confirm' | 'consented', note: '', lists: list ? [list] : [] as string[] });
   const [busy, setBusy] = useState(false); const [err, setErr] = useState('');
   async function go() {
     setBusy(true); setErr('');
@@ -355,6 +371,7 @@ function AddDialog({ onClose, onDone }: { onClose: () => void; onDone: () => voi
       <label className="field"><span>Name <em>optional</em></span><input className="input" value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} /></label>
       <label className="field"><span>Language</span><select className="select" value={v.lang} onChange={(e) => setV({ ...v, lang: e.target.value as Lang })}>{LANGS.map(([l, x]) => <option key={l} value={l}>{x}</option>)}</select></label>
       <label className="field nl-span"><span>Tags <em>optional, separate with commas</em></span><input className="input" value={v.tags} onChange={(e) => setV({ ...v, tags: e.target.value })} /></label>
+      <ListPicker value={v.lists} onChange={(ids) => setV({ ...v, lists: ids })} />
       <div className="nl-span nl-choices" role="radiogroup" aria-label="How they agreed">
         <label className={`choice ${v.mode === 'confirm' ? 'on' : ''}`}><input type="radio" checked={v.mode === 'confirm'} onChange={() => setV({ ...v, mode: 'confirm' })} /><span><b>Send them a confirmation email</b><small>They join the list when they click the link. Recommended.</small></span></label>
         <label className={`choice ${v.mode === 'consented' ? 'on' : ''}`}><input type="radio" checked={v.mode === 'consented'} onChange={() => setV({ ...v, mode: 'consented' })} /><span><b>They already agreed</b><small>For example on a paper sign-up sheet. Say where; it goes into their consent record.</small></span></label>
@@ -375,25 +392,27 @@ function downloadSample() {
 /** Addresses found in pasted text, counted as you type (the server does the real check). */
 const countAddresses = (t: string) => new Set((t.match(/[^\s<>,;"'()[\]]+@[^\s<>,;"'()[\]]+\.[a-z]{2,}/gi) ?? []).map((x) => x.toLowerCase())).size;
 
-function ImportDialog({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+function ImportDialog({ list, onClose, onDone }: { list: string; onClose: () => void; onDone: () => void }) {
   const toast = useToast();
   const [tab, setTab] = useState<'paste' | 'csv'>('paste');
   const [text, setText] = useState('');
   const [csv, setCsv] = useState(''); const [file, setFile] = useState('');
   const [mode, setMode] = useState<'confirm' | 'consented'>('confirm'); const [note, setNote] = useState(''); const [lang, setLang] = useState<Lang>('en'); const [tags, setTags] = useState('');
+  const [lists, setLists] = useState<string[]>(list ? [list] : []);
   const [rep, setRep] = useState<ImportReport | null>(null); const [busy, setBusy] = useState(false); const [err, setErr] = useState('');
   const reset = () => { setRep(null); setErr(''); };
   const ready = tab === 'paste' ? !!text.trim() : !!csv;
-  const body = (dryRun: boolean) => ({ ...(tab === 'paste' ? { text } : { csv }), mode, note: mode === 'consented' ? note : '', lang, tags: tags.split(',').map((t) => t.trim()).filter(Boolean), dryRun });
+  const body = (dryRun: boolean) => ({ ...(tab === 'paste' ? { text } : { csv }), mode, note: mode === 'consented' ? note : '', lang, tags: tags.split(',').map((t) => t.trim()).filter(Boolean), lists, dryRun });
   async function run(dryRun: boolean) {
     setBusy(true); setErr('');
-    try { const r = await post<ImportReport>('/mailing/import', body(dryRun)); setRep(r); if (!dryRun) { toast(mode === 'confirm' ? `${plural(r.added, 'confirmation email')} on the way` : `Added ${plural(r.added, 'person', 'people')}`); onDone(); onClose(); } }
+    try { const r = await post<ImportReport>('/mailing/import', body(dryRun)); setRep(r); if (!dryRun) { toast(!r.added ? 'Added to the lists' : mode === 'confirm' ? `${plural(r.added, 'confirmation email')} on the way` : `Added ${plural(r.added, 'person', 'people')}`); onDone(); onClose(); } }
     catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   }
+  const onlyLists = !!rep && rep.added === 0 && lists.length > 0 && rep.existing > 0;   // they are all on the mailing list already
   const found = tab === 'paste' ? countAddresses(text) : 0;
   return <Modal title="Add people to the mailing list" onClose={onClose} footer={<><button className="btn" onClick={onClose}>Cancel</button><span style={{ flex: 1 }} />
     <button className="btn" disabled={busy || !ready} onClick={() => run(true)}>{tab === 'paste' ? 'Check addresses' : 'Check the file'}</button>
-    <button className="btn btn-primary" disabled={busy || !rep || rep.added === 0} onClick={() => run(false)}>{rep ? (mode === 'confirm' ? `Invite ${plural(rep.added, 'person', 'people')}` : `Add ${plural(rep.added, 'person', 'people')}`) : 'Add'}</button></>}>
+    <button className="btn btn-primary" disabled={busy || !rep || (rep.added === 0 && !onlyLists)} onClick={() => run(false)}>{onlyLists ? `Add ${plural(rep!.existing, 'person', 'people')} to the lists` : rep ? (mode === 'confirm' ? `Invite ${plural(rep.added, 'person', 'people')}` : `Add ${plural(rep.added, 'person', 'people')}`) : 'Add'}</button></>}>
     <div className="modal-b nl-form">
       <div className="nl-span seg nl-imp-tabs" role="tablist" aria-label="How to add">
         <button role="tab" aria-selected={tab === 'paste'} className={tab === 'paste' ? 'on' : ''} onClick={() => { setTab('paste'); reset(); }}><Glyph n="tag" /> Paste or type addresses</button>
@@ -410,6 +429,7 @@ function ImportDialog({ onClose, onDone }: { onClose: () => void; onDone: () => 
         </div>}
       <label className="field"><span>Language of their emails {tab === 'csv' ? <em>when the file has none</em> : null}</span><select className="select" value={lang} onChange={(e) => { setLang(e.target.value as Lang); reset(); }}>{LANGS.map(([l, x]) => <option key={l} value={l}>{x}</option>)}</select></label>
       <label className="field"><span>Tags for everyone <em>optional</em></span><input className="input" value={tags} onChange={(e) => { setTags(e.target.value); reset(); }} placeholder="bootcamp-2026" /></label>
+      <ListPicker value={lists} onChange={(ids) => { setLists(ids); reset(); }} />
       <div className="nl-span nl-choices" role="radiogroup" aria-label="How they agreed">
         <label className={`choice ${mode === 'confirm' ? 'on' : ''}`}><input type="radio" checked={mode === 'confirm'} onChange={() => { setMode('confirm'); reset(); }} /><span><b>Send each a confirmation email</b><small>Recommended. Only people who click the link join the list. Sent slowly, within the daily limit.</small></span></label>
         <label className={`choice ${mode === 'consented' ? 'on' : ''}`}><input type="radio" checked={mode === 'consented'} onChange={() => { setMode('consented'); reset(); }} /><span><b>They all already agreed</b><small>Only when you can show they asked for the newsletter, e.g. a signed sign-up sheet.</small></span></label>
@@ -422,6 +442,7 @@ function ImportDialog({ onClose, onDone }: { onClose: () => void; onDone: () => 
           {rep.existingByStatus.subscribed > 0 && <li><b>{n(rep.existingByStatus.subscribed)}</b> already subscribed: unchanged</li>}
           {rep.existingByStatus.unconfirmed > 0 && <li><b>{n(rep.existingByStatus.unconfirmed)}</b> already waiting to confirm: unchanged</li>}
           {rep.existingByStatus.bounced > 0 && <li><b>{n(rep.existingByStatus.bounced)}</b> bounced before: unchanged</li>}
+          {lists.length > 0 && rep.existing > 0 && <li>People already on the mailing list join the lists you chose too</li>}
           {rep.unsubscribed > 0 && <li><b>{n(rep.unsubscribed)}</b> unsubscribed: never added back (only they can re-subscribe)</li>}
           {rep.duplicates > 0 && <li><b>{n(rep.duplicates)}</b> repeated in the list: counted once</li>}
           {rep.invalidCount > 0 && <li className="bad"><b>{n(rep.invalidCount)}</b> not valid: {rep.invalid.slice(0, 4).map((x) => `“${x.value}”`).join(', ')}{rep.invalidCount > 4 ? '…' : ''}</li>}
@@ -462,19 +483,19 @@ const canDelete = (c: Campaign) => c.status === 'draft' || c.status === 'cancell
 
 function CampaignsTab() {
   const can = useCan(); const toast = useToast(); const me = useMe();
-  const [st, set] = useUrlState({ cstatus: 'active', clang: '', csort: 'updated', cq: '' });
+  const [st, set] = useUrlState({ cstatus: 'active', cfolder: '', clang: '', csort: 'updated', cq: '' });
   const [qIn, setQIn] = useState(st.cq);
   useEffect(() => { const t = setTimeout(() => { if (qIn !== st.cq) set('cq', qIn); }, 250); return () => clearTimeout(t); }, [qIn]);
-  const [data, setData] = useState<{ rows: Campaign[]; counts: Record<string, number> } | null>(null);
+  const [data, setData] = useState<{ rows: Campaign[]; counts: Record<string, number>; folders: Group[]; unfiled: number; total: number } | null>(null);
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [creating, setCreating] = useState(false);
-  const [dialog, setDialog] = useState<null | { kind: 'preview' | 'rename' | 'delete' | 'bulk-delete'; c?: Campaign }>(null);
-  const qs = new URLSearchParams({ status: st.cstatus === 'active' ? 'active' : st.cstatus, lang: st.clang, sort: st.csort, q: st.cq }).toString();
+  const [dialog, setDialog] = useState<null | { kind: 'preview' | 'rename' | 'delete' | 'bulk-delete' | 'move' | 'bulk-move'; c?: Campaign }>(null);
+  const qs = new URLSearchParams({ status: st.cstatus === 'active' ? 'active' : st.cstatus, lang: st.clang, sort: st.csort, q: st.cq, folder: st.cfolder }).toString();
   const load = useCallback(() => api<NonNullable<typeof data>>(`/mailing/campaigns?${qs}`).then((d) => { setData(d); setSel((s) => new Set([...s].filter((id) => d.rows.some((r) => r.id === id)))); }).catch((e) => toast(e.message, true)), [qs]);
   useEffect(() => { load(); }, [load]);
   async function create() {
     setCreating(true);
-    try { const c = await post<Campaign>('/mailing/campaigns', { title: `Newsletter · ${new Date().toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}` }); navigate(`/studio/mailing/campaigns/${c.id}`); }
+    try { const c = await post<Campaign>('/mailing/campaigns', { title: `Newsletter · ${new Date().toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}`, folderId: /^[0-9a-f-]{36}$/.test(st.cfolder) ? st.cfolder : null }); navigate(`/studio/mailing/campaigns/${c.id}`); }
     catch (e) { toast((e as Error).message, true); setCreating(false); }
   }
   const act = async (fn: () => Promise<unknown>, done: string) => { try { await fn(); toast(done); await load(); } catch (e) { toast((e as Error).message, true); } };
@@ -490,9 +511,10 @@ function CampaignsTab() {
     if (snd && c.versions.length) out.push({ label: 'Send a test to me', icon: 'send', hint: me.user.email, run: () => test(c) });
     if (snd && draft) out.push({ label: 'Send or schedule…', icon: 'calendar', run: () => navigate(`/studio/mailing/campaigns/${c.id}?send=1`) });
     if (m) out.push({ label: sentLike ? 'Duplicate as a new draft' : 'Duplicate', icon: 'plus', run: () => dup(c), sep: true });
+    if (m) out.push({ label: 'Move to folder…', icon: 'folder', run: () => setDialog({ kind: 'move', c }) });
     if (m) out.push({ label: 'Rename', icon: 'edit', run: () => setDialog({ kind: 'rename', c }) });
     if (m && sentLike && c.stats.total) out.push({ label: 'Export results (CSV)', icon: 'upload', hint: 'per recipient · logged', run: () => { location.href = `/studio/api/mailing/campaigns/${c.id}/results.csv`; } });
-    if (m && c.status !== 'archived' && c.status !== 'scheduled' && c.status !== 'sending') out.push({ label: 'Archive', icon: 'folder', run: () => arch(c, true), sep: true });
+    if (m && c.status !== 'archived' && c.status !== 'scheduled' && c.status !== 'sending') out.push({ label: 'Archive', icon: 'inbox', run: () => arch(c, true), sep: true });
     if (m && c.status === 'archived') out.push({ label: 'Restore from archive', icon: 'undo', run: () => arch(c, false), sep: true });
     if (m && canDelete(c)) out.push({ label: 'Delete', icon: 'x', danger: true, run: () => setDialog({ kind: 'delete', c }) });
     return out;
@@ -500,10 +522,14 @@ function CampaignsTab() {
   if (!data) return <div className="card"><Loading /></div>;
   const rows = data.rows, picked = rows.filter((r) => sel.has(r.id));
   const allSel = rows.length > 0 && rows.every((r) => sel.has(r.id));
-  const filtered = !!(st.cq || st.clang || st.cstatus !== 'active');
+  const filtered = !!(st.cq || st.clang || st.cstatus !== 'active');   // an empty folder is not a filter
+  const inFolder = data.folders.find((f) => f.id === st.cfolder);
   const bulk = (action: 'archive' | 'unarchive' | 'duplicate') => act(async () => { const r = await post<{ done: number; skipped: { title: string; why: string }[] }>('/mailing/campaigns/bulk', { ids: [...sel], action }); setSel(new Set()); if (r.skipped.length) toast(`${r.skipped.length} skipped: ${r.skipped[0].title} (${r.skipped[0].why})`, true); },
     action === 'duplicate' ? 'Duplicated as new drafts' : action === 'archive' ? 'Archived' : 'Restored');
-  return <div className="nl-stack">
+  return <div className="nl-with-rail">
+    <GroupRail kind="folder" title="Folders" top={[['', 'All emails', data.total], ['none', 'Unfiled', data.unfiled]]} groups={data.folders} value={st.cfolder} canEdit={can('mailing.manage')} onPick={(id) => { set('cfolder', id); setSel(new Set()); }} onChange={load} />
+    <div className="nl-stack">
+    <WelcomeCard />
     <div className="nl-actions">
       <div className="seg nl-status" role="tablist" aria-label="Status">
         {C_TABS.map(([k, l]) => <button key={k} role="tab" aria-selected={st.cstatus === k} className={st.cstatus === k ? 'on' : ''} onClick={() => { set('cstatus', k); setSel(new Set()); }}>{l} <em>{n(data.counts[k] ?? 0)}</em></button>)}
@@ -519,6 +545,7 @@ function CampaignsTab() {
       </div>
       {sel.size > 0 && can('mailing.manage') && <div className="nl-bulk" role="region" aria-label="Selection">
         <b>{plural(sel.size, 'campaign')} selected</b>
+        <button className="btn btn-sm" onClick={() => setDialog({ kind: 'bulk-move' })}><Icon n="folder" />Move to folder</button>
         <button className="btn btn-sm" onClick={() => bulk('duplicate')}>Duplicate</button>
         {picked.some((c) => c.status !== 'archived') && <button className="btn btn-sm" onClick={() => bulk('archive')}>Archive</button>}
         {picked.some((c) => c.status === 'archived') && <button className="btn btn-sm" onClick={() => bulk('unarchive')}>Restore</button>}
@@ -526,24 +553,24 @@ function CampaignsTab() {
         <button className="btn btn-sm btn-ghost" onClick={() => setSel(new Set())}>Clear</button>
       </div>}
       {rows.length === 0
-        ? <EmptyState icon="send" text={filtered ? 'No campaign matches' : 'No campaigns yet'} sub={filtered ? undefined : 'A campaign is one newsletter: written in English, optionally French and Arabic, sent to the people you choose.'}
+        ? <EmptyState icon="send" text={filtered ? 'No campaign matches' : inFolder ? `“${inFolder.name}” is empty` : st.cfolder === 'none' ? 'Every campaign is in a folder' : 'No campaigns yet'} sub={filtered || st.cfolder === 'none' ? undefined : inFolder ? 'Start a new campaign here, or move one in from the ⋯ menu of any campaign.' : 'A campaign is one newsletter: written in English, optionally French and Arabic, sent to the people you choose.'}
           onClear={filtered ? () => { setQIn(''); set('cq', ''); set('clang', ''); set('cstatus', 'active'); } : undefined} action={!filtered && can('mailing.manage') ? <button className="btn btn-sm btn-primary" onClick={create}>New campaign</button> : undefined} />
         : <div className="nl-table-wrap"><table className="table nl-table nl-camps">
           <thead><tr>
             {can('mailing.manage') && <th className="nl-ck"><input type="checkbox" aria-label="Select all" checked={allSel} onChange={() => setSel(allSel ? new Set() : new Set(rows.map((r) => r.id)))} /></th>}
-            <th>Campaign</th><th>Status</th><th className="nl-hide-s">Languages</th><th className="num nl-hide-s">Audience</th><th className="nl-hide-s">When</th><th className="nl-hide-s">Delivery</th><th className="nl-row-actions"><span className="sr-only">Actions</span></th>
+            <th>Campaign</th><th>Status</th><th className="nl-hide-s">Languages</th><th className="num nl-hide-s nl-aud">Audience</th><th className="nl-hide-s">When</th><th className="nl-hide-s">Delivery</th><th className="nl-row-actions"><span className="sr-only">Actions</span></th>
           </tr></thead>
           <tbody>{rows.map((c) => { const s = c.stats; const pct = s.total ? Math.round((s.sent / s.total) * 100) : 0; return <tr key={c.id} className={sel.has(c.id) ? 'sel' : ''}>
             {can('mailing.manage') && <td className="nl-ck"><input type="checkbox" aria-label={`Select ${c.title}`} checked={sel.has(c.id)} onChange={() => setSel((x) => { const y = new Set(x); if (y.has(c.id)) y.delete(c.id); else y.add(c.id); return y; })} /></td>}
-            <td className="nl-ccell"><button className="nl-link" onClick={() => open(c)}><b>{c.title}</b><small dir="auto">{c.subject || <span className="muted">No subject yet</span>}</small></button></td>
+            <td className="nl-ccell"><button className="nl-link" onClick={() => open(c)}><b>{c.title}</b>{!st.cfolder && c.folderId && (() => { const f = data.folders.find((x) => x.id === c.folderId); return f ? <span className="nl-infolder"><GroupDot color={f.color} />{f.name}</span> : null; })()}<small dir="auto">{c.subject || <span className="muted">No subject yet</span>}</small></button></td>
             <td><span className={`nl-st c-${c.status}`}>{C_LABEL[c.status]}</span></td>
             <td className="nl-hide-s">{c.versions.length ? c.versions.map((v) => <span key={v} className="nl-lang-tag">{LANG_SHORT[v]}</span>) : <span className="muted">—</span>}</td>
-            <td className="num nl-hide-s" title={c.status === 'draft' || c.status === 'scheduled' ? 'Subscribed people matching the audience now' : 'People it was sent to'}>{c.audienceSize ? n(c.audienceSize) : '—'}</td>
+            <td className="num nl-hide-s nl-aud" title={c.status === 'draft' || c.status === 'scheduled' ? 'Subscribed people matching the audience now' : 'People it was sent to'}>{c.audienceSize ? n(c.audienceSize) : '—'}</td>
             <td className="nl-hide-s nl-when">{c.status === 'scheduled' && c.scheduledLocal ? <><b>Scheduled</b><small>{morocco(c.scheduledLocal)} (Morocco)</small></>
               : c.finishedAt ? <><b>{c.status === 'cancelled' ? 'Stopped' : 'Sent'}</b><small title={fmtDate(c.finishedAt)}>{fmtDate(c.finishedAt)}</small></>
               : c.startedAt ? <><b>Started</b><small>{fmtDate(c.startedAt)}</small></> : <><b>Edited</b><small>{ago(c.updatedAt)}</small></>}</td>
             <td className="nl-hide-s nl-deliv">{s.total ? <><span className="nl-progress" title={`${s.sent} of ${s.total} delivered`}><i style={{ width: `${pct}%` }} /></span>
-              <small><b>{n(s.sent)}</b>/{n(s.total)} delivered{s.failed ? <> · <span className="bad">{n(s.failed)} failed</span></> : null}{s.bounced ? ` · ${n(s.bounced)} bounced` : ''}{c.report?.unsubscribes ? ` · ${n(c.report.unsubscribes)} unsubscribed` : ''}</small></> : <span className="muted">Not sent</span>}</td>
+              <small><b>{n(s.sent)}</b>/{n(s.total)} delivered{s.failed ? <> · <span className="bad">{n(s.failed)} failed</span></> : null}{s.bounced ? ` · ${n(s.bounced)} bounced` : ''}{c.report?.clicks ? ` · ${plural(c.report.clicks, 'click')}` : ''}{c.report?.unsubscribes ? ` · ${n(c.report.unsubscribes)} unsubscribed` : ''}</small></> : <span className="muted">Not sent</span>}</td>
             <td className="nl-row-actions"><span className="nl-quick">
               <button className="btn btn-ghost icon-btn btn-sm" title="Preview" aria-label={`Preview ${c.title}`} onClick={() => setDialog({ kind: 'preview', c })}><Icon n="eye" /></button>
               {c.status === 'draft' && can('mailing.manage') && <button className="btn btn-ghost icon-btn btn-sm" title="Edit" aria-label={`Edit ${c.title}`} onClick={() => open(c)}><Icon n="edit" /></button>}
@@ -551,8 +578,11 @@ function CampaignsTab() {
             </span><MoreMenu items={items(c)} label={`Actions for ${c.title}`} /></td>
           </tr>; })}</tbody>
         </table></div>}
-      <p className="muted nl-note nl-pad">Delivered = accepted by the email server. Opens and clicks aren’t tracked, to respect readers’ privacy.</p>
+      <p className="muted nl-note nl-pad">Delivered = accepted by the email server. Clicks are totals, never who clicked. Opens aren’t tracked.</p>
     </section>
+    </div>
+    {dialog?.kind === 'move' && dialog.c && <MoveDialog ids={[dialog.c.id]} current={dialog.c.folderId} folders={data.folders} onClose={() => setDialog(null)} onDone={load} />}
+    {dialog?.kind === 'bulk-move' && <MoveDialog ids={[...sel]} current={null} folders={data.folders} onClose={() => setDialog(null)} onDone={() => { setSel(new Set()); load(); }} />}
     {dialog?.kind === 'preview' && dialog.c && <PreviewDialog c={dialog.c} onClose={() => setDialog(null)} />}
     {dialog?.kind === 'rename' && dialog.c && <RenameDialog c={dialog.c} onClose={() => setDialog(null)} onDone={load} />}
     {dialog?.kind === 'delete' && dialog.c && <Modal title="Delete this draft?" size="sm" onClose={() => setDialog(null)} footer={<><button className="btn" onClick={() => setDialog(null)}>Cancel</button>
@@ -563,6 +593,18 @@ function CampaignsTab() {
       <div className="modal-b"><p>{picked.filter(canDelete).map((c) => `“${c.title}”`).join(', ')} will be deleted. This can’t be undone.{picked.some((c) => !canDelete(c)) ? ' Sent campaigns in the selection are kept: archive them instead.' : ''}</p></div></Modal>}
   </div>;
 }
+
+/** The automatic welcome email: off until someone who can send switches it on (in its editor). */
+function WelcomeCard() {
+  const can = useCan(); const toast = useToast();
+  const [on, setOn] = useState<boolean | null>(null);
+  useEffect(() => { api<{ welcomeOn: boolean }>('/mailing/overview').then((o) => setOn(o.welcomeOn)).catch(() => undefined); }, []);
+  if (on === null || !can('mailing.manage')) return null;
+  return <div className="nl-welcome card"><Icon n="mail" /><div><b>Welcome email</b><small>{on ? 'Sent by itself to each person who confirms their sign-up.' : 'Greet each person by email when they confirm their sign-up. Not sent until you switch it on.'}</small></div>
+    <span className={`nl-st ${on ? 'c-sent' : 'c-draft'}`}>{on ? 'On' : 'Off'}</span>
+    <button className="btn btn-sm" onClick={() => openWelcome().catch((e) => toast(e.message, true))}>{on ? 'Open' : 'Set up'}</button></div>;
+}
+const openWelcome = () => post<{ id: string }>('/mailing/welcome').then((w) => navigate(`/studio/mailing/campaigns/${w.id}`));
 
 function PreviewDialog({ c, onClose }: { c: Campaign; onClose: () => void }) {
   const [lang, setLang] = useState<Lang>(c.versions[0] ?? 'en');
@@ -610,7 +652,7 @@ function Delivery({ c, onChange }: { c: Campaign; onChange: () => void }) {
         {([['', 'All', s.total], ['sent', 'Sent', s.sent], ['queued', 'Waiting', s.queued + s.sending], ['failed', 'Failed', s.failed], ['skipped', 'Skipped', s.skipped], ['cancelled', 'Cancelled', s.cancelled]] as [string, string, number][]).map(([k, l, x]) =>
           <button key={k || 'all'} className={status === k ? 'on' : ''} onClick={() => { setStatus(k); setPage(1); }}><b>{n(x)}</b><span>{l}</span></button>)}
       </div>
-      <p className="muted nl-note">“Sent” means our email server accepted the message. Skipped: people who unsubscribed or bounced after the campaign started. No open or click tracking.</p>
+      <p className="muted nl-note">“Sent” means our email server accepted the message. Skipped: people who unsubscribed or bounced after the campaign started.</p>
     </div>
     {r && r.rows.length > 0 && <div className="nl-table-wrap"><table className="table nl-table">
       <thead><tr><th>Email</th><th>Language</th><th>Status</th><th className="nl-hide-s">When</th></tr></thead>

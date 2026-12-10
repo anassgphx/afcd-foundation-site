@@ -4,10 +4,15 @@
 // the person asks to include applicants' answers: that needs the export permission, and is recorded in the audit log
 // like any other export. Word and PDF are put together in the browser from this dataset; Excel is built here, with
 // native charts.
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import sharp from 'sharp';
 import { z } from 'zod';
 import type { DB } from '../../db/client.ts';
-import { applyCalls, applyFormVersions, applySubmissions, pillars, projects, users } from '../../db/schema.ts';
+import type { Config } from '../../config.ts';
+import { publicRef } from '../media/service.ts';
+import { applyCalls, applyFormVersions, applySubmissions, media, pillars, projects, users } from '../../db/schema.ts';
 import { AppError } from '../../http.ts';
 import { audit, type Actor } from '../../audit.ts';
 import { callAnalytics, type QuestionStats } from './analytics.ts';
@@ -42,6 +47,21 @@ export type ReportData = Awaited<ReturnType<typeof reportData>>;
 
 const fmtDate = (d: Date | null, tz: string, time = false) => (d ? new Intl.DateTimeFormat('en-GB', { timeZone: tz, dateStyle: 'long', ...(time ? { timeStyle: 'short' } : {}) }).format(d) : null);
 
+/** A call's program: its name, and its logo as Studio serves it (signed-in only), or null when it has none. */
+async function programOf(db: DB, projectId: string | null) {
+  if (!projectId) return { name: null, logo: null };
+  const [p] = await db.select({ name: projects.name, logo: media }).from(projects).leftJoin(media, eq(media.id, projects.logoMediaId)).where(eq(projects.id, projectId));
+  const ref = p?.logo ? publicRef(p.logo, '/studio/media-file/') : null;
+  return { name: p?.name ?? null, logo: ref && { url: ref.src, w: ref.w, h: ref.h } };
+}
+/** What the report's cover shows, for the preview in the "Report" pop-up. */
+export async function reportCover(db: DB, callId: string) {
+  const [call] = z.string().uuid().safeParse(callId).success ? await db.select().from(applyCalls).where(eq(applyCalls.id, callId)) : [];
+  if (!call) throw new AppError(404, 'Call not found.');
+  const p = await programOf(db, call.projectId);
+  return { title: call.title, reference: call.reference, program: p.name, logo: p.logo };
+}
+
 /** The dataset of a call's report. `canExport` is whether this person may take applicants' answers out of Studio. */
 export async function reportData(db: DB, me: Me, callId: string, raw: unknown, canExport: boolean) {
   if (!z.string().uuid().safeParse(callId).success) throw new AppError(404, 'Call not found.');
@@ -60,7 +80,7 @@ export async function reportData(db: DB, me: Me, callId: string, raw: unknown, c
   const a = await callAnalytics(db, callId, { filter });
   const cols = await columnsFor(db, callId);
   const said = describeFilter(base, cols);
-  const [program] = call.projectId ? await db.select({ name: projects.name }).from(projects).where(eq(projects.id, call.projectId)) : [];
+  const program = await programOf(db, call.projectId);
   const [pillar] = call.pillarId ? await db.select({ name: pillars.name }).from(pillars).where(eq(pillars.id, call.pillarId)) : [];
   const [who] = await db.select({ name: users.name }).from(users).where(eq(users.id, me.id));
   const flow = await intake(db, call);
@@ -98,7 +118,7 @@ export async function reportData(db: DB, me: Me, callId: string, raw: unknown, c
   const now = new Date();
   return {
     call: { id: call.id, title: call.title, reference: call.reference, status: CALL_STATUS[call.status] ?? call.status, type: CALL_TYPE_LABEL[call.callType as keyof typeof CALL_TYPE_LABEL] ?? call.callType,
-      program: program?.name ?? null, pillar: pillar?.name ?? null, opens: fmtDate(call.opensAt, tz, true), closes: fmtDate(call.closesAt, tz, true), places: call.places, timeZone: tz },
+      program: program.name, programLogo: program.logo, pillar: pillar?.name ?? null, opens: fmtDate(call.opensAt, tz, true), closes: fmtDate(call.closesAt, tz, true), places: call.places, timeZone: tz },
     generated: { at: now.toISOString(), label: fmtDate(now, tz, true)!, by: who?.name || me.email },
     scope: { filter: said, from: o.from ?? null, to: o.to ?? null, answers: o.answers },
     intake: { total: flow.total, drafts: flow.drafts, week: flow.week, pace: flow.pace, open: flow.open, daysLeft: flow.daysLeft, forecast: flow.forecast, target: flow.target,
@@ -121,14 +141,29 @@ export async function recordReport(db: DB, me: Me, d: ReportData, format: 'pdf' 
 
 // ---------------------------------------------------------------- Excel
 const pct = (n: number, of: number) => (of ? n / of : null);
-export function reportXlsx(d: ReportData) {
+type Logo = { png: Buffer; w: number; h: number; alt: string };
+/** The AFCD logo and the program's, as PNG pictures for the Excel file. One that cannot be read is left out. */
+export async function reportLogos(cfg: Config, d: ReportData): Promise<Logo[]> {
+  const read = async (path: string, alt: string, w: number, h: number): Promise<Logo[]> => {
+    try {
+      const { data, info } = await sharp(readFileSync(path)).resize(w * 2, h * 2, { fit: 'inside' }).png().toBuffer({ resolveWithObject: true });
+      return [{ png: data, w: Math.round(info.width / 2), h: Math.round(info.height / 2), alt }];
+    } catch { return []; }
+  };
+  const p = d.call.programLogo;
+  return [...await read(resolve(cfg.siteRoot, 'assets/brand/afcd-logo.png'), 'AFCD Foundation', 250, 52),
+    ...(p ? await read(resolve(cfg.mediaDir, p.url.split('/').pop()!), `${d.call.program ?? d.call.title} logo`, 150, 72) : [])];
+}
+export function reportXlsx(d: ReportData, logos: Logo[] = []) {
   const a = d.analytics, c = d.call, total = a.total;
   const note = `${c.reference} · generated ${d.generated.label} by ${d.generated.by}${d.scope.filter ? ` · filtered: ${d.scope.filter}` : ''}${d.scope.from || d.scope.to ? ` · submitted ${d.scope.from ?? 'from the start'} to ${d.scope.to ?? 'today'}` : ''}`;
   const sheets: Sheet[] = [];
   const kpi = (label: string, v: Cell, help = ''): Cell[] => [{ v: label, s: X.bold }, v, { v: help, s: X.wrap }];
   const head = (label: string): Cell[] => [{ v: label, s: X.h2 }, null, null];
   const decided = a.decided;
-  sheets.push({ name: 'Summary', title: `${c.title}: applications report`, note, noFilter: true, columns: [{ header: 'Indicator', width: 34 }, { header: 'Value', width: 22 }, { header: 'Note', width: 70 }], rows: [
+  sheets.push({ name: 'Summary', title: `${c.title}: applications report`, note, noFilter: true,
+    ...(logos.length ? { top: 92, images: logos.map((m, i) => ({ png: m.png, alt: m.alt, w: m.w, h: m.h, x: i ? logos[0].w + 44 : 8, y: Math.round(44 - m.h / 2) })) } : {}),
+    columns: [{ header: 'Indicator', width: 34 }, { header: 'Value', width: 22 }, { header: 'Note', width: 70 }], rows: [
     head('The call'),
     kpi('Reference', c.reference), kpi('Status', c.status), kpi('Type', c.type), kpi('Program', c.program ?? '—'), kpi('Pillar', c.pillar ?? '—'),
     kpi('Opens', c.opens ?? 'Not set'), kpi('Deadline', c.closes ?? 'Not set'), kpi('Places', c.places ?? 'Not stated'),
@@ -151,7 +186,7 @@ export function reportXlsx(d: ReportData) {
   // a sheet per breakdown: label, count, share, with its chart beside the table
   const breakdown = (name: string, title: string, rows: { label: string; n: number }[], of: number, kind: Chart['kind'], extra = '') => {
     const r: Cell[][] = rows.map((x) => [x.label, x.n, pct(x.n, of) === null ? null : { v: pct(x.n, of)!, s: X.pct }]);
-    const charts: Chart[] = of && rows.length ? [{ kind, title, series: 'Applications', cat: 0, val: 1, from: 0, to: rows.length - 1, colours: REPORT_SERIES,
+    const charts: Chart[] = of && rows.length ? [{ kind, title, series: 'Applications', cat: 0, val: 1, from: 0, to: rows.length - 1, colour: '#0A0A0A', colours: REPORT_SERIES,
       at: { col: 4, row: FIRST_ROW - 2, cols: 8, rows: Math.max(14, Math.min(40, rows.length * 2 + 4)) } }] : [];
     sheets.push({ name, title, note: `${note}${extra ? ` · ${extra}` : ''}${!of ? ' · No application in this report yet.' : ''}`, noFilter: true, charts,
       columns: [{ header: 'Answer', width: 40 }, { header: 'Count', width: 10 }, { header: 'Share', width: 10 }], rows: r });
@@ -161,8 +196,8 @@ export function reportXlsx(d: ReportData) {
     columns: [{ header: 'Day', width: 16 }, { header: 'Applications', width: 14 }, { header: 'Running total', width: 14 }],
     rows: days.map((x) => [{ v: new Date(`${x.day}T00:00:00Z`), s: X.day }, x.n, (cum += x.n)]),
     charts: days.length ? [
-      { kind: 'column', title: 'Applications per day', series: 'Applications', cat: 0, val: 1, from: 0, to: days.length - 1, dates: true, at: { col: 4, row: 2, cols: 10, rows: 16 } },
-      { kind: 'line', title: 'Running total', series: 'Running total', cat: 0, val: 2, from: 0, to: days.length - 1, dates: true, colour: '#6A4CE2', at: { col: 4, row: 19, cols: 10, rows: 16 } }] : [] });
+      { kind: 'column', title: 'Applications per day', series: 'Applications', cat: 0, val: 1, from: 0, to: days.length - 1, dates: true, colour: '#0A0A0A', at: { col: 4, row: 2, cols: 10, rows: 16 } },
+      { kind: 'line', title: 'Running total', series: 'Running total', cat: 0, val: 2, from: 0, to: days.length - 1, dates: true, colour: '#257DE0', at: { col: 4, row: 19, cols: 10, rows: 16 } }] : [] });
   breakdown('Stage', 'Where applications are', Object.entries(STAGES).map(([k, s]) => ({ label: s.label, n: a.byStatus[k] ?? 0 })), total, 'bar');
   breakdown('Eligibility', 'Eligibility', Object.entries(ELIGIBILITY_STATES).map(([k, s]) => ({ label: s.label, n: a.byEligibility[k] ?? 0 })), total, 'pie');
   breakdown('Language', 'Language of the form', ['en', 'fr', 'ar'].map((k) => ({ label: LANG[k], n: a.byLang[k] ?? 0 })), total, 'pie');

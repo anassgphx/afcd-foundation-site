@@ -1,5 +1,5 @@
 // AFCD Apply → a call's report as PDF (the browser's "Save as PDF") or Word (.docx), put together in the browser from
-// the dataset the server gives (POST /apply/calls/:id/report). One outline feeds both: a cover, contents, an executive
+// the dataset the server gives (POST /apply/calls/:id/report). One outline feeds both: a cover with the AFCD logo and the program's, contents, an executive
 // summary, intake over time, stages, eligibility and language, every question with its chart and table, written
 // answers, and how the report is made. Charts are SVG, drawn here; Word gets them as PNG images. Excel is built on the
 // server with native charts.
@@ -16,10 +16,10 @@ type Block =
   | { t: 'kpis'; items: { label: string; value: string; sub?: string }[] }
   | { t: 'chart'; chart: Svg }
   | { t: 'table'; head: string[]; rows: string[][]; num: number[]; widths?: number[] }
-  | { t: 'list'; items: string[] };
+  | { t: 'list' | 'lead'; items: string[] };
 
 // ---------------------------------------------------------------- formatting
-const INK = '#18181B', MUTED = '#52525B', GRID = '#E4E4E7', AXIS = '#A1A1AA', BLUE = REPORT_SERIES[0];
+const INK = '#0A0A0A', MUTED = '#52525B', GRID = '#E4E4E7', AXIS = '#A1A1AA', BLUE = REPORT_SERIES[0], TRACK = '#F4F4F5';
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 /** Text inside a CSS string (page headers): no quotes, backslashes or line breaks can end it. */
 const cssStr = (s: string) => s.replace(/[\\"\n\r]/g, ' ').replace(/</g, '\\3C ');
@@ -36,25 +36,27 @@ const T = (x: number, y: number, s: string, o: { size?: number; fill?: string; a
 /** A bar whose data end (right or top) is rounded and whose base sits square on the axis. */
 const barH = (x: number, y: number, w: number, h: number, c: string) => { if (w <= 0) return ''; const r = Math.min(4, w / 2, h / 2); return `<path d="M${x},${y}h${w - r}a${r},${r} 0 0 1 ${r},${r}v${h - 2 * r}a${r},${r} 0 0 1 -${r},${r}h-${w - r}z" fill="${c}"/>`; };
 const barV = (x: number, base: number, w: number, h: number, c: string) => { if (h <= 0) return ''; const r = Math.min(4, w / 2, h / 2); return `<path d="M${x},${base}v-${h - r}a${r},${r} 0 0 1 ${r},-${r}h${w - 2 * r}a${r},${r} 0 0 1 ${r},${r}v${h - r}z" fill="${c}"/>`; };
-const nice = (m: number) => { if (m <= 4) return 4; const p = 10 ** Math.floor(Math.log10(m)); for (const k of [1, 2, 2.5, 5, 10]) if (k * p >= m) return Math.ceil((k * p) / 4) * 4; return m; };
+/** The top of an axis with four even, round steps. */
+const nice = (m: number) => { for (let p = 1; ; p *= 10) for (const k of [1, 2, 3, 4, 5, 6, 8]) if (k * p * 4 >= m) return k * p * 4; };
 
 // ---------------------------------------------------------------- charts
 /** Horizontal bars, one per answer, with the count and share at the end of each bar. */
 function hbars(rows: Row[], of: number, alt: string): Svg {
-  const W = 640, L = 220, R = 92, row = 26, top = 6, bh = 15, span = W - L - R;
+  const W = 640, L = 220, R = 92, row = 28, top = 4, bh = 12, span = W - L - R;
   const max = Math.max(1, ...rows.map((r) => r.n)); const h = top * 2 + rows.length * row;
-  let b = `<line x1="${L}" y1="${top}" x2="${L}" y2="${h - top}" stroke="${AXIS}" stroke-width="1"/>`;
+  let b = '';
   rows.forEach((r, i) => {
-    const y = top + i * row, w = r.n ? Math.max(3, (span * r.n) / max) : 0;
-    b += T(L - 10, y + row / 2 + 4, clip(r.label, 34), { anchor: 'end' }) + barH(L, y + (row - bh) / 2, w, bh, BLUE)
-      + T(L + w + 7, y + row / 2 + 4, `${num(r.n)} · ${pct(r.n, of)}`, { size: 11, fill: MUTED });
+    const y = top + i * row, w = r.n ? Math.max(6, (span * r.n) / max) : 0;
+    const pill = (pw: number, c: string) => `<rect x="${L}" y="${y + (row - bh) / 2}" width="${pw.toFixed(1)}" height="${bh}" rx="${Math.min(bh, pw) / 2}" fill="${c}"/>`;
+    b += T(0, y + row / 2 + 4, clip(r.label, 34)) + pill(span, TRACK) + (w ? pill(w, INK) : '')
+      + T(W - 46, y + row / 2 + 4, num(r.n), { anchor: 'end', weight: 600 }) + T(W, y + row / 2 + 4, pct(r.n, of), { size: 11, fill: MUTED, anchor: 'end' });
   });
   return svgDoc(W, h, b, alt);
 }
 /** Columns over an ordered axis (days, months, number ranges), with a light grid; labels thinned to fit. */
-function columns(rows: Row[], alt: string, colour = BLUE): Svg {
-  const W = 640, H = 230, L = 40, R = 10, top = 14, bottom = 30, ph = H - top - bottom, pw = W - L - R;
-  const max = nice(Math.max(1, ...rows.map((r) => r.n))); const slot = pw / Math.max(1, rows.length); const bw = Math.max(1, Math.min(42, slot - 2));
+function columns(rows: Row[], alt: string, colour = INK): Svg {
+  const W = 640, H = 200, L = 40, R = 10, top = 14, bottom = 30, ph = H - top - bottom, pw = W - L - R;
+  const max = nice(Math.max(1, ...rows.map((r) => r.n))); const slot = pw / Math.max(1, rows.length); const bw = Math.max(1, Math.min(48, slot * 0.6));
   let b = '';
   for (let k = 0; k <= 4; k++) { const v = (max / 4) * k, y = top + ph - (ph * v) / max; b += `<line x1="${L}" y1="${y}" x2="${W - R}" y2="${y}" stroke="${k ? GRID : AXIS}" stroke-width="1"/>` + T(L - 6, y + 4, num(Math.round(v)), { size: 10, fill: MUTED, anchor: 'end' }); }
   const every = Math.ceil(rows.length / 12);
@@ -68,8 +70,8 @@ function columns(rows: Row[], alt: string, colour = BLUE): Svg {
 }
 /** A running total as a 2px line, its last value labelled. */
 function line(rows: Row[], alt: string): Svg {
-  const W = 640, H = 200, L = 40, R = 40, top = 14, bottom = 30, ph = H - top - bottom, pw = W - L - R;
-  const max = nice(Math.max(1, ...rows.map((r) => r.n))); const c = REPORT_SERIES[6];
+  const W = 640, H = 170, L = 40, R = 40, top = 14, bottom = 30, ph = H - top - bottom, pw = W - L - R;
+  const max = nice(Math.max(1, ...rows.map((r) => r.n))); const c = BLUE;
   let b = '';
   for (let k = 0; k <= 4; k++) { const v = (max / 4) * k, y = top + ph - (ph * v) / max; b += `<line x1="${L}" y1="${y}" x2="${W - R}" y2="${y}" stroke="${k ? GRID : AXIS}" stroke-width="1"/>` + T(L - 6, y + 4, num(Math.round(v)), { size: 10, fill: MUTED, anchor: 'end' }); }
   const xy = rows.map((r, i) => [L + (rows.length > 1 ? (pw * i) / (rows.length - 1) : pw / 2), top + ph - (ph * r.n) / max] as const);
@@ -81,7 +83,7 @@ function line(rows: Row[], alt: string): Svg {
 }
 /** A pie for one-answer questions with few options; the legend names every slice with its count and share. */
 function pie(rows: Row[], of: number, alt: string): Svg {
-  const W = 640, r = 88, cx = 104, lh = 24, H = Math.max(2 * r + 24, rows.length * lh + 20), cy = H / 2;
+  const W = 640, r = 88, cx = 104, lh = 26, H = Math.max(2 * r + 20, rows.length * lh + 20), cy = H / 2;
   const total = rows.reduce((s, x) => s + x.n, 0) || 1; let a = -Math.PI / 2; let b = '';
   const live = rows.filter((x) => x.n);
   rows.forEach((x, i) => {
@@ -91,6 +93,7 @@ function pie(rows: Row[], of: number, alt: string): Svg {
     b += `<path d="M${cx},${cy}L${(cx + r * Math.cos(a)).toFixed(2)},${(cy + r * Math.sin(a)).toFixed(2)}A${r},${r} 0 ${big} 1 ${(cx + r * Math.cos(a1)).toFixed(2)},${(cy + r * Math.sin(a1)).toFixed(2)}Z" fill="${c}" stroke="#fff" stroke-width="2" stroke-linejoin="round"/>`;
     a = a1;
   });
+  b += `<circle cx="${cx}" cy="${cy}" r="${r * 0.62}" fill="#fff"/>` + T(cx, cy + 4, num(total), { size: 26, weight: 700, anchor: 'middle' }) + T(cx, cy + 22, total === 1 ? 'answer' : 'total', { size: 11, fill: MUTED, anchor: 'middle' });
   const y0 = cy - (rows.length * lh) / 2 + lh / 2;
   rows.forEach((x, i) => { const y = y0 + i * lh; b += `<rect x="240" y="${y - 9}" width="12" height="12" rx="3" fill="${REPORT_SERIES[i % REPORT_SERIES.length]}"/>` + T(262, y + 2, clip(x.label, 40)) + T(W - 10, y + 2, `${num(x.n)} · ${pct(x.n, of)}`, { size: 11, fill: MUTED, anchor: 'end' }); });
   return svgDoc(W, H, b, alt);
@@ -106,6 +109,8 @@ const LANG: [string, string][] = [['en', 'English'], ['fr', 'French'], ['ar', 'A
 function breakdown(out: Block[], rows: Row[], of: number, alt: string, head: string, kind: 'auto' | 'bars' | 'columns' = 'auto') {
   if (!of) { out.push({ t: 'p', text: 'No answer in this report yet.', muted: true }); return; }
   out.push({ t: 'chart', chart: kind === 'columns' ? columns(rows, alt) : kind === 'auto' && rows.length <= 6 ? pie(rows, of, alt) : hbars(rows, of, alt) });
+  // bars and rings already show every label, count and share: the table is added only when some are cut or missing
+  if (kind === 'columns' ? rows.length <= 12 && rows.every((r) => r.label.length <= 12) : rows.every((r) => r.label.length <= 34)) return;
   out.push({ t: 'table', head: [head, 'Count', 'Share'], rows: rows.map((r) => [r.label, num(r.n), pct(r.n, of)]), num: [1, 2], widths: [70, 15, 15] });
 }
 
@@ -132,7 +137,7 @@ export function outline(d: Report): Block[] {
   }
   if (a.drafts) said.push(`${plural(a.drafts, 'more person', 'more people')} started the form without submitting it yet.`);
   if (I.open && I.forecast !== null) said.push(`At the current pace of ${I.pace} a day, the call should reach about ${num(I.forecast)} applications by the deadline${I.daysLeft !== null ? ` (${I.daysLeft} days left)` : ''}${I.target ? `, against a target of ${num(I.target)}: ${({ reached: 'already reached', on_track: 'on track', behind: `behind${I.neededPerDay ? `, ${I.neededPerDay} a day are needed` : ''}`, closed: 'not reached', none: '' } as Record<string, string>)[I.state]}` : ''}.`);
-  out.push({ t: 'p', text: said.join(' ') });
+  out.push({ t: 'lead', items: said });
   out.push({ t: 'kpis', items: [
     { label: 'Applications', value: num(total), sub: scoped ? `of ${num(a.everyone)} in the call` : 'submitted' },
     { label: 'Started, not submitted', value: num(a.drafts), sub: 'whole call' },
@@ -224,30 +229,64 @@ const coverRows = (d: Report): [string, string][] => [
   ['Covers', [d.scope.filter ? `Applications where ${d.scope.filter}` : 'Every application', d.scope.from || d.scope.to ? `submitted ${d.scope.from ?? '…'} to ${d.scope.to ?? '…'}` : ''].filter(Boolean).join(', ')],
   ['Generated', `${d.generated.label} by ${d.generated.by}`]];
 
-// ---------------------------------------------------------------- PDF (print)
-const css = (d: Report) => `@page { size: A4; margin: 18mm 16mm 20mm; @bottom-center { content: "Page " counter(page) " of " counter(pages); font: 8.5pt -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color: #71717a; }
-    @top-left { content: "${cssStr(`${d.call.reference} · ${clip(d.call.title, 60)}`)}"; font: 8.5pt -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color: #71717a; } @top-right { content: "AFCD Foundation · Applications report"; font: 8.5pt -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color: #71717a; } }
-  @page :first { @bottom-center { content: none; } @top-left { content: none; } @top-right { content: none; } }
-  * { box-sizing: border-box; } body { font: 10pt/1.5 -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color: ${INK}; margin: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  .cover { height: 250mm; display: flex; flex-direction: column; break-after: page; } .cover .org { font-size: 10pt; letter-spacing: .12em; text-transform: uppercase; color: #3f3f46; border-bottom: 3px solid ${INK}; padding-bottom: 8px; }
-  .cover .kind { margin-top: 70mm; font-size: 12pt; color: ${BLUE}; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; } .cover h1 { font-size: 28pt; line-height: 1.15; margin: 6px 0 22px; }
-  .cover table { width: 100%; border-collapse: collapse; margin-top: auto; } .cover td { padding: 5px 0; border-top: 1px solid ${GRID}; vertical-align: top; } .cover td:first-child { width: 32%; color: ${MUTED}; }
-  .toc { break-after: page; } .toc h2 { font-size: 16pt; margin: 0 0 14px; } .toc ol { list-style: none; padding: 0; margin: 0; } .toc li { padding: 4px 0; border-bottom: 1px dotted #d4d4d8; } .toc li.l2 { padding-left: 22px; font-size: 9.5pt; color: #3f3f46; border-bottom: 0; padding-top: 1px; padding-bottom: 1px; }
-  .toc a { color: inherit; text-decoration: none; } .toc .note { margin-top: 14px; }
-  h1.s { font-size: 17pt; margin: 0 0 10px; padding-bottom: 6px; border-bottom: 2px solid ${INK}; break-before: page; break-after: avoid; } h2.s { font-size: 12pt; margin: 18px 0 4px; break-after: avoid; }
-  .grp { break-inside: avoid; } p { margin: 6px 0; } .muted { color: ${MUTED}; font-size: 9pt; }
-  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 12px 0; break-inside: avoid; } .kpi { border: 1px solid ${GRID}; border-radius: 8px; padding: 8px 10px; } .kpi b { display: block; font-size: 17pt; line-height: 1.2; } .kpi span { display: block; font-size: 8pt; text-transform: uppercase; letter-spacing: .05em; color: ${MUTED}; } .kpi small { color: ${MUTED}; font-size: 8pt; }
-  figure { margin: 8px 0; break-inside: avoid; } figure svg { width: 100%; height: auto; display: block; }
-  table.t { width: 100%; border-collapse: collapse; margin: 6px 0 10px; font-size: 9pt; } table.t th { text-align: left; font-size: 8pt; text-transform: uppercase; letter-spacing: .04em; color: ${MUTED}; border-bottom: 1.5px solid ${INK}; padding: 4px 6px; }
-  table.t td { padding: 4px 6px; border-bottom: 1px solid ${GRID}; vertical-align: top; } table.t .n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; } table.t tr { break-inside: avoid; }
-  ul.m { padding-left: 18px; } ul.m li { margin: 4px 0; }`;
+/** The line under the report's title: its program (when the title does not say it already) and its pillar. */
+const subtitle = (d: Report) => [d.call.program && d.call.program !== d.call.title ? d.call.program : '', d.call.pillar ?? ''].filter(Boolean).join(' · ');
 
-function html(d: Report, blocks: Block[]) {
+// ---------------------------------------------------------------- logos
+type Pic = { url: string; bytes: Uint8Array; w: number; h: number };
+export type Brand = { afcd: Pic | null; program: Pic | null };
+const NO_BRAND: Brand = { afcd: null, program: null };
+/** A picture from Studio as PNG (Word reads no WebP). Null when it cannot be read: the report then shows the name instead. */
+async function pic(url: string): Promise<Pic | null> {
+  try {
+    const res = await fetch(url, { credentials: 'same-origin' }); if (!res.ok) return null;
+    const img = await createImageBitmap(await res.blob());
+    const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; c.getContext('2d')!.drawImage(img, 0, 0);
+    const blob = await new Promise<Blob | null>((ok) => c.toBlob(ok, 'image/png')); if (!blob) return null;
+    return { url: c.toDataURL('image/png'), bytes: new Uint8Array(await blob.arrayBuffer()), w: img.width, h: img.height };
+  } catch { return null; }
+}
+export async function loadBrand(d: Report): Promise<Brand> {
+  const [afcd, program] = await Promise.all([pic('/studio/brand/afcd-logo.png'), d.call.programLogo ? pic(d.call.programLogo.url) : null]);
+  return { afcd, program };
+}
+
+// ---------------------------------------------------------------- PDF (print)
+const SANS = 'Inter, -apple-system, "Segoe UI", Roboto, Arial, sans-serif';
+const css = (d: Report) => `@page { size: A4; margin: 20mm 16mm 18mm; @bottom-right { content: counter(page) " / " counter(pages); font: 8pt ${SANS}; color: #71717a; } @bottom-left { content: "AFCD Foundation"; font: 8pt ${SANS}; color: #71717a; }
+    @top-left { content: "${cssStr(clip(d.call.title, 70))}"; font: 600 8pt ${SANS}; color: ${INK}; } @top-right { content: "Applications report"; font: 8pt ${SANS}; color: #71717a; } }
+  @page :first { margin: 14mm 14mm 12mm; @bottom-left { content: none; } @bottom-right { content: none; } @top-left { content: none; } @top-right { content: none; } }
+  * { box-sizing: border-box; } body { font: 10pt/1.5 ${SANS}; color: ${INK}; margin: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .cover { height: 268mm; display: flex; flex-direction: column; gap: 9mm; break-after: page; }
+  .logos { display: flex; align-items: center; justify-content: space-between; min-height: 20mm; } .logos img { display: block; } .logos .l-afcd { height: 15mm; } .logos .l-prog { max-height: 20mm; max-width: 52mm; } .logos b { font-size: 13pt; }
+  .hero { flex: 1; display: flex; flex-direction: column; justify-content: space-between; padding: 12mm; border-radius: 5mm; background: #0A0A0A; color: #fff; }
+  .hero .kind { font-size: 12pt; color: #D4D4D8; } .hero h1 { font-size: 44pt; line-height: 1.04; letter-spacing: -.025em; font-weight: 700; margin: 0; text-wrap: balance; overflow-wrap: anywhere; } .hero h1.long { font-size: 30pt; } .hero p { margin: 5mm 0 0; font-size: 12pt; color: #D4D4D8; }
+  .nums { display: grid; grid-template-columns: repeat(4, 1fr); } .nums div { padding: 0 5mm; border-left: 1px solid ${GRID}; } .nums div:first-child { padding-left: 0; border: 0; } .nums b { display: block; font-size: 25pt; line-height: 1.1; letter-spacing: -.02em; } .nums span { font-size: 9pt; color: ${MUTED}; }
+  .facts { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10mm; margin: 0; border-top: 1px solid ${INK}; padding-top: 3mm; font-size: 9pt; } .facts div { display: grid; grid-template-columns: 24mm 1fr; padding: 1.1mm 0; } .facts div.wide { grid-column: 1 / -1; } .facts dt { color: ${MUTED}; } .facts dd { margin: 0; }
+  .keep { padding: 2.6mm 4mm; border-radius: 2mm; background: #FEF3C7; color: #713F12; font-size: 9pt; font-weight: 600; }
+  .toc { break-after: page; } .toc h2 { font-size: 26pt; letter-spacing: -.02em; margin: 0 0 8mm; } .toc ol { list-style: none; padding: 0; margin: 0; } .toc li.l1 { display: grid; grid-template-columns: 12mm 1fr; font-size: 12pt; font-weight: 600; padding: 3mm 0 1mm; border-top: 1px solid ${GRID}; margin-top: 2mm; break-after: avoid; }
+  .toc li.l2 { display: grid; grid-template-columns: 12mm 1fr; padding: .6mm 0; font-size: 9pt; color: ${MUTED}; } .toc li.l1 i { color: ${MUTED}; font-style: normal; font-weight: 400; } .toc li i { font-style: normal; } .toc a { color: inherit; text-decoration: none; } .toc .note { margin-top: 8mm; }
+  h1.s { font-size: 22pt; line-height: 1.15; letter-spacing: -.02em; margin: 0 0 6mm; break-before: page; break-after: avoid; display: flex; gap: 5mm; align-items: baseline; } h1.s i { font-style: normal; font-weight: 400; color: #A1A1AA; } h1.s.flow { break-before: auto; margin-top: 12mm; }
+  h2.s { font-size: 12pt; line-height: 1.3; margin: 0 0 1mm; break-after: avoid; } h2.s i { font-style: normal; font-weight: 400; color: #A1A1AA; margin-right: 2mm; }
+  .grp { break-inside: avoid; padding: 4mm 0; border-top: 1px solid ${GRID}; } p { margin: 4px 0; } .muted { color: ${MUTED}; font-size: 9pt; }
+  .lead { margin: 0 0 8mm; } .lead p { margin: 0 0 2mm; } .lead p:first-child { font-size: 15pt; line-height: 1.35; font-weight: 600; letter-spacing: -.01em; margin-bottom: 4mm; }
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); margin: 4mm 0; border-top: 1px solid ${INK}; break-inside: avoid; } .kpi { padding: 4mm 3mm 4mm 0; border-bottom: 1px solid ${GRID}; } .kpi span { display: block; font-size: 8.5pt; color: ${MUTED}; } .kpi b { display: block; font-size: 21pt; line-height: 1.25; letter-spacing: -.02em; } .kpi small { color: ${MUTED}; font-size: 8pt; }
+  figure { margin: 3mm 0 1mm; break-inside: avoid; } figure svg { width: 100%; height: auto; display: block; }
+  table.t { width: 100%; border-collapse: collapse; margin: 3mm 0 4mm; font-size: 9pt; } table.t th { text-align: left; font-weight: 600; border-bottom: 1px solid ${INK}; padding: 5px 8px 5px 0; }
+  table.t td { padding: 5px 8px 5px 0; border-bottom: 1px solid ${GRID}; vertical-align: top; } table.t :is(td, th):last-child { padding-right: 0; } table.t .n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; } table.t tr { break-inside: avoid; }
+  ul.m { padding-left: 18px; } ul.m li { margin: 5px 0; }`;
+
+/** Short sections that may share a page with the one before. */
+const FLOW = /Where applications are$|Eligibility and language$|Written answers$|About this report$/;
+function html(d: Report, blocks: Block[], brand: Brand) {
+  // "5.3 Question" → its number in grey, then the text
+  const split = (s: string) => { const i = s.indexOf(' '); return `<i>${esc(s.slice(0, i).replace(/\.$/, ''))}</i><span>${esc(s.slice(i + 1))}</span>`; };
   const h = (b: Block): string => {
     switch (b.t) {
-      case 'h1': return `<h1 class="s" id="${b.id}">${esc(b.text)}</h1>`;
-      case 'h2': return `<h2 class="s" id="${b.id}">${esc(b.text)}</h2>`;
+      case 'h1': return `<h1 class="s${FLOW.test(b.text) ? ' flow' : ''}" id="${b.id}">${split(b.text)}</h1>`;
+      case 'h2': return `<h2 class="s" id="${b.id}">${split(b.text)}</h2>`;
       case 'p': return `<p${b.muted ? ' class="muted"' : ''}>${esc(b.text)}</p>`;
+      case 'lead': return `<div class="lead">${b.items.map((x) => `<p>${esc(x)}</p>`).join('')}</div>`;
       case 'kpis': return `<div class="kpis">${b.items.map((k) => `<div class="kpi"><span>${esc(k.label)}</span><b>${esc(k.value)}</b>${k.sub ? `<small>${esc(k.sub)}</small>` : ''}</div>`).join('')}</div>`;
       case 'chart': return `<figure>${b.chart.svg}</figure>`;
       case 'table': return `<table class="t">${b.widths ? `<colgroup>${b.widths.map((w) => `<col style="width:${w}%">`).join('')}</colgroup>` : ''}<thead><tr>${b.head.map((x, i) => `<th${b.num.includes(i) ? ' class="n"' : ''}>${esc(x)}</th>`).join('')}</tr></thead><tbody>${b.rows.map((r) => `<tr>${r.map((x, i) => `<td${b.num.includes(i) ? ' class="n"' : ''}>${esc(x)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
@@ -263,28 +302,37 @@ function html(d: Report, blocks: Block[]) {
   }
   if (open) body += '</div>';
   const toc = blocks.filter((b): b is Extract<Block, { t: 'h1' | 'h2' }> => b.t === 'h1' || b.t === 'h2')
-    .map((b) => `<li class="${b.t === 'h1' ? 'l1' : 'l2'}"><a href="#${b.id}">${esc(b.text)}</a></li>`).join('');
+    .map((b) => `<li class="${b.t === 'h1' ? 'l1' : 'l2'}">${split(b.text).replace('<span>', `<a href="#${b.id}">`).replace('</span>', '</a>')}</li>`).join('');
+  const a = d.analytics, logo = (p: Pic | null, cls: string, name: string) => (p ? `<img class="${cls}" src="${p.url}" alt="${esc(name)}">` : `<b>${esc(name)}</b>`);
+  const nums: [string, string][] = [[num(a.total), a.total === 1 ? 'application' : 'applications'], [pct(a.byEligibility.eligible ?? 0, a.total), 'eligible'], [num(a.byStatus.selected ?? 0), d.call.places ? `selected of ${num(d.call.places)} places` : 'selected'],
+    d.intake.daysLeft !== null ? [num(d.intake.daysLeft), d.intake.daysLeft === 1 ? 'day left' : 'days left'] : [num(a.drafts), 'not submitted yet']];
+  const program = d.call.program ?? '';
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${esc(`${d.call.reference} report`)}</title><style>${css(d)}</style></head><body>
-<section class="cover"><div class="org">AFCD Foundation · AFCD Apply</div><div class="kind">Applications report</div><h1>${esc(d.call.title)}</h1>
-<table>${coverRows(d).map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join('')}</table></section>
+<section class="cover"><div class="logos">${logo(brand.afcd, 'l-afcd', 'AFCD Foundation')}${brand.program || program ? logo(brand.program, 'l-prog', program) : ''}</div>
+<div class="hero"><div class="kind">Applications report</div><div><h1${d.call.title.length > 34 ? ' class="long"' : ''}>${esc(d.call.title)}</h1>${subtitle(d) ? `<p>${esc(subtitle(d))}</p>` : ''}</div></div>
+<div class="nums">${nums.map(([v, l]) => `<div><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join('')}</div>
+<dl class="facts">${coverRows(d).filter(([k]) => !['Program', 'Pillar', 'Type'].includes(k)).map(([k, v]) => `<div${k === 'Covers' || k === 'Generated' ? ' class="wide"' : ''}><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
+${d.scope.answers ? '<div class="keep">Private: this report contains applicants’ answers. Do not share it outside AFCD.</div>' : ''}</section>
 <nav class="toc"><h2>Contents</h2><ol>${toc}</ol><p class="muted note">${esc(d.scope.answers ? 'This report contains applicants’ answers: personal data. Keep it private.' : 'Counts and summaries only: no applicant is named in this report.')}</p></nav>
 ${body}</body></html>`;
 }
 
 /** Opens the print dialog on the report (choose "Save as PDF"). */
-export function printReport(d: Report) {
+export async function printReport(d: Report) {
+  const brand = await loadBrand(d);
   document.getElementById('report-print')?.remove();
   const frame = document.createElement('iframe');
   frame.id = 'report-print'; frame.title = 'Report for printing'; frame.setAttribute('aria-hidden', 'true');
   frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
   document.body.append(frame);
   const w = frame.contentWindow!, doc = frame.contentDocument!;
-  doc.open(); doc.write(html(d, outline(d))); doc.close();
+  doc.open(); doc.write(html(d, outline(d), brand)); doc.close();
   w.addEventListener('afterprint', () => setTimeout(() => frame.remove(), 500));
+  await Promise.all([...doc.images].map((i) => i.decode().catch(() => {})));
   setTimeout(() => { w.focus(); w.print(); }, 250);
 }
 /** The report as an HTML document (for checks and previews). */
-export const reportHtml = (d: Report) => html(d, outline(d));
+export const reportHtml = (d: Report, brand: Brand = NO_BRAND) => html(d, outline(d), brand);
 
 // ---------------------------------------------------------------- Word (.docx)
 const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
@@ -319,15 +367,25 @@ const PAGE_W = 9638; // twips between the margins of A4 with 2 cm margins
 const cellXml = (inner: string, w: number, o: { fill?: string; right?: boolean; borders?: string } = {}) =>
   `<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/>${o.borders ?? ''}${o.fill ? `<w:shd w:val="clear" w:color="auto" w:fill="${o.fill}"/>` : ''}</w:tcPr>${inner.startsWith('<w:p>') ? inner : para(inner, undefined, o.right ? '<w:jc w:val="right"/>' : '')}</w:tc>`;
 
-function docxBody(d: Report, blocks: Block[], pics: Map<Svg, string>) {
-  let n = 0, out = '';
+/** A picture in the text: its relationship, a number of its own, what it shows, and its size in EMU. */
+const picture = (rel: string, id: number, alt: string, [cx, cy]: [number, number]) => `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${id}" name="Picture ${id}" descr="${xe(alt)}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="${id}" name="${rel}.png"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rel}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
+/** A logo's size in EMU, as large as fits in the box. */
+const fit = (p: Pic, w: number, h: number): [number, number] => { const k = Math.min(w / p.w, h / p.h); return [Math.round(p.w * k), Math.round(p.h * k)]; };
+
+function docxBody(d: Report, blocks: Block[], pics: Map<Svg, string>, brand: Brand) {
+  let n = 900, out = '';
   // cover
-  out += para(run('AFCD Foundation · AFCD Apply', { caps: true, sz: 20, color: '3F3F46' }), undefined, '<w:pBdr><w:bottom w:val="single" w:sz="18" w:space="6" w:color="18181B"/></w:pBdr>');
-  out += para('', undefined, '<w:spacing w:before="3600"/>');
-  out += para(run('Applications report', { b: true, caps: true, sz: 24, color: '257DE0' }));
-  out += para(run(d.call.title), 'Title');
-  out += `<w:tbl><w:tblPr><w:tblW w:w="${PAGE_W}" w:type="dxa"/><w:tblBorders><w:top w:val="single" w:sz="4" w:color="E4E4E7"/><w:bottom w:val="single" w:sz="4" w:color="E4E4E7"/><w:insideH w:val="single" w:sz="4" w:color="E4E4E7"/></w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="80" w:type="dxa"/><w:bottom w:w="80" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid><w:gridCol w:w="3000"/><w:gridCol w:w="${PAGE_W - 3000}"/></w:tblGrid>`
-    + coverRows(d).map(([k, v]) => `<w:tr>${cellXml(run(k, { color: '52525B' }), 3000)}${cellXml(run(v), PAGE_W - 3000)}</w:tr>`).join('') + '</w:tbl>';
+  const bare = '<w:tblBorders><w:top w:val="nil"/><w:left w:val="nil"/><w:bottom w:val="nil"/><w:right w:val="nil"/><w:insideH w:val="nil"/><w:insideV w:val="nil"/></w:tblBorders><w:tblLayout w:type="fixed"/>';
+  const half = PAGE_W / 2, left0 = '<w:spacing w:after="0"/>', right0 = '<w:spacing w:after="0"/><w:jc w:val="right"/>';
+  out += `<w:tbl><w:tblPr><w:tblW w:w="${PAGE_W}" w:type="dxa"/>${bare}</w:tblPr><w:tblGrid><w:gridCol w:w="${half}"/><w:gridCol w:w="${half}"/></w:tblGrid><w:tr>`
+    + [para(brand.afcd ? picture('rIdAfcd', 801, 'AFCD Foundation', fit(brand.afcd, 2400000, 504000)) : run('AFCD Foundation', { b: true, sz: 26 }), undefined, left0),
+      para(brand.program ? picture('rIdProgram', 802, `${d.call.program ?? d.call.title} logo`, fit(brand.program, 1800000, 756000)) : run(d.call.program ?? '', { b: true, sz: 24 }), undefined, right0)]
+      .map((x) => `<w:tc><w:tcPr><w:tcW w:w="${half}" w:type="dxa"/><w:vAlign w:val="center"/></w:tcPr>${x}</w:tc>`).join('') + '</w:tr></w:tbl>' + para('', undefined, '<w:spacing w:after="120"/>');
+  out += `<w:tbl><w:tblPr><w:tblW w:w="${PAGE_W}" w:type="dxa"/>${bare}<w:tblCellMar><w:left w:w="560" w:type="dxa"/><w:bottom w:w="480" w:type="dxa"/><w:right w:w="560" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid><w:gridCol w:w="${PAGE_W}"/></w:tblGrid><w:tr><w:trPr><w:trHeight w:val="6600" w:hRule="exact"/></w:trPr><w:tc><w:tcPr><w:tcW w:w="${PAGE_W}" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="0A0A0A"/><w:vAlign w:val="bottom"/></w:tcPr>`
+    + para(run('Applications report', { color: 'A1A1AA', sz: 26 }), undefined, '<w:spacing w:after="120"/>') + para(run(d.call.title, { b: true, color: 'FFFFFF', sz: 76 }), undefined, '<w:spacing w:after="160" w:line="240" w:lineRule="auto"/>')
+    + (subtitle(d) ? para(run(subtitle(d), { color: 'D4D4D8', sz: 24 }), undefined, left0) : '') + '</w:tc></w:tr></w:tbl>' + para('', undefined, '<w:spacing w:after="160"/>');
+  out += `<w:tbl><w:tblPr><w:tblW w:w="${PAGE_W}" w:type="dxa"/><w:tblBorders><w:bottom w:val="single" w:sz="4" w:color="E4E4E7"/><w:insideH w:val="single" w:sz="4" w:color="E4E4E7"/></w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="60" w:type="dxa"/><w:bottom w:w="60" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid><w:gridCol w:w="2600"/><w:gridCol w:w="${PAGE_W - 2600}"/></w:tblGrid>`
+    + coverRows(d).map(([k, v]) => `<w:tr>${cellXml(para(run(k, { color: '52525B', sz: 19 }), undefined, left0), 2600)}${cellXml(para(run(v, { sz: 19 }), undefined, left0), PAGE_W - 2600)}</w:tr>`).join('') + '</w:tbl>';
   out += para('<w:r><w:br w:type="page"/></w:r>');
   // contents: Word fills in the page numbers when it opens the file (it asks to update the fields)
   out += para(run('Contents'), 'TOCHeading');
@@ -340,12 +398,13 @@ function docxBody(d: Report, blocks: Block[], pics: Map<Svg, string>) {
   out += para(run(d.scope.answers ? 'This report contains applicants’ answers: personal data. Keep it private.' : 'Counts and summaries only: no applicant is named in this report.', { color: '52525B', sz: 18 }), undefined, '<w:spacing w:before="240"/>');
   for (const b of blocks) {
     switch (b.t) {
-      case 'h1': case 'h2': { n++; out += para(`<w:bookmarkStart w:id="${n}" w:name="${b.id}"/>${run(b.text)}<w:bookmarkEnd w:id="${n}"/>`, b.t === 'h1' ? 'Heading1' : 'Heading2'); break; }
+      case 'h1': case 'h2': { n++; out += para(`<w:bookmarkStart w:id="${n}" w:name="${b.id}"/>${run(b.text)}<w:bookmarkEnd w:id="${n}"/>`, b.t === 'h1' ? 'Heading1' : 'Heading2', FLOW.test(b.text) && b.t === 'h1' ? '<w:pageBreakBefore w:val="0"/><w:spacing w:before="480" w:after="200"/>' : ''); break; }
       case 'p': out += para(run(b.text, b.muted ? { color: '52525B', sz: 19 } : {})); break;
+      case 'lead': out += b.items.map((x, i) => para(run(x, i ? {} : { b: true, sz: 26 }), undefined, '<w:spacing w:after="100"/>')).join(''); break;
       case 'list': out += b.items.map((x) => para(run(`•  ${x}`), undefined, '<w:ind w:left="360" w:hanging="240"/>')).join(''); break;
       case 'chart': {
         const id = pics.get(b.chart)!; const cx = 6120000, cy = Math.round((cx * b.chart.h) / b.chart.w); n++;
-        out += para(`<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${n}" name="Chart ${n}" descr="${xe(b.chart.alt)}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="${n}" name="${id}.png"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${id}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`, undefined, '<w:keepNext/><w:spacing w:before="120" w:after="120"/>');
+        out += para(picture(id, n, b.chart.alt, [cx, cy]), undefined, '<w:keepNext/><w:spacing w:before="120" w:after="120"/>');
         break;
       }
       case 'kpis': {
@@ -371,7 +430,7 @@ function docxBody(d: Report, blocks: Block[], pics: Map<Svg, string>) {
 }
 const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
-<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="Calibri" w:cs="Arial"/><w:color w:val="18181B"/><w:sz w:val="21"/><w:szCs w:val="21"/><w:lang w:val="en-GB"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="120" w:line="276" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>
+<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="Calibri" w:cs="Arial"/><w:color w:val="0A0A0A"/><w:sz w:val="21"/><w:szCs w:val="21"/><w:lang w:val="en-GB"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="120" w:line="276" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>
 <w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>
 <w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:before="120" w:after="480"/></w:pPr><w:rPr><w:b/><w:sz w:val="56"/><w:szCs w:val="56"/></w:rPr></w:style>
 <w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:uiPriority w:val="9"/><w:qFormat/><w:pPr><w:keepNext/><w:pageBreakBefore/><w:pBdr><w:bottom w:val="single" w:sz="12" w:space="4" w:color="18181B"/></w:pBdr><w:spacing w:before="0" w:after="200"/><w:outlineLvl w:val="0"/></w:pPr><w:rPr><w:b/><w:sz w:val="34"/><w:szCs w:val="34"/></w:rPr></w:style>
@@ -387,24 +446,28 @@ const field = (code: string, shown: string) => `<w:r><w:fldChar w:fldCharType="b
 
 /** Builds the Word file and saves it under `<reference>-report-<date>.docx`. */
 export async function downloadDocx(d: Report) {
-  const blocks = outline(d); const enc = new TextEncoder();
+  const blocks = outline(d), brand = await loadBrand(d); const enc = new TextEncoder();
   const charts = blocks.filter((b): b is Extract<Block, { t: 'chart' }> => b.t === 'chart').map((b) => b.chart);
   const pics = new Map<Svg, string>(); const media: { name: string; data: Uint8Array }[] = [];
   for (const [i, c] of charts.entries()) { const id = `rIdImg${i + 1}`; pics.set(c, id); media.push({ name: `word/media/chart${i + 1}.png`, data: await png(c) }); }
+  const logos: ['rIdAfcd' | 'rIdProgram', string, Pic][] = [...(brand.afcd ? [['rIdAfcd', 'afcd', brand.afcd] as ['rIdAfcd', string, Pic]] : []), ...(brand.program ? [['rIdProgram', 'program', brand.program] as ['rIdProgram', string, Pic]] : [])];
+  for (const [, file, p] of logos) media.push({ name: `word/media/${file}.png`, data: p.bytes });
+  const logoRels = (only?: string) => logos.filter(([id]) => !only || id === only).map(([id, file]) => `<Relationship Id="${id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/${file}.png"/>`).join('');
   const sect = `<w:sectPr><w:headerReference w:type="default" r:id="rIdHeader"/><w:footerReference w:type="default" r:id="rIdFooter"/><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" w:header="567" w:footer="567" w:gutter="0"/><w:titlePg/></w:sectPr>`;
-  const docXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${W_NS}><w:body>${docxBody(d, blocks, pics)}${sect}</w:body></w:document>`;
-  const header = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:hdr ${W_NS}>${para(`${run(`${d.call.reference} · ${d.call.title}`)}<w:r><w:tab/></w:r>${run('AFCD Foundation · Applications report')}`, 'Header')}</w:hdr>`;
+  const docXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${W_NS}><w:body>${docxBody(d, blocks, pics, brand)}${sect}</w:body></w:document>`;
+  const header = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:hdr ${W_NS}>${para(`${brand.afcd ? picture('rIdAfcd', 1, 'AFCD Foundation', fit(brand.afcd, 1300000, 220000)) : run('AFCD Foundation')}<w:r><w:tab/></w:r>${run(`${d.call.title} · Applications report`)}`, 'Header')}</w:hdr>`;
   const footer = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:ftr ${W_NS}>${para(`${run('Page ')}${field('PAGE', '1')}${run(' of ')}${field('NUMPAGES', '1')}`, 'Footer')}</w:ftr>`;
   const stamp = new Date(d.generated.at).toISOString().replace(/\.\d+Z$/, 'Z');
   const files = [
     { name: '[Content_Types].xml', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/><Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/><Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>` },
     { name: '_rels/.rels', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>` },
     { name: 'docProps/core.xml', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${xe(`${d.call.reference} applications report`)}</dc:title><dc:creator>${xe(d.generated.by)}</dc:creator><dcterms:created xsi:type="dcterms:W3CDTF">${stamp}</dcterms:created></cp:coreProperties>` },
-    { name: 'word/_rels/document.xml.rels', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdStyles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rIdSettings" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/><Relationship Id="rIdHeader" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/><Relationship Id="rIdFooter" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/>${charts.map((_, i) => `<Relationship Id="rIdImg${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/chart${i + 1}.png"/>`).join('')}</Relationships>` },
+    { name: 'word/_rels/document.xml.rels', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdStyles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rIdSettings" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/><Relationship Id="rIdHeader" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/><Relationship Id="rIdFooter" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/>${logoRels()}${charts.map((_, i) => `<Relationship Id="rIdImg${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/chart${i + 1}.png"/>`).join('')}</Relationships>` },
     { name: 'word/document.xml', data: docXml },
     { name: 'word/styles.xml', data: STYLES },
     { name: 'word/settings.xml', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:defaultTabStop w:val="720"/><w:updateFields w:val="true"/><w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>` },
     { name: 'word/header1.xml', data: header },
+    { name: 'word/_rels/header1.xml.rels', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${logoRels('rIdAfcd')}</Relationships>` },
     { name: 'word/footer1.xml', data: footer },
   ].map((f) => ({ name: f.name, data: enc.encode(f.data) }));
   const blob = zip([...files, ...media]);

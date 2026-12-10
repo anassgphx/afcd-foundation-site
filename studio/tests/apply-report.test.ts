@@ -3,6 +3,9 @@
 import { describe, it, expect, afterEach, beforeEach } from 'vitest';
 import { and, eq } from 'drizzle-orm';
 import { inflateRawSync } from 'node:zlib';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import sharp from 'sharp';
 import { makeApp, addUser, client } from './helpers.ts';
 import { applySubmissions, auditLog } from '../src/server/db/schema.ts';
 
@@ -94,7 +97,16 @@ describe('apply: call report', () => {
       expect(res.status).toBe(200); expect(res.headers.get('content-disposition')).toMatch(/report-.*\.xlsx/);
       return unzip(Buffer.from(await res.arrayBuffer()));
     };
+    // the pop-up's cover preview
+    const cover = await mgr.get(`/apply/calls/${id}/report`);
+    expect(cover.body).toEqual({ title: 'Report call', reference: expect.stringMatching(/^AFCD-/), program: null, logo: null });
+    // the AFCD logo is on the Summary sheet when the site has it
+    mkdirSync(join(h!.siteRoot, 'assets/brand'), { recursive: true });
+    await sharp({ create: { width: 640, height: 133, channels: 4, background: '#fff' } }).png().toFile(join(h!.siteRoot, 'assets/brand/afcd-logo.png'));
     const z = await get({});
+    expect([...z.keys()]).toContain('xl/media/logo1-1.png');
+    expect(z.get('xl/worksheets/sheet1.xml')).toContain('<drawing r:id="rId1"/>');
+    expect(z.get('xl/drawings/drawing1.xml')).toContain('descr="AFCD Foundation"');
     const book = z.get('xl/workbook.xml')!;
     for (const s of ['Summary', 'Daily intake', 'Stage', 'Eligibility', 'Language', 'Questions', 'About']) expect(book).toContain(`name="${s}"`);
     expect(book).not.toContain('name="Applications"');

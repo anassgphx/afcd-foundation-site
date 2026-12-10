@@ -34,6 +34,28 @@ describe('partners', () => {
     expect((await ed.post('/partners', partner({ name: 'Bad <script>' }))).status).toBe(422);
   });
 
+  it('shows a published partner on its projects at once, follows a rename and goes away when removed, without republishing the projects', async () => {
+    const ed = await client(h.app, 'ed@afcd.test'), rev = await client(h.app, 'rev@afcd.test'), admin = await client(h.app, 'admin@afcd.test');
+    const onProject = () => {
+      const d = JSON.parse(readFileSync(join(h.siteRoot, 'src/data/projects.json'), 'utf8'));
+      return (d.projects as any[]).flatMap((x) => (x.detail?.partners ?? []).map((y: any) => `${x.slug}:${y.name}`));
+    };
+    const publish = async (id: string) => {
+      expect((await ed.post(`/partners/${id}/transition`, { action: 'submit' })).status).toBe(200);
+      expect((await rev.post(`/partners/${id}/transition`, { action: 'approve' })).status).toBe(200);
+      expect((await admin.post(`/partners/${id}/publish`)).status).toBe(200);
+    };
+    const { body: p } = await ed.post('/partners', partner({ name: 'Green & Atlas' }));
+    await publish(p.id);
+    const linked = onProject().filter((x) => x.endsWith(':Green &amp; Atlas'));
+    expect(linked.length).toBeGreaterThan(0);
+    expect((await ed.put(`/partners/${p.id}`, partner({ name: 'Green Atlas Network Morocco' }))).status).toBe(200);
+    await publish(p.id);
+    expect(onProject().filter((x) => x.includes('Green'))).toEqual(linked.map((x) => x.replace('Green &amp; Atlas', 'Green Atlas Network Morocco')));
+    expect((await admin.post(`/partners/${p.id}/unpublish`)).status).toBe(200);
+    expect(onProject().filter((x) => x.includes('Green'))).toEqual([]);
+  });
+
   it('reviews, publishes with verification, and removes a partner', async () => {
     const ed = await client(h.app, 'ed@afcd.test'), rev = await client(h.app, 'rev@afcd.test'), admin = await client(h.app, 'admin@afcd.test');
     const { status, body: p } = await ed.post('/partners', partner({ name: 'Green & Atlas' }));

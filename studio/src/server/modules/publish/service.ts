@@ -17,7 +17,7 @@ import { validateDoc } from '../pages/blocks.ts';
 import { articles, articleRevisions } from '../../db/schema.ts';
 import { articleFile, articleSource, bodyMediaIds, listingEntry, newsCtx, type ArticleSnapshot } from '../news/render.ts';
 import { loadArticle, toArticleSnapshot } from '../news/service.ts';
-import { partners, partnerRevisions, events, eventRevisions, opportunities, opportunityRevisions, seoOverrides, seoRevisions } from '../../db/schema.ts';
+import { partners, partnerProjects, partnerRevisions, events, eventRevisions, opportunities, opportunityRevisions, seoOverrides, seoRevisions } from '../../db/schema.ts';
 import type { OverrideSnapshot } from '../seo/service.ts';
 import { pageContents, pageContentRevisions } from '../../db/schema.ts';
 import { HOME, TEXT_PAGES, valueMediaIds } from '../home/service.ts';
@@ -92,7 +92,28 @@ export class Publisher {
   get dataFile() { return resolve(this.cfg.siteRoot, 'src/data/projects.json'); }
 
   /** Entries for every live project, optionally overriding one project with another revision (publish) or removing it (unpublish). */
-  async liveEntries(override?: { projectId: string; revisionId: string | null }, pubOverride?: { publicationId: string; revisionId: string | null }) {
+  /** Each project's published partners, read now: the links the project and Partners editors share, and each partner's
+   *  published name. A partner renamed, published or removed shows on every project page and card at the next build,
+   *  without republishing the projects. `override` is the partner being published or removed in this build. */
+  private async projectPartners(override?: { partnerId: string; revisionId: string | null }) {
+    const live = await this.db.select({ id: partners.id, rev: partners.publishedRevisionId, sort: partners.sort }).from(partners).where(isNotNull(partners.publishedRevisionId));
+    const revOf = new Map(live.map((x) => [x.id, x.rev as string]));
+    const sortOf = new Map(live.map((x) => [x.id, x.sort ?? 0]));
+    if (override) { if (override.revisionId) revOf.set(override.partnerId, override.revisionId); else revOf.delete(override.partnerId); }
+    const out = new Map<string, { name: string; slug: string; sort: number }[]>();
+    if (!revOf.size) return out;
+    const revs = await this.db.select({ partnerId: partnerRevisions.partnerId, id: partnerRevisions.id, snapshot: partnerRevisions.snapshot }).from(partnerRevisions).where(inArray(partnerRevisions.id, [...revOf.values()]));
+    const snapOf = new Map(revs.filter((x) => revOf.get(x.partnerId) === x.id).map((x) => [x.partnerId, x.snapshot as unknown as PartnerSnapshot]));
+    const links = await this.db.select({ partnerId: partnerProjects.partnerId, projectId: partnerProjects.projectId }).from(partnerProjects).where(inArray(partnerProjects.partnerId, [...snapOf.keys()]));
+    for (const l of links) {
+      const snap = snapOf.get(l.partnerId); if (!snap?.name) continue;
+      const list = out.get(l.projectId) ?? []; list.push({ name: escapeHtml(snap.name), slug: escapeHtml(snap.slug), sort: sortOf.get(l.partnerId) ?? 0 }); out.set(l.projectId, list);
+    }
+    for (const list of out.values()) list.sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name));
+    return out;
+  }
+
+  async liveEntries(override?: { projectId: string; revisionId: string | null }, pubOverride?: { publicationId: string; revisionId: string | null }, partnerOverride?: { partnerId: string; revisionId: string | null }) {
     const live = await this.db.select({ id: projects.id, rev: projects.publishedRevisionId }).from(projects).where(isNotNull(projects.publishedRevisionId));
     const map = new Map(live.map((r) => [r.id, r.rev as string]));
     if (override) { if (override.revisionId) map.set(override.projectId, override.revisionId); else map.delete(override.projectId); }
@@ -102,10 +123,14 @@ export class Publisher {
     // their PDFs, for a direct "Download PDF" next to each one (the same file the publication page offers)
     const dIds = [...new Set(pubs.map((p) => p.snap.documentId).filter(Boolean) as string[])];
     const pdfOf = new Map((dIds.length ? await this.db.select().from(documents).where(inArray(documents.id, dIds)) : []).map((d) => [d.id, `${PUBLIC_DOC_DIR}/${documentFile(d)}`]));
+    const partnersOf = await this.projectPartners(partnerOverride);
     return revs.map((r) => {
       const s = escapeSnapshot(structuredClone(r.snapshot) as unknown as Snapshot);
       if (s.detail && Object.keys(s.detail).length) {
         const d = s.detail as Record<string, unknown>; d.revision = r.id;
+        // partners: the published partners linked now (not the copy saved when the project was published)
+        const ps = partnersOf.get(r.projectId);
+        if (ps?.length) d.partners = ps.map(({ name, slug }) => ({ name, slug })); else delete d.partners;
         const ref = (p: LivePub) => ({ title: escapeHtml(p.snap.title), type: escapeHtml(PUB_TYPE_LABEL[p.snap.type] ?? 'Publication'), file: publicationFile(p.snap.slug), year: (p.snap.publishedOn ?? '').slice(0, 4),
           ...(p.snap.documentId && pdfOf.get(p.snap.documentId) ? { pdf: pdfOf.get(p.snap.documentId), slug: p.snap.slug } : {}) });
         // publications linked to an activity: shown under it, live ones only (a draft or unpublished one is left out)
@@ -430,7 +455,7 @@ export class Publisher {
   }
 
   private async writeSite(o: { project?: { projectId: string; revisionId: string | null }; page?: { pageId: string; revisionId: string | null }; article?: { articleId: string; revisionId: string | null }; partner?: { partnerId: string; revisionId: string | null }; pillar?: { pillarId: string; revisionId: string | null }; about?: { pageId: string; revisionId: string | null }; event?: { eventId: string; revisionId: string | null }; opportunity?: { opportunityId: string; revisionId: string | null }; publication?: { publicationId: string; revisionId: string | null }; seo?: { overrideId: string; revisionId: string | null }; home?: { file?: string; revisionId: string | null }; redirects?: 'pending'; schema?: { settings: SchemaSettings; revision: string } | null; translations?: { lang: TR.Lang; data: TR.LangData; revision: string }; menus?: { menu: MENU.Menu; revision: string }; settings?: { values: SET.Values; revision: string }; team?: { member?: TeamOverride; layout?: { id: string; snapshot: LayoutSnapshot } } } = {}) {
-    const entries = await this.liveEntries(o.project, o.publication);
+    const entries = await this.liveEntries(o.project, o.publication, o.partner);
     await this.writeRedirects(o.redirects === 'pending');
     this.writeData(this.dataFile, entries);
     const partnerMedia = await this.writePartners(this.partnersFile, o.partner, o.project);

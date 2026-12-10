@@ -1364,7 +1364,9 @@ export class Publisher {
     if (!existsSync(listing) || !readFileSync(listing, 'utf8').includes(`data-studio-publication="${revisionId}"`)) throw new Error('The publication is missing from publications.html.');
     if (docKey && !existsSync(resolve(root, PUBLIC_DOC_DIR, `${docKey}.pdf`))) throw new Error('The PDF was not copied to the website.');
     const sitemap = resolve(root, 'sitemap.xml');
-    if (!existsSync(sitemap) || !readFileSync(sitemap, 'utf8').includes(file)) throw new Error(`${file} is missing from sitemap.xml.`);
+    // the sitemap lists the clean address (/publications/<slug>, lib/urls.mjs); older builds listed the file name
+    const map = existsSync(sitemap) ? readFileSync(sitemap, 'utf8') : '';
+    if (!map.includes(file) && !map.includes(`${prettyPath(file, pillarStems(root))}</loc>`)) throw new Error(`${file} is missing from sitemap.xml.`);
   }
 
   private async docKeyOf(snap: PublicationSnapshot) {

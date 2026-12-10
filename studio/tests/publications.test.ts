@@ -4,7 +4,7 @@ import { describe, it, expect, afterEach, beforeEach } from 'vitest';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
-import { makeApp, addUser, client, ORIGIN } from './helpers.ts';
+import { makeApp, addUser, client, ORIGIN, fakeRunner } from './helpers.ts';
 import { auditLog, projectRevisions, projects, publications } from '../src/server/db/schema.ts';
 import { documentsDir, pdfProblem } from '../src/server/modules/publications/documents.ts';
 import { fitTitle } from '../src/server/modules/publications/render.ts';
@@ -155,6 +155,27 @@ describe('publications', () => {
     expect(readdirSync(documentsDir(h.cfg))).toHaveLength(1);   // Studio keeps its copy
     const [after] = await h.db.select().from(publications).where(eq(publications.id, p.id));
     expect(after.status).toBe('draft');
+  });
+
+  it('publishes when the sitemap lists the clean address (/publications/<slug>), as the real build writes it', async () => {
+    await h.close();
+    const base = fakeRunner();
+    h = await makeApp({ runner: async (cfg, mode) => {
+      const out = await base(cfg, mode);
+      const f = join(cfg.siteRoot, 'sitemap.xml');
+      if (existsSync(f)) writeFileSync(f, readFileSync(f, 'utf8').replace(/<loc>publication-([a-z0-9-]+)\.html<\/loc>/g, '<loc>https://afcdfoundation.org/publications/$1</loc>'));
+      return out;
+    } });
+    await addUser(h.db, 'ed@afcd.test', 'content_editor'); await addUser(h.db, 'rev@afcd.test', 'content_reviewer'); await addUser(h.db, 'admin@afcd.test', 'website_admin');
+    const ed = await client(h.app, 'ed@afcd.test'), rev = await client(h.app, 'rev@afcd.test'), admin = await client(h.app, 'admin@afcd.test');
+    const up = await upload(h.app, ed, fakePdf());
+    const { body: p } = await ed.post('/publications', pub({ documentId: up.body.id }));
+    expect((await ed.post(`/publications/${p.id}/transition`, { action: 'submit' })).status).toBe(200);
+    expect((await rev.post(`/publications/${p.id}/transition`, { action: 'approve' })).status).toBe(200);
+    const res = await admin.post(`/publications/${p.id}/publish`);
+    expect(res.body.error ?? '').toBe('');
+    expect(res.status).toBe(200);
+    expect(readFileSync(join(h.siteRoot, 'sitemap.xml'), 'utf8')).toContain('/publications/fake-test-report</loc>');
   });
 
   it('lists a published paper under its project ("outputs" in the project data) and drops it when unpublished', async () => {

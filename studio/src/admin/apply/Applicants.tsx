@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApplicationDrawer } from './Drawer.tsx';
 import { api } from '../api.ts';
+import { radioKeys, radioTab } from '../focus.ts';
 import { Icon, Link, navigate, useCan, useMe, useToast } from '../ui.tsx';
 import { DataTable, EmptyState, ListToolbar, TableSkeleton, useUrlState, type Column } from '../DataTable.tsx';
 import { CallBadge, inZone } from './shared.tsx';
@@ -106,8 +107,8 @@ export function CallApplicants({ callId }: { callId: string }) {
   const view = st.view || (() => { try { return localStorage.getItem('afcd-applicants-view') ?? 'pipeline'; } catch { return 'pipeline'; } })();
   const pick = (v: string) => { set('view', v); try { localStorage.setItem('afcd-applicants-view', v); } catch { /* ignore */ } };
   return <>
-    <div className="rs-switch" role="radiogroup" aria-label="How to show the applications">
-      {[['pipeline', 'Pipeline'], ['table', 'Table']].map(([k, l]) => <button key={k} type="button" role="radio" aria-checked={view === k} className={view === k ? 'on' : ''} onClick={() => pick(k)}>{l}</button>)}
+    <div className="rs-switch" role="radiogroup" aria-label="How to show the applications" onKeyDown={radioKeys}>
+      {[['pipeline', 'Pipeline'], ['table', 'Table']].map(([k, l]) => <button key={k} type="button" role="radio" aria-checked={view === k} tabIndex={radioTab(view === k)} className={view === k ? 'on' : ''} onClick={() => pick(k)}>{l}</button>)}
     </div>
     {view === 'table' ? <ResponsesTable callId={callId} callTitle={title} />
       : <Pipeline call={callId} fixed bin={st.bin === '1'} setBin={(v) => set('bin', v ? '1' : '')} stage={st.stage} setStage={(v) => set('stage', v)} q={st.q} setQ={(v) => set('q', v)} eligibility={st.eligibility} setEligibility={(v) => set('eligibility', v)} />}

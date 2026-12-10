@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api, post, ApiError } from '../api.ts';
 import { Icon, fmtDate, useToast } from '../ui.tsx';
+import { radioKeys, radioTab, useDialogFocus } from '../focus.ts';
 import { StatusBadge, stageLabel } from './badges.tsx';
 import './composer.css';
 import { OUTCOMES } from '../../server/modules/apply/stages.ts';
@@ -62,7 +63,7 @@ export function Composer({ ids, initialKey, onClose, onDone }: { ids: string[]; 
   const [confirming, setConfirming] = useState(false); const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<null | { queued: number; skippedNoEmail: number; sentBefore: number; skipped: number }>(null);
   const search = useRef<HTMLInputElement>(null); const subjectRef = useRef<HTMLInputElement>(null); const bodyRef = useRef<HTMLTextAreaElement>(null);
-  const lastField = useRef<'subject' | 'body'>('body'); const doneBtn = useRef<HTMLButtonElement>(null); const shell = useRef<HTMLDivElement>(null);
+  const lastField = useRef<'subject' | 'body'>('body'); const doneBtn = useRef<HTMLButtonElement>(null); const shell = useRef<HTMLDivElement>(null); useDialogFocus(shell);
 
   // ------------------------------------------------------------ load
   useEffect(() => {
@@ -224,7 +225,7 @@ export function Composer({ ids, initialKey, onClose, onDone }: { ids: string[]; 
   const kbd = isMac ? '⌘' : 'Ctrl';
 
   return createPortal(<div className="ecx-back" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
-    <div className="ecx" role="dialog" aria-modal="true" aria-label={single ? `Email ${single.name}` : 'Email the applicants'} ref={shell}>
+    <div className="ecx" role="dialog" aria-modal="true" aria-label={single ? `Email ${single.name}` : 'Email the applicants'} ref={shell} tabIndex={-1}>
       <header className="ecx-head">
         <div className="ecx-title"><span className="ecx-ico"><Icon n="mail" /></span><h2>{title}</h2>{tpl && !done && <span className="ecx-chip">{tpl.label}</span>}</div>
         <button type="button" className="adr-icon" onClick={close} aria-label="Close" title="Close (Esc)"><Icon n="x" /></button>
@@ -295,9 +296,9 @@ export function Composer({ ids, initialKey, onClose, onDone }: { ids: string[]; 
         {/* ---------------- preview */}
         <section className="ecx-prev" aria-label="Preview">
           <div className="ecx-prev-bar">
-            <div className="ecx-seg" role="radiogroup" aria-label="Preview size">
-              <button type="button" role="radio" aria-checked={device === 'desktop'} className={device === 'desktop' ? 'on' : ''} onClick={() => setDevice('desktop')}><Icon n="monitor" />Desktop</button>
-              <button type="button" role="radio" aria-checked={device === 'phone'} className={device === 'phone' ? 'on' : ''} onClick={() => setDevice('phone')}><Icon n="side" />Phone</button>
+            <div className="ecx-seg" role="radiogroup" aria-label="Preview size" onKeyDown={radioKeys}>
+              <button type="button" role="radio" aria-checked={device === 'desktop'} tabIndex={radioTab(device === 'desktop')} className={device === 'desktop' ? 'on' : ''} onClick={() => setDevice('desktop')}><Icon n="monitor" />Desktop</button>
+              <button type="button" role="radio" aria-checked={device === 'phone'} tabIndex={radioTab(device === 'phone')} className={device === 'phone' ? 'on' : ''} onClick={() => setDevice('phone')}><Icon n="side" />Phone</button>
             </div>
             {!single && <select className="select ecx-pvfor" value={pvFor} onChange={(e) => setPvFor(e.target.value)} aria-label="Preview for">
               {targets.map((r) => <option key={r.id} value={r.id}>{r.name || r.reference} · {r.lang.toUpperCase()}</option>)}</select>}

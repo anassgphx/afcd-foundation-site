@@ -2,6 +2,7 @@
 // project), for a period. Counts only: people are counted by email address on the server, never listed here.
 import { useEffect, useMemo, useState } from 'react';
 import { api, ApiError } from '../api.ts';
+import { radioKeys, radioTab } from '../focus.ts';
 import { Link } from '../ui.tsx';
 import { Loading } from '../pages/Dashboard.tsx';
 import { CallBadge } from './shared.tsx';
@@ -56,8 +57,8 @@ export function ProgramAnalyticsPage() {
   return <>
     <div className="page-h"><div><h1>Analytics across programs</h1><p>Every call’s applications side by side, grouped by program. Counts only: nobody is listed here.</p></div></div>
     <section className="card pa-bar">
-      <div className="rs-seg" role="radiogroup" aria-label="Period">{([['all', 'All time'], ['year', 'This year'], ['12m', 'Last 12 months'], ['custom', 'Dates…']] as const).map(([k, l]) =>
-        <button key={k} type="button" role="radio" aria-checked={range === k} className={range === k ? 'on' : ''} onClick={() => setRange(k)}>{l}</button>)}</div>
+      <div className="rs-seg" role="radiogroup" aria-label="Period" onKeyDown={radioKeys}>{([['all', 'All time'], ['year', 'This year'], ['12m', 'Last 12 months'], ['custom', 'Dates…']] as const).map(([k, l]) =>
+        <button key={k} type="button" role="radio" aria-checked={range === k} tabIndex={radioTab(range === k)} className={range === k ? 'on' : ''} onClick={() => setRange(k)}>{l}</button>)}</div>
       {range === 'custom' && <><label className="pa-date">From <input className="input" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
         <label className="pa-date">to <input className="input" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label></>}
       <span className="an-sp" />

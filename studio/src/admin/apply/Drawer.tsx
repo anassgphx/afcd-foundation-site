@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { createPortal } from 'react-dom';
 import { api, del, post, ApiError } from '../api.ts';
 import { Icon, Link, Modal, fmtDate, useCan, useMe, useToast } from '../ui.tsx';
+import { isTopDialog, useDialogFocus } from '../focus.ts';
 import { Loading } from '../pages/Dashboard.tsx';
 import type { Answers, Field, FileRef, FormDef } from '../../server/modules/apply/engine.ts';
 import { FIELD_TYPES, applicantField, evaluate, optionLabel, t } from '../../server/modules/apply/engine.ts';
@@ -62,7 +63,7 @@ export function ApplicationDrawer({ id, ids, onClose, onNav, onChanged }: { id: 
   const [tab, setTab] = useState<Tab>('Overview'); const [full, setFull] = useState(false);
   const [preOutcome, setPreOutcome] = useState<string | null>(null);   // an outcome picked in Change status opens the Decision tab with it chosen
   const [dlg, setDlg] = useState<null | { kind: 'move'; to: string } | { kind: 'email'; preset: 'custom' | 'decision'; decisionId?: string }>(null);
-  const panel = useRef<HTMLDivElement>(null); const tabs = useRef<HTMLElement>(null); const opener = useRef<Element | null>(null); const emailed = useRef(false);
+  const panel = useRef<HTMLDivElement>(null); const tabs = useRef<HTMLElement>(null); const emailed = useRef(false);
   // decisions whose email is already in the outbox (queued, sending or accepted), so "Send" is not offered twice
   const [outbox, setOutbox] = useState<Set<string>>(new Set());
   const load = useCallback(async () => {
@@ -72,12 +73,12 @@ export function ApplicationDrawer({ id, ids, onClose, onNav, onChanged }: { id: 
   useEffect(() => { setD(null); void load(); }, [load]);
   // on narrow screens the open tab may sit past the edge of the tab bar: bring it into view
   useEffect(() => { const el = tabs.current, on = el?.querySelector<HTMLElement>('button.on'); if (el && on && (on.offsetLeft + on.offsetWidth > el.scrollLeft + el.clientWidth || on.offsetLeft < el.scrollLeft)) el.scrollLeft = on.offsetLeft - 16; }, [tab]);
-  useEffect(() => { opener.current = document.activeElement; panel.current?.focus(); return () => { (opener.current as HTMLElement | null)?.focus?.(); }; }, []);
+  useDialogFocus(panel);
   const at = ids.indexOf(id);
   // keyboard: Escape closes (not while a dialog is open), [ and ] move between applications
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
-      if (dlg) return;
+      if (dlg || e.defaultPrevented || !isTopDialog(panel.current)) return;
       const typing = /INPUT|TEXTAREA|SELECT/.test((e.target as HTMLElement)?.tagName ?? '');
       if (e.key === 'Escape') { e.preventDefault(); onClose(); }
       else if (!typing && e.key === '[' && at > 0) onNav(ids[at - 1]);

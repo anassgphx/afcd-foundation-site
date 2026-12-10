@@ -1,5 +1,6 @@
 // Shared UI: icons, status badges, toasts, modal, router helpers, session context.
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { isTopDialog, useDialogFocus } from './focus.ts';
 
 // ---------------------------------------------------------------- Session
 export type Me = { user: { id: string; email: string; name: string; role: string; roleLabel: string; avatarUrl?: string | null }; permissions: string[]; csrf: string; siteUrl: string };
@@ -41,10 +42,13 @@ export function ToastHost({ children }: { children: ReactNode }) {
 
 // ---------------------------------------------------------------- Modal
 export function Modal({ title, onClose, children, footer, size, wide }: { title: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode; size?: 'sm'; wide?: boolean }) {
-  useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); }; document.addEventListener('keydown', k); return () => document.removeEventListener('keydown', k); }, [onClose]);
+  const box = useRef<HTMLDivElement>(null);
+  useDialogFocus(box);
+  // only the pop-up on top closes; preventDefault tells what is under it that Escape is used
+  useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented && isTopDialog(box.current)) { e.preventDefault(); onClose(); } }; document.addEventListener('keydown', k); return () => document.removeEventListener('keydown', k); }, [onClose]);
   return (
     <div className="overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className={`modal${size === 'sm' ? ' modal-sm' : ''}`} role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : undefined} style={wide ? { width: 'min(1400px, 100%)', height: 'calc(100vh - 40px)' } : undefined}>
+      <div ref={box} tabIndex={-1} className={`modal${size === 'sm' ? ' modal-sm' : ''}`} role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : undefined} style={wide ? { width: 'min(1400px, 100%)', height: 'calc(100vh - 40px)' } : undefined}>
         <div className="modal-h"><h2>{title}</h2><span style={{ flex: 1 }} /><button className="btn btn-ghost icon-btn" onClick={onClose} aria-label="Close"><Icon n="x" /></button></div>
         {children}
         {footer && <div className="modal-f">{footer}</div>}

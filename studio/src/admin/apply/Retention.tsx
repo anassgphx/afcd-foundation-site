@@ -2,6 +2,7 @@
 // and postponing it with a reason. Nothing is deleted: past the date, the call is flagged so the team can decide.
 import { useEffect, useState } from 'react';
 import { api, post, put, ApiError } from '../api.ts';
+import { radioKeysFocusOnly, radioTab } from '../focus.ts';
 import { Icon, Link, Modal, useCan, useToast } from '../ui.tsx';
 import './retention.css';
 import { BusyButton } from './CallHeader.tsx';
@@ -25,7 +26,7 @@ export function RetentionPicker({ callId, editable }: { callId: string; editable
     catch (e) { toast(errText(e), true); } finally { setBusy(false); }
   }
   return <div className="field ed-f s3 ret-pick"><span className="ed-lbl">How long applications are kept</span>
-    <div className="ret-seg" role="radiogroup" aria-label="Retention period">{r.options.map((m) => <button key={m} type="button" role="radio" aria-checked={r.months === m} className={r.months === m ? 'on' : ''} disabled={!editable || busy} onClick={() => pick(m)}>{m} months</button>)}</div>
+    <div className="ret-seg" role="radiogroup" aria-label="Retention period" onKeyDown={radioKeysFocusOnly}>{r.options.map((m) => <button key={m} type="button" role="radio" aria-checked={r.months === m} tabIndex={radioTab(r.options.includes(r.months) ? r.months === m : m === r.options[0])} className={r.months === m ? 'on' : ''} disabled={!editable || busy} onClick={() => pick(m)}>{m} months</button>)}</div>
     <small>After the deadline. Selected participants are kept {r.alumniMonths / 12} years, for alumni follow-up. Nothing is deleted automatically: Studio warns 30 days before and flags the call. Your privacy notice should say the same.</small></div>;
 }
 

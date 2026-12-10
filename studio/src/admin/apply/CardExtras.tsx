@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { post, ApiError } from '../api.ts';
 import { Icon, Link, useToast } from '../ui.tsx';
+import { useDialogFocus } from '../focus.ts';
 import { colourOf } from './Pie.tsx';
 
 type Leaf = { key: string; op: string; value?: unknown; value2?: unknown };
@@ -158,16 +159,10 @@ export function AnswersPanel({ callId, filter, filtered, list, at, onAt, onClose
     io.observe(el); return () => io.disconnect();
   }, [rows.length, total, busy, err]);
   // keyboard: Escape closes, Tab stays inside, focus goes back where it was; the page behind stays still
-  useEffect(() => {
-    const back = document.activeElement as HTMLElement | null, flow = document.body.style.overflow;
-    panel.current?.focus(); document.body.style.overflow = 'hidden';
-    return () => { document.body.style.overflow = flow; back?.focus?.(); };
-  }, []);
+  useDialogFocus(panel);
+  useEffect(() => { const flow = document.body.style.overflow; document.body.style.overflow = 'hidden'; return () => { document.body.style.overflow = flow; }; }, []);
   const onKey = (e: React.KeyboardEvent) => {
-    if (e.key === 'Escape') { e.stopPropagation(); onClose(); return; }
-    if (e.key !== 'Tab') return;
-    const f = [...panel.current!.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], input')]; const first = f[0], last = f.at(-1);
-    if (e.shiftKey && (document.activeElement === first || document.activeElement === panel.current)) { e.preventDefault(); last?.focus(); } else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first?.focus(); }
+    if (e.key === 'Escape') { e.stopPropagation(); onClose(); }
   };
   if (!q) return null;
   return <>

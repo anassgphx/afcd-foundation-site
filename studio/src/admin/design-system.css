@@ -199,6 +199,7 @@ fieldset { min-width: 0; }                                     /* browsers defau
 /* ======================================================================== Dialogs, toasts, menus */
 .overlay { background: rgba(16, 16, 18, .38); }
 .shell .modal { border-radius: var(--r-lg); box-shadow: var(--shadow-3); }
+.shell .modal:focus { outline: none; }                           /* focus lands on the pop-up itself when it opens */
 .shell .modal-h { min-height: 56px; }
 .shell .modal-h h2 { font-size: var(--fs-lg); font-weight: 600; }
 .shell .modal-f { gap: 8px; border-top-color: var(--line); }

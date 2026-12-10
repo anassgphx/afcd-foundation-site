@@ -3,6 +3,7 @@
 // through the queue, one email per applicant, after a confirmed count.
 import { useCallback, useEffect, useState } from 'react';
 import { api, del, post, put, ApiError } from '../api.ts';
+import { radioKeys, radioTab } from '../focus.ts';
 import { Link, Modal, fmtDate, navigate, useToast } from '../ui.tsx';
 import { Loading } from '../pages/Dashboard.tsx';
 import { APP_STATUS } from './Submissions.tsx';
@@ -166,7 +167,7 @@ function Send({ callId }: { callId: string }) {
   const OUT: Record<string, string> = Object.fromEntries(Object.entries(OUTCOMES).map(([k, d]) => [k, d.label]));
   return <div className="ev-pad stack">
     <div className="cm-box"><h3>Stage emails</h3><p className="muted">Tell applicants where their application is. Each one goes to the applications at that stage now, in the applicant’s language, and nobody gets the same stage email twice. Edit the texts in Email texts.</p>
-      <div className="cm-stages" role="radiogroup" aria-label="Stage email">{STAGES.map(([k, , l]) => <button key={k} type="button" role="radio" aria-checked={stageKey === k} className={`cm-stage${stageKey === k ? ' on' : ''}`} onClick={() => setStageKey(k)}>{l}</button>)}</div>
+      <div className="cm-stages" role="radiogroup" aria-label="Stage email" onKeyDown={radioKeys}>{STAGES.map(([k, , l]) => <button key={k} type="button" role="radio" aria-checked={stageKey === k} tabIndex={radioTab(stageKey === k)} className={`cm-stage${stageKey === k ? ' on' : ''}`} onClick={() => setStageKey(k)}>{l}</button>)}</div>
       <div className="ap-row"><span className="muted">{stageN === null ? 'Counting…' : `${stageN} application${stageN === 1 ? '' : 's'} at “${APP_STATUS[stage[1]]}”`}</span><span style={{ flex: 1 }} />
         <button className="btn btn-primary btn-sm" disabled={!stageN} onClick={async () => {
           try { const ids = await recipients(stage[1]); if (!ids.length) { toast('No application is at this stage.', true); return; } const sample = await post('/apply/messages/preview', { submissionId: ids[0], key: stageKey }); setDlg({ kind: 'stage', n: ids.length, ids, sample }); } catch (e) { toast(errText(e), true); } }}>Review and send…</button></div></div>

@@ -6,6 +6,7 @@
 // the application drawer work on what is shown here; nothing in this file changes an application by itself.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api, del, post, postDownload, put, ApiError } from '../api.ts';
+import { radioKeys, radioTab } from '../focus.ts';
 import { Icon, useCan, useToast } from '../ui.tsx';
 import { StatusBadge } from './badges.tsx';
 import { BulkBar, type BulkRow } from './Bulk.tsx';
@@ -180,6 +181,8 @@ export function ResponsesTable({ callId, callTitle }: { callId: string; callTitl
   if (err && !cols) return <section className="card rs-card"><div className="notice n-warn"><div>{err}</div></div></section>;
   if (!cols || !view) return <section className="card rs-card"><div className="rs-skel"><div className="skeleton" style={{ height: 36 }} /><div className="skeleton" style={{ height: 320 }} /></div></section>;
   const nFilters = leaves(sent);
+  // the cell whose text is a button, so an application also opens from the keyboard
+  const openCol = ['$reference', '$name'].find((k) => shown.some((c) => c.key === k)) ?? shown[0]?.key;
   const cellText = (c: Col, r: Row): ReactNode => {
     if (c.key === '$reference') return <span className="mono">{r.reference}</span>;
     if (c.key === '$name') return <><b className="rs-name">{r.name || '—'}</b>{r.past && <span className="sb-alum" title="Selected in another call">Past participant</span>}</>;
@@ -258,7 +261,8 @@ export function ResponsesTable({ callId, callTitle }: { callId: string; callTitl
             <td className="rs-ck rs-frozen" style={{ left: 0 }}><input type="checkbox" aria-label={`Select ${r.reference}`} checked={sel.has(r.id)} onChange={() => toggle(r)} /></td>
             {shown.map((c, i) => { const fz = i < view.columns.frozen;
               return <td key={c.key} className={`${fz ? 'rs-frozen' : ''}${i === view.columns.frozen - 1 ? ' rs-edge' : ''}${c.kind === 'number' ? ' r' : ''}`} style={fz ? { left: lefts[i] } : undefined}>
-                <div className="rs-cell" title={typeof r.answers[c.key] === 'string' ? String(r.answers[c.key]) : undefined}>{cellText(c, r)}</div></td>; })}
+                <div className="rs-cell" title={typeof r.answers[c.key] === 'string' ? String(r.answers[c.key]) : undefined}>{c.key === openCol
+                  ? <button type="button" className="rs-open" aria-label={`Open application ${r.reference}${r.name ? `, ${r.name}` : ''}`} onClick={() => setApp(r.id)}>{cellText(c, r)}</button> : cellText(c, r)}</div></td>; })}
           </tr>)}
           {last < rows.length && <tr style={{ height: (rows.length - last) * rowH }} aria-hidden="true"><td colSpan={shown.length + 1} /></tr>}
         </tbody>
@@ -367,7 +371,7 @@ function ColumnsMenu({ cols, view, onColumns, onDensity, onReset, onClose }: { c
       <span>{c.label}{c.removed && <small className="rs-tag">removed</small>}{c.sensitive && <small className="rs-tag">sensitive</small>}</span></label></li>)}</ul>
     <div className="rs-cols-f">
       <label>Freeze <select className="select" value={view.columns.frozen} onChange={(e) => onColumns({ frozen: Number(e.target.value) })} aria-label="Frozen columns">{[0, 1, 2, 3, 4].map((n) => <option key={n} value={n}>{n === 0 ? 'no column' : `${n} column${n > 1 ? 's' : ''}`}</option>)}</select></label>
-      <div className="rs-seg" role="radiogroup" aria-label="Row height">{(['comfortable', 'compact'] as const).map((d) => <button key={d} type="button" role="radio" aria-checked={view.density === d} className={view.density === d ? 'on' : ''} onClick={() => onDensity(d)}>{d === 'comfortable' ? 'Comfortable' : 'Compact'}</button>)}</div>
+      <div className="rs-seg" role="radiogroup" aria-label="Row height" onKeyDown={radioKeys}>{(['comfortable', 'compact'] as const).map((d) => <button key={d} type="button" role="radio" aria-checked={view.density === d} tabIndex={radioTab(view.density === d)} className={view.density === d ? 'on' : ''} onClick={() => onDensity(d)}>{d === 'comfortable' ? 'Comfortable' : 'Compact'}</button>)}</div>
     </div>
   </div>;
 }

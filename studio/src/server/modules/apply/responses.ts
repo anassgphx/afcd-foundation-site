@@ -12,13 +12,15 @@ import { pastParticipant } from './alumni.ts';
 import { AppError } from '../../http.ts';
 import { audit, type Actor } from '../../audit.ts';
 import { asChoices, choiceList, FIELD_TYPES, kindOf, t, type FieldType, type FormDef } from './engine.ts';
+import { isPersonal } from './personal.ts';
 import { eligibilityLabel, stageLabel } from './stages.ts';
 
 type Me = NonNullable<Actor>;
 /** How a column can be filtered and sorted. */
 export type ColKind = 'text' | 'number' | 'date' | 'choice' | 'multi' | 'bool' | 'file';
 export type Column = { key: string; label: string; kind: ColKind; system: boolean; type?: FieldType; options?: { value: string; label: string }[];
-  page?: string; sensitive?: boolean; removed?: boolean; half?: boolean };
+  page?: string; sensitive?: boolean; removed?: boolean; half?: boolean;
+  /** a name, email or phone question: its answers are never charted or sent to the Analytics tab */ personal?: boolean };
 
 /** Columns every call has, from the application itself rather than its answers. Keys start with "$". */
 const SYSTEM: Column[] = [
@@ -46,12 +48,14 @@ export async function columnsFor(db: DB, callId: string): Promise<Column[]> {
       if (!kind || !FIELD_TYPES[f.type]?.input) continue;               // layout blocks have no answers
       const opts = choiceList(f).map((o) => ({ value: o.value, label: o.label || o.value }));
       const had = seen.get(f.id);
-      if (had) {                                                          // an older version: keep its old options filterable
+      const personal = isPersonal(f, def);
+      if (had) {
+        if (personal) had.personal = true;                                                          // an older version: keep its old options filterable
         if (had.options) for (const o of opts) if (!had.options.some((x) => x.value === o.value)) had.options.push({ ...o, label: `${o.label} (old option)` });
         continue;
       }
       const col: Column = { key: f.id, label: t(f.label) || f.id, kind, system: false, type: f.type, page: t(p.title), ...(opts.length ? { options: opts } : {}),
-        ...(f.private ? { sensitive: true } : {}), ...(i > 0 ? { removed: true } : {}) };
+        ...(f.private ? { sensitive: true } : {}), ...(personal ? { personal: true } : {}), ...(i > 0 ? { removed: true } : {}) };
       seen.set(f.id, col); out.push(col);
     }
   });

@@ -1,61 +1,19 @@
-// AFCD Apply → a call's intake at the top of its Analytics tab: applications so far against the target, the pace, a
-// forecast to the deadline and a countdown; and the alert emails (weekly summary, behind-target warning) with who gets
-// them. Counts only. Changing the target or the alerts needs apply.call.manage (the server says who may).
-import { useEffect, useState } from 'react';
-import { api, post, put, ApiError } from '../api.ts';
-import { Icon, Modal, useToast } from '../ui.tsx';
+// AFCD Apply → a call's intake target and alert emails (weekly summary, behind-target warning) with who gets them.
+// Counts only. Changing them needs apply.call.manage (the server says who may). The Analytics tab shows the numbers.
+import { useState } from 'react';
+import { post, put, ApiError } from '../api.ts';
+import { Modal, useToast } from '../ui.tsx';
 
 type State = 'none' | 'reached' | 'on_track' | 'behind' | 'closed';
 type Intake = { total: number; drafts: number; week: number; pace: number; open: boolean; opensAt: string | null; closesAt: string | null; daysLeft: number | null; forecast: number | null;
   target: number | null; places: number | null; suggested: number | null; neededPerDay: number | null; state: State };
 type Settings = { target: number | null; recipients: string[]; weekly: boolean; behind: boolean; lastWeeklyAt: string | null; lastBehindAt: string | null; lastError: string | null };
-type Data = { settings: Settings; intake: Intake; mailReady: boolean; people: { id: string; name: string; email: string }[] | null };
-const STATE: Record<State, { label: string; cls: string }> = {
-  none: { label: 'No target set', cls: 'mo-none' }, reached: { label: 'Target reached', cls: 'mo-good' }, on_track: { label: 'On track', cls: 'mo-good' },
-  behind: { label: 'Behind target', cls: 'mo-bad' }, closed: { label: 'Closed below target', cls: 'mo-bad' } };
-const n = (x: number) => x.toLocaleString('en-GB');
+export type IntakeData = { settings: Settings; intake: Intake; mailReady: boolean; people: { id: string; name: string; email: string }[] | null };
 const errText = (e: unknown) => (e instanceof ApiError ? e.message : (e as Error).message);
 const when = (iso: string | null) => (iso ? new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Casablanca' }).format(new Date(iso)) : '');
 
-export function IntakePanel({ callId }: { callId: string }) {
-  const [d, setD] = useState<Data | null>(null); const [open, setOpen] = useState(false);
-  const load = () => api<Data>(`/apply/calls/${callId}/monitoring`).then(setD).catch(() => setD(null));
-  useEffect(() => { void load(); }, [callId]);
-  if (!d) return null;
-  const it = d.intake, s = d.settings, st = STATE[it.state];
-  const scale = Math.max(1, it.target ?? 0, it.forecast ?? 0, it.total);
-  const days = it.daysLeft === null ? null : Math.ceil(it.daysLeft);
-  const alerts = [s.weekly && 'weekly summary', s.behind && 'warning when behind'].filter(Boolean) as string[];
-  return <section className="card mo" aria-label="Intake">
-    <div className="mo-top">
-      <div className="mo-big"><span className="mo-k">Intake</span>
-        <b>{n(it.total)}{it.target ? <small> / {n(it.target)}</small> : null}</b>
-        <span className={`mo-state ${st.cls}`}>{st.label}</span></div>
-      <dl className="mo-facts">
-        <div><dt>{it.open ? 'Time left' : 'Deadline'}</dt><dd>{days === null ? 'No deadline' : it.open ? `${n(days)} day${days === 1 ? '' : 's'}` : 'Passed'}</dd></div>
-        <div><dt>Pace</dt><dd>{it.pace.toLocaleString('en-GB')} a day</dd></div>
-        <div><dt>This week</dt><dd>{n(it.week)}</dd></div>
-        <div><dt>Forecast at deadline</dt><dd>{it.forecast === null ? '—' : `≈ ${n(it.forecast)}`}</dd></div>
-        <div><dt>Needed</dt><dd>{it.neededPerDay === null || !it.open ? '—' : it.neededPerDay < 0.1 ? 'under 0.1 a day' : `${it.neededPerDay.toLocaleString('en-GB')} a day`}</dd></div>
-        <div><dt>Started, not sent</dt><dd>{n(it.drafts)}</dd></div>
-      </dl>
-    </div>
-    <div className="mo-bar" role="img" aria-label={`${it.total} applications${it.target ? ` of a target of ${it.target}` : ''}${it.forecast !== null ? `, forecast ${it.forecast} at the deadline` : ''}`}>
-      {it.forecast !== null && it.forecast > it.total && <span className="mo-fc" style={{ width: `${(it.forecast / scale) * 100}%` }} />}
-      <span className={`mo-now ${st.cls}`} style={{ width: `${(it.total / scale) * 100}%` }} />
-      {it.target ? <i className="mo-target" style={{ left: `${(it.target / scale) * 100}%` }} title={`Target: ${it.target}`} /> : null}
-    </div>
-    <div className="mo-foot">
-      <span className="mo-legend"><i className={`mo-now ${st.cls}`} />Received{it.forecast !== null && <><i className="mo-fc" />Forecast</>}{it.target ? <><i className="mo-tg" />Target</> : null}</span>
-      <span className="an-sp" />
-      <span className="muted mo-alerts"><Icon n="mail" width={14} height={14} />{alerts.length && s.recipients.length ? `Alerts on: ${alerts.join(' and ')} to ${s.recipients.length} ${s.recipients.length === 1 ? 'person' : 'people'}` : 'No alert emails'}</span>
-      {d.people && <button type="button" className="btn btn-sm" onClick={() => setOpen(true)}><Icon n="settings" />Target & alerts</button>}
-    </div>
-    {open && d.people && <SettingsDialog callId={callId} d={d} onClose={() => setOpen(false)} onSaved={(x) => { setD(x); setOpen(false); }} />}
-  </section>;
-}
-
-function SettingsDialog({ callId, d, onClose, onSaved }: { callId: string; d: Data; onClose: () => void; onSaved: (d: Data) => void }) {
+/** The target and the alert emails, from the Analytics tab. */
+export function IntakeSettings({ callId, d, onClose, onSaved }: { callId: string; d: IntakeData; onClose: () => void; onSaved: (d: IntakeData) => void }) {
   const toast = useToast();
   const [target, setTarget] = useState(d.settings.target ? String(d.settings.target) : '');
   const [who, setWho] = useState<string[]>(d.settings.recipients);
@@ -64,7 +22,7 @@ function SettingsDialog({ callId, d, onClose, onSaved }: { callId: string; d: Da
   const places = d.intake.places;
   async function save() {
     setBusy('save'); setErr('');
-    try { onSaved(await put<Data>(`/apply/calls/${callId}/monitoring`, { target: target.trim() ? Number(target) : null, recipients: who, weekly, behind })); toast('Target and alerts saved'); }
+    try { onSaved(await put<IntakeData>(`/apply/calls/${callId}/monitoring`, { target: target.trim() ? Number(target) : null, recipients: who, weekly, behind })); toast('Target and alerts saved'); }
     catch (e) { setErr(errText(e)); } finally { setBusy(''); }
   }
   async function test() {

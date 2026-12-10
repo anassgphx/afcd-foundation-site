@@ -8,6 +8,8 @@
 .cx-pop button { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 0; border-radius: 6px; background: none; font: inherit; font-size: var(--fs-sm); color: var(--ink); text-align: left; cursor: pointer; }
 .cx-pop button:hover { background: var(--hover); }
 .cx-pop button:focus-visible { outline: none; box-shadow: var(--focus); }
+.cx-pop button.on { font-weight: 600; justify-content: space-between; }
+.cx-pop hr { width: 100%; border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
 .cx-pick-h { padding: 6px 10px 4px; font-size: var(--fs-xs); font-weight: 600; color: var(--muted); }
 .cx { display: grid; gap: 10px; }
 .cx-sub { margin: 0; font-size: var(--fs-xs); color: var(--muted); }
@@ -20,11 +22,3 @@
 .cx .cx-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; }
 .cx-legend li span { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-xs); color: var(--ink-2); }
 .cx-legend li i { width: 10px; height: 10px; border-radius: 50%; }
-.cx-ans { display: grid; gap: 12px; }
-.cx-ans-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.cx-ans-bar .search { flex: 1; max-width: 420px; }
-.cx-ans-l { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; max-height: 55vh; overflow: auto; }
-.cx-ans-l li { padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; }
-.cx-ans-l p { margin: 0 0 6px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }
-.cx-ans-l small { color: var(--muted); }
-.cx-ans-note { margin: 0; font-size: var(--fs-xs); }

@@ -1,19 +1,19 @@
-// AFCD Apply → a call's Analytics tab. Every question of the form gets a chart that fits its type, computed on the
-// server over the applications the filter selects. Clicking a value (a city, an option, an age, a month, a stage) adds
-// it to that one shared filter, so every chart updates together; clicking it again takes it out. "Open these
-// applications" shows exactly the same set in the Applicants table. Only counts reach the browser here.
-import { useEffect, useMemo, useRef, useState } from 'react';
+// AFCD Apply → a call's Analytics tab: how many applied and what is left to do, where people give up on the form, then
+// every question's answers grouped by form step. Counts are made on the server over the applications the filter selects.
+// Clicking any value filters everything by it (one value per question): the question's own chart keeps its other values,
+// in grey; the others show the filtered count over a pale bar of the total. Name, email and phone answers never come here.
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api, post, ApiError } from '../api.ts';
 import { ReportDialog } from './ReportDialog.tsx';
-import { Icon, navigate } from '../ui.tsx';
-import { StatusBadge } from './badges.tsx';
-import { BAR, ELIGIBILITY_STATES, STAGES, type StageKey } from '../../server/modules/apply/stages.ts';
+import { Icon, Link, navigate } from '../ui.tsx';
+import { ELIGIBILITY_STATES, STAGES } from '../../server/modules/apply/stages.ts';
 import './analytics.css';
-import { ChartSwitch, Pie, colourOf } from './Pie.tsx';
-import { IntakePanel } from './Monitoring.tsx';
-import { AnswersDialog, CardMenu, CrossView, type CardQ } from './CardExtras.tsx';
+import './call-analytics.css';
+import { Pie } from './Pie.tsx';
+import { IntakeSettings, type IntakeData } from './Monitoring.tsx';
+import { AnswersPanel, CardMenu, CrossView, type CardQ, type ChartType, type Filter } from './CardExtras.tsx';
 import './cardextras.css';
-import { Stats } from './kit.tsx';
+import { relative } from './shared.tsx';
 
 type Leaf = { key: string; op: string; value?: string | number | string[]; value2?: string | number };
 type Group = { all: Leaf[] };
@@ -24,222 +24,356 @@ type Q = { key: string; label: string; kind: string; type?: string; page?: strin
   | { chart: 'months'; months: { month: string; n: number }[] }
   | { chart: 'top'; top: { value: string; n: number }[]; distinct: number }
   | { chart: 'count' });
-type Data = { total: number; everyone: number; drafts: number; byStatus: Record<string, number>; byEligibility: Record<string, number>; byLang: Record<string, number>;
-  perDay: { day: string; n: number }[]; decided: number; acceptance: number | null; score: { mean: number | null; n: number }; timeZone: string; questions: Q[] };
+type Data = { total: number; everyone: number; byStatus: Record<string, number>; byEligibility: Record<string, number>; byLang: Record<string, number>;
+  perDay: { day: string; n: number }[]; decided: number; acceptance: number | null; score: { mean: number | null; n: number }; timeZone: string;
+  todo: Record<string, number>; personal: { key: string; label: string; page?: string; removed?: boolean }[]; questions: Q[] };
+type Funnel = { started: number; looked: number; drafts: number; submitted: number; steps: { key: string; label: string; reached: number; here: number }[] };
+/** What the tab needs to know about the call, from the header's own data. */
+type Call = { id: string; status: string; timeZone: string; opensAt: string | null; closesAt: string | null; serverTime: string };
+/** One value of a chart: how many match the filter (n), and how many there are without it (all). */
+type Row = Bucket & { all: number };
 
 const STAGE_LIST: [string, string][] = Object.entries(STAGES).map(([k, d]) => [k, d.label]);
 const ELIG: [string, string][] = Object.entries(ELIGIBILITY_STATES).map(([k, d]) => [k, d.label]);
-const LANG: Record<string, string> = { en: 'English', fr: 'French', ar: 'Arabic' };
+const LANG: Record<string, string> = { en: 'English', ar: 'Arabic', fr: 'French' };
+const UNDECIDED = ['submitted', 'eligibility_review', 'under_evaluation', 'shortlisted', 'interview'];
 const MONTH = (m: string) => new Date(`${m}-01T12:00:00Z`).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' });
-const pct = (n: number, of: number) => (of ? `${Math.round((n / of) * 100)}%` : '—');
+const DAY = (k: string) => new Date(`${k}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+const num = (n: number) => n.toLocaleString('en-GB');
+const many = (n: number, one: string, more = `${one}s`) => `${num(n)} ${n === 1 ? one : more}`;
+const pct = (n: number, of: number) => (of ? `${Math.round((n / of) * 100)}%` : '0%');
 const fmt = (x: number | null, d = 1) => (x === null || x === undefined ? '—' : Number.isInteger(x) ? String(x) : x.toFixed(d));
 const errText = (e: unknown) => (e instanceof ApiError ? e.message : (e as Error).message);
+const read = <T,>(k: string, none: T): T => { try { return (JSON.parse(localStorage.getItem(k) ?? 'null') as T) ?? none; } catch { return none; } };
+const keep = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } };
+const list = (names: string[]) => (names.length > 8 ? `${names.slice(0, 7).join(', ')} and ${names.length - 7} more` : names.join(', '));
 
-export function CallAnalytics({ callId }: { callId: string }) {
-  const store = `afcd-analytics:${callId}`;
-  const [filter, setFilter] = useState<Group>(() => { try { const s = localStorage.getItem(store); if (s) return JSON.parse(s); } catch { /* none kept */ } return { all: [] }; });
-  const [data, setData] = useState<Data | null>(null); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
-  const seq = useRef(0);
-  // the filter bar stays in view just under the call's own sticky header, whatever that header's height
-  const [stick, setStick] = useState(64);
-  useEffect(() => {
-    const h = document.querySelector('.cw-head'); if (!h) return;
-    const fit = () => { const cs = getComputedStyle(h); setStick(cs.position === 'sticky' ? (parseFloat(cs.top) || 0) + h.getBoundingClientRect().height + 8 : 64); };
-    fit(); const ro = new ResizeObserver(fit); ro.observe(h); return () => ro.disconnect();
-  }, []);
-  useEffect(() => { try { localStorage.setItem(store, JSON.stringify(filter)); } catch { /* ignore */ } }, [filter]);
-  // pie or bars, chosen per question and remembered in this browser
-  const modeStore = `afcd-analytics-chart:${callId}`;
-  const [modes, setModes] = useState<Record<string, 'pie' | 'bars'>>(() => { try { return JSON.parse(localStorage.getItem(modeStore) || '{}'); } catch { return {}; } });
-  const setMode = (k: string, m: 'pie' | 'bars') => setModes((x) => { const n = { ...x, [k]: m }; try { localStorage.setItem(modeStore, JSON.stringify(n)); } catch { /* private mode */ } return n; });
-  /** one answer each (yes/no, one choice): a pie by default when it has few options; several answers: bars only */
-  const pieable = (q: Q) => q.chart === 'bars' && !q.multi;
-  // card extras: one question split by another, and the written answers of a text question
+function useNarrow() {
+  const q = '(max-width: 860px)';
+  const [on, set] = useState(() => matchMedia(q).matches);
+  useEffect(() => { const m = matchMedia(q), f = () => set(m.matches); m.addEventListener('change', f); return () => m.removeEventListener('change', f); }, []);
+  return on;
+}
+
+export function CallAnalytics({ call }: { call: Call }) {
+  const callId = call.id, store = `afcd-analytics:${callId}`, modeStore = `afcd-analytics-chart:${callId}`;
+  const narrow = useNarrow();
+  const [filter, setFilter] = useState<Group>(() => { const f = read<Group>(store, { all: [] }); return Array.isArray(f?.all) ? f : { all: [] }; });
+  const [base, setBase] = useState<Data | null>(null);                       // every application
+  const [cut, setCut] = useState<{ for: string; data: Data } | null>(null);   // those the filter selects
+  const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
+  const [funnel, setFunnel] = useState<Funnel | null>(null); const [intake, setIntake] = useState<IntakeData | null>(null);
+  const [types, setTypes] = useState<Record<string, ChartType>>(() => read(modeStore, {}));
   const [splits, setSplits] = useState<Record<string, string | null>>({});
-  const [reading, setReading] = useState<CardQ | null>(null);
-  const [reporting, setReporting] = useState(false);
-  const modeOf = (q: Q): 'pie' | 'bars' => (!pieable(q) ? 'bars' : modes[q.key] ?? (q.chart === 'bars' && q.buckets.length <= 8 ? 'pie' : 'bars'));
+  const [more, setMore] = useState<Record<string, boolean>>({});
+  const [open, setOpen] = useState<Record<string, boolean>>({});
+  const [reading, setReading] = useState<string | null>(null);
+  const [dialog, setDialog] = useState<'' | 'report' | 'target'>('');
+  const [totals, setTotals] = useState(false); const [find, setFind] = useState(''); const [gone, setGone] = useState(false);
+  const seq = useRef(0);
+  const filtered = filter.all.length > 0, key = JSON.stringify(filter);
+
   useEffect(() => {
-    const n = ++seq.current; setBusy(true);
+    post<Data>(`/apply/calls/${callId}/analytics`, { facets: true }).then((d) => {
+      // a filter kept from before may be on a question that is no longer shown here (a name, a removed answer): drop it
+      const ok = new Set([...d.questions.map((q) => q.key), '$status', '$eligibility', '$lang', '$submitted']);
+      setFilter((f) => (f.all.every((l) => ok.has(l.key)) ? f : { all: f.all.filter((l) => ok.has(l.key)) }));
+      setBase(d); setErr('');
+    }).catch((e) => setErr(errText(e)));
+    api<Funnel>(`/apply/calls/${callId}/analytics/funnel`).then(setFunnel).catch(() => setFunnel(null));
+    api<IntakeData>(`/apply/calls/${callId}/monitoring`).then(setIntake).catch(() => setIntake(null));
+  }, [callId]);
+  useEffect(() => {
+    keep(store, filter);
+    const n = ++seq.current;
+    if (!base) return;
+    if (!filtered) { setCut(null); setTotals(false); setBusy(false); setErr(''); return; }
+    setBusy(true);
     const t = setTimeout(() => {
-      post<Data>(`/apply/calls/${callId}/analytics`, { filter }).then((d) => { if (n === seq.current) { setData(d); setErr(''); setBusy(false); } })
+      post<Data>(`/apply/calls/${callId}/analytics`, { filter, facets: true }).then((d) => { if (n === seq.current) { setCut({ for: key, data: d }); setErr(''); setBusy(false); } })
         .catch((e) => { if (n === seq.current) { setErr(errText(e)); setBusy(false); } });
     }, 120);
     return () => clearTimeout(t);
-  }, [callId, JSON.stringify(filter)]);
+  }, [key, !!base]);
 
-  // ------------------------------------------------------------ the shared filter
-  const leafOf = (key: string) => filter.all.find((l) => l.key === key);
-  const setLeaf = (key: string, leaf: Leaf | null) => setFilter((f) => ({ all: [...f.all.filter((l) => l.key !== key), ...(leaf ? [leaf] : [])] }));
-  /** a value of a choice question: several values of one question combine with OR */
-  const toggleValue = (key: string, op: 'is_any' | 'includes_any', v: string) => {
-    const cur = leafOf(key); const vals = Array.isArray(cur?.value) ? cur!.value as string[] : [];
-    const next = vals.includes(v) ? vals.filter((x) => x !== v) : [...vals, v];
-    setLeaf(key, next.length ? { key, op, value: next } : null);
-  };
-  const isOn = (key: string, v: string) => { const l = leafOf(key); return !!l && (Array.isArray(l.value) ? l.value.includes(v) : String(l.value) === v || (l.op === 'is_true' && v === 'true') || (l.op === 'is_false' && v === 'false')); };
+  // ------------------------------------------------------------ the filter
+  const leafOf = (k: string) => filter.all.find((l) => l.key === k);
+  const setLeaf = (k: string, leaf: Leaf | null) => setFilter((f) => ({ all: [...f.all.filter((l) => l.key !== k), ...(leaf ? [leaf] : [])] }));
+  const isOn = (k: string, v: string) => { const l = leafOf(k); if (!l) return false;
+    return Array.isArray(l.value) ? l.value.includes(v) : l.op === 'is_true' ? v === 'true' : l.op === 'is_false' ? v === 'false' : String(l.value).toLowerCase() === v.toLowerCase(); };
+  const toggle = (leaf: Leaf, on: boolean) => setLeaf(leaf.key, on ? null : leaf);
+  const pickSys = (k: string) => (v: string) => toggle({ key: k, op: 'is_any', value: [v] }, isOn(k, v));
+  const pickIn = (q: Q) => (v: string) => toggle(q.kind === 'bool' ? { key: q.key, op: v === 'true' ? 'is_true' : 'is_false' }
+    : q.chart === 'top' ? { key: q.key, op: 'is', value: v } : { key: q.key, op: q.kind === 'multi' ? 'includes_any' : 'is_any', value: [v] }, isOn(q.key, v));
+  /** Shows exactly these applications in the Applicants table. */
   const openInTable = () => {
     const k = `afcd-responses:${callId}`;
-    try { const cur = JSON.parse(localStorage.getItem(k) ?? 'null'); localStorage.setItem(k, JSON.stringify({ ...(cur ?? {}), filter, stage: 'all' })); } catch { /* the table opens with its default view */ }
+    keep(k, { ...read<object>(k, {}), filter, stage: 'all' });
     navigate(`/studio/apply/calls/${callId}/applicants?view=table`);
   };
-  const qByKey = useMemo(() => new Map((data?.questions ?? []).map((q) => [q.key, q])), [data]);
+  const byKey = useMemo(() => new Map((base?.questions ?? []).map((q) => [q.key, q])), [base]);
   const chipText = (l: Leaf) => {
-    const sys: Record<string, string> = { $status: 'Stage', $eligibility: 'Eligibility', $lang: 'Language', $submitted: 'Submitted' };
-    const q = qByKey.get(l.key); const name = sys[l.key] ?? q?.label ?? l.key;
+    const sys: Record<string, string> = { $status: 'Stage', $eligibility: 'Eligibility', $lang: 'Form language', $submitted: 'Submitted' };
+    const q = byKey.get(l.key), name = sys[l.key] ?? q?.label ?? l.key;
     const lab = (v: string) => (l.key === '$status' ? STAGE_LIST.find((s) => s[0] === v)?.[1] : l.key === '$eligibility' ? ELIG.find((s) => s[0] === v)?.[1] : l.key === '$lang' ? LANG[v]
-      : q && q.chart === 'bars' ? q.buckets.find((b) => b.value === v)?.label : undefined) ?? v;
+      : q?.chart === 'bars' ? q.buckets.find((b) => b.value === v)?.label : undefined) ?? v;
+    if (l.op === 'not_empty') return `Answered: ${name}`;
     if (l.op === 'is_true' || l.op === 'is_false') return `${name}: ${l.op === 'is_true' ? 'Yes' : 'No'}`;
-    if (l.op === 'between') return `${name}: ${l.key === '$submitted' || q?.chart === 'months' ? MONTH(String(l.value).slice(0, 7)) : l.value === l.value2 ? l.value : `${l.value} to ${l.value2}`}`;
+    if (l.key === '$status' && JSON.stringify(l.value) === JSON.stringify(UNDECIDED)) return 'Stage: not decided yet';
+    if (l.op === 'between') return `${name}: ${l.key === '$submitted' ? DAY(String(l.value)) : q?.chart === 'months' ? MONTH(String(l.value).slice(0, 7)) : l.value === l.value2 ? l.value : `${l.value} to ${l.value2}`}`;
     return `${name}: ${Array.isArray(l.value) ? l.value.map(lab).join(' or ') : l.value}`;
   };
 
-  if (err && !data) return <section className="card an-pad"><div className="notice n-warn"><div>{err}</div></div></section>;
-  if (!data) return <section className="card an-pad"><div className="an-skel">{[0, 1, 2, 3].map((i) => <div key={i} className="skeleton" style={{ height: i ? 160 : 70 }} />)}</div></section>;
-  const d = data, filtered = filter.all.length > 0;
-  return <div className="an">
-    {/* the filter every chart shares */}
-    <div className={`an-filter${filtered ? ' on' : ''}`} style={{ top: stick }} aria-live="polite">
-      <span className="an-count"><b>{d.total.toLocaleString('en-GB')}</b>{filtered ? ` of ${d.everyone.toLocaleString('en-GB')}` : ''} application{d.total === 1 ? '' : 's'}{busy && <i className="an-spin" aria-hidden="true" />}</span>
-      {filtered ? <>
-        <span className="an-chips">{filter.all.map((l) => <button key={l.key} type="button" className="an-chip" onClick={() => setLeaf(l.key, null)} title="Remove this filter">{chipText(l)}<Icon n="x" width={12} height={12} /></button>)}</span>
-        <button type="button" className="an-link" onClick={() => setFilter({ all: [] })}>Clear all</button>
-        <span className="an-sp" />
-        <button type="button" className="btn btn-sm" onClick={() => setReporting(true)}>Report…</button>
-        <button type="button" className="btn btn-sm btn-primary" onClick={openInTable}>Open these applications</button>
-      </> : <><span className="an-hint">Click any bar or value to filter every chart by it.</span><span className="an-sp" /><button type="button" className="btn btn-sm" onClick={() => setReporting(true)} title="PDF, Word or Excel">Report…</button></>}
+  if (!base) return err ? <section className="card an-pad"><div className="notice n-warn"><div>{err}</div></div></section>
+    : <section className="card an-pad" aria-busy="true"><div className="an-skel">{[0, 1, 2, 3].map((i) => <div key={i} className="skeleton" style={{ height: i ? 160 : 70 }} />)}</div></section>;
+  const d = filtered && cut ? cut.data : base;
+  const now = new Map(d.questions.map((q) => [q.key, q]));
+
+  // ------------------------------------------------------------ charts
+  const sysRows = (all: Record<string, number>, n: Record<string, number>, names: [string, string][]): Row[] => names.map(([value, label]) => ({ value, label, n: n[value] ?? 0, all: all[value] ?? 0 }));
+  const qRows = (q: Q): Row[] => {
+    const x = now.get(q.key);
+    if (q.chart === 'bars') { const by = new Map(x?.chart === 'bars' ? x.buckets.map((b) => [b.value, b.n]) : []); return q.buckets.map((b) => ({ ...b, all: b.n, n: by.get(b.value) ?? 0 })); }
+    if (q.chart === 'top') { const by = new Map(x?.chart === 'top' ? x.top.map((t) => [t.value, t.n]) : []); return q.top.map((t) => ({ value: t.value, label: t.value, all: t.n, n: by.get(t.value) ?? 0 })); }
+    return [];
+  };
+  const subtitle = filtered ? `filtered: ${filter.all.map(chipText).join(', ')}` : '';
+  const typeOf = (k: string, canPie: boolean): ChartType => { const t = types[k] ?? 'bars'; return t === 'pie' && !canPie ? 'bars' : t; };
+  const setType = (k: string, t: ChartType) => setTypes((x) => { const n = { ...x, [k]: t }; keep(modeStore, n); return n; });
+
+  /** A card with one row per value: the overview's, and every choice question. */
+  const valueCard = (o: { k: string; title: string; meta?: string; rows: Row[]; of: number; none: string; noneOf?: string[]; multi?: boolean; pick: (v: string) => void; q?: Q; notes?: ReactNode; level?: 3 | 4 }) => {
+    const shown = o.rows.filter((r) => r.all > 0 || isOn(o.k, r.value)), zero = o.rows.filter((r) => !shown.includes(r) && (!o.noneOf || o.noneOf.includes(r.value)));
+    const canPie = !o.multi && shown.length > 0 && shown.length <= 6, type = typeOf(o.k, canPie), split = o.q ? splits[o.k] ?? null : null;
+    const cq: CardQ = { key: o.k, label: o.title, kind: o.q?.kind ?? 'choice', answered: o.of, missing: 0, chart: 'bars', multi: o.multi, buckets: shown };
+    const all = !!more[o.k] || shown.length <= 6 || shown.findIndex((r) => isOn(o.k, r.value)) > 4;
+    const H = o.level === 3 ? 'h3' : 'h4';
+    return <article key={o.k} className="cax-card">
+      <header className="cax-ch"><div><H dir="auto">{o.title}</H>{o.meta && <p>{o.meta}</p>}</div>
+        <CardMenu q={cq} mode={type === 'pie' ? 'pie' : 'bars'} subtitle={subtitle} split={split} onSplit={(b) => setSplits((x) => ({ ...x, [o.k]: b }))}
+          types={split ? [] : ['bars', ...(canPie ? ['pie' as const] : []), 'numbers']} type={type} onType={(t) => setType(o.k, t)}
+          splitOptions={o.q?.chart === 'bars' ? base.questions.filter((x) => x.chart === 'bars' && x.key !== o.k && !x.removed).map((x) => ({ key: x.key, label: x.label })) : []}
+          onRead={o.q?.kind === 'text' ? () => setReading(o.k) : undefined} /></header>
+      {split ? <CrossView callId={callId} filter={filter as Filter} a={o.k} b={split} />
+        : !shown.length ? <p className="cax-quiet">{o.q ? 'No answer yet.' : 'No application yet.'}</p>
+        : type === 'pie' ? <div className="cax-pie"><Pie rows={shown} of={o.of} on={(v) => isOn(o.k, v)} pick={o.pick} title={o.title} /></div>
+        : <>
+          <Rows rows={all ? shown : shown.slice(0, 5)} max={Math.max(1, ...shown.map((r) => r.all))} of={o.of} bars={type === 'bars'} on={(v) => isOn(o.k, v)} any={!!leafOf(o.k)} pick={o.pick} />
+          {shown.length > 6 && (!all || more[o.k]) && <button type="button" className="cax-link" onClick={() => setMore((x) => ({ ...x, [o.k]: !x[o.k] }))}>{all ? 'Show fewer' : `Show ${shown.length - 5} more`}</button>}</>}
+      {!split && o.notes}
+      {!split && shown.length > 0 && zero.length > 0 && <p className="cax-none"><bdi>{o.none}: {list(zero.map((r) => r.label))}</bdi></p>}
+    </article>;
+  };
+  const meta = (q: Q) => { const x = now.get(q.key) ?? q; return `${many(x.answered, 'answer')}${q.chart === 'bars' && q.multi ? ', several allowed' : ''}`; };
+  const questionCard = (q: Q) => {
+    const x = now.get(q.key) ?? q;
+    if (q.chart === 'bars') return valueCard({ k: q.key, title: q.label, meta: meta(q), rows: qRows(q), of: x.answered, none: 'Not chosen', multi: q.multi, pick: pickIn(q), q,
+      notes: q.other > 0 ? <p className="cax-none">{many(q.other, 'other answer')} not shown.</p> : null });
+    if (q.chart === 'top') return valueCard({ k: q.key, title: q.label, meta: meta(q), rows: qRows(q), of: x.answered, none: '', pick: pickIn(q), q,
+      notes: q.distinct > q.top.length ? <p className="cax-none">{num(q.distinct)} different answers; the {q.top.length} most frequent are here.</p> : null });
+    return <article key={q.key} className="cax-card">
+      <header className="cax-ch"><div><h4 dir="auto">{q.label}</h4><p>{meta(q)}</p></div><CardMenu q={x as CardQ} mode="bars" subtitle={subtitle} splitOptions={[]} split={null} onSplit={() => {}} /></header>
+      {q.chart === 'histogram' && x.chart === 'histogram' && <Histogram q={q} x={x} picked={leafOf(q.key)} pick={(from, to, on) => toggle({ key: q.key, op: 'between', value: from, value2: to }, on)} />}
+      {q.chart === 'months' && x.chart === 'months' && <Columns label={`${q.label}: by month`} picked={String(leafOf(q.key)?.value ?? '').slice(0, 7)}
+        cols={q.months.map((m) => ({ key: m.month, label: MONTH(m.month), all: m.n, n: x.months.find((y) => y.month === m.month)?.n ?? 0 }))}
+        pick={(m, on) => toggle({ key: q.key, op: 'between', value: `${m}-01`, value2: `${m}-31` }, on)} />}
+    </article>;
+  };
+  /** Short answers are charted when some repeat (towns); all different (team names), they are read like any written answer. */
+  const charted = (q: Q) => q.chart !== 'count' && !(q.chart === 'top' && (q.top[0]?.n ?? 0) < 2);
+  const readable = base.questions.filter((q) => q.kind === 'text' && q.type !== 'file' && (q.answered > 0 || !q.removed));
+  const writtenCard = (id: string, qs: Q[], priv: { key: string; label: string }[]) => <article key={`w-${id}`} className="cax-card">
+    <header className="cax-ch"><div><h4>{qs.some((q) => q.kind === 'text') ? 'Written answers' : qs.length ? 'Files' : 'Kept private'}</h4>{qs.some((q) => q.kind === 'text') && <p>Read what people wrote</p>}</div></header>
+    <ul className="cax-items">{qs.map((q) => { const x = now.get(q.key) ?? q, of = x.answered + x.missing, on = !!leafOf(q.key);
+      return <li key={q.key}><span dir="auto">{q.label}</span><div>
+        <button type="button" className={`cax-mini${on ? ' on' : ''}`} aria-pressed={on} aria-label={`${x.answered} of ${of} answered “${q.label}”. ${on ? 'Stop showing only these applications' : 'Show only these applications'}`} disabled={!x.answered && !on}
+          onClick={() => toggle({ key: q.key, op: 'not_empty' }, on)}>{num(x.answered)} of {num(of)}</button>
+        {q.kind === 'text' && <button type="button" className="btn btn-sm" aria-label={`Read the answers: ${q.label}`} disabled={!x.answered} onClick={() => setReading(q.key)}>Read</button>}</div></li>; })}
+      {priv.length > 0 && <li className="cax-priv"><span><bdi>{priv.map((p) => p.label).join(', ')}</bdi></span>
+        <Link to={`/studio/apply/calls/${callId}/applicants`}><Icon n="lock" width={13} height={13} />Private, see Applicants</Link></li>}</ul>
+  </article>;
+
+  // ------------------------------------------------------------ the answers, by form step
+  const steps = (funnel?.steps ?? []).map((s) => s.label);
+  const pages = [...new Set([...base.questions, ...base.personal].filter((q) => !q.removed).map((q) => q.page ?? ''))];
+  const at = (p: string) => { const i = steps.indexOf(p.trim()); return i < 0 ? 99 : i; };
+  if (steps.length) pages.sort((a, b) => at(a) - at(b));
+  const word = find.trim().toLocaleLowerCase();
+  const hit = (q: { label: string }) => !word || q.label.toLocaleLowerCase().includes(word);
+  const sections = pages.map((p, i) => {
+    const qs = base.questions.filter((q) => !q.removed && (q.page ?? '') === p), priv = base.personal.filter((q) => !q.removed && (q.page ?? '') === p);
+    return { id: `cax-s${i}`, title: p || 'Questions', n: at(p) < 99 ? at(p) + 1 : i + 1, count: qs.length + priv.length, qs: qs.filter(hit), priv: priv.filter(hit) };
+  });
+  const found = sections.filter((s) => s.qs.length || s.priv.length);
+  const removed = base.questions.filter((q) => q.removed), kept = removed.filter((q) => q.answered > 0), empty = removed.filter((q) => !q.answered);
+  const isOpen = (id: string, i: number) => !narrow || !!word || (open[id] ?? i === 0);
+  const jump = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+  const canTarget = !!intake?.people;
+  const stageNotes = [d.score.n ? `Average score ${d.score.mean!.toFixed(1)} from ${many(d.score.n, 'review')}` : '', d.acceptance === null ? '' : `${Math.round(d.acceptance * 100)}% of ${num(d.decided)} decided were selected`].filter(Boolean).join('. ');
+
+  return <div className="cax" aria-busy={busy}>
+    <div className="cax-bar">
+      <p className="cax-count" aria-live="polite">{filtered ? `${cut ? num(cut.data.total) : '…'} of ${many(base.everyone, 'application')}` : 'All applications'}{busy && <i className="an-spin" aria-hidden="true" />}</p>
+      {filtered && <div className="cax-chips">
+        {filter.all.map((l) => <button key={l.key} type="button" className="cax-chip" aria-label={`Remove filter ${chipText(l)}`} onClick={() => setLeaf(l.key, null)}><bdi>{chipText(l)}</bdi><Icon n="x" width={13} height={13} /></button>)}
+        <button type="button" className="cax-link" onClick={() => setFilter({ all: [] })}>Clear</button>
+        <button type="button" className="cax-link" onClick={openInTable}>Open these applications</button></div>}
+      <div className="cax-acts">
+        {canTarget && !narrow && <button type="button" className="btn" onClick={() => setDialog('target')}>Target &amp; alerts</button>}
+        <button type="button" className="btn btn-primary" title="PDF, Word or Excel" onClick={() => setDialog('report')}>Report</button></div>
     </div>
     {err && <div className="notice n-warn" role="alert"><div>{err}</div></div>}
 
-    <IntakePanel callId={callId} />
-    <FunnelPanel callId={callId} />
+    {filtered && !totals ? <p className="cax-hid"><span>Totals and drop-off are hidden: filters do not change them.</span><button type="button" className="cax-link" onClick={() => setTotals(true)}>Show</button></p>
+      : <>
+        {intake && <Intake call={call} d={base} it={intake} funnel={funnel} />}
+        <div className="cax-two">
+          {funnel && <DropOff f={funnel} callId={callId} />}
+          <ToDo d={base} call={call} intake={intake} onTarget={canTarget ? () => setDialog('target') : undefined}
+            show={(e) => { const all = base.byEligibility[e] ?? 0; setFilter({ all: [{ key: '$eligibility', op: 'is_any', value: [e] }, ...(all === (base.todo[e] ?? 0) ? [] : [{ key: '$status', op: 'is_any', value: UNDECIDED }])] }); }} />
+        </div></>}
 
-    {/* the call at a glance */}
-    <div className="an-kpis-w"><Stats label="This call" items={[
-      { label: 'Applications', n: d.total.toLocaleString('en-GB'), sub: filtered ? `of ${d.everyone} in this call` : d.drafts ? `${d.drafts} more started, not submitted` : 'Submitted', tone: 'info', icon: 'inbox' },
-      { label: 'Selected', n: d.byStatus.selected ?? 0, sub: d.acceptance === null ? 'No decision yet' : `${Math.round(d.acceptance * 100)}% of ${d.decided} decided`, tone: 'ok', icon: 'checkcircle', meter: (d.acceptance ?? 0) * 100 },
-      { label: 'Shortlisted', n: (d.byStatus.shortlisted ?? 0) + (d.byStatus.interview ?? 0), sub: d.byStatus.interview ? `${d.byStatus.interview} at interview` : 'Including interviews', tone: 'violet', icon: 'layers' },
-      { label: 'Average score', n: d.score.mean === null ? '—' : d.score.mean.toFixed(1), sub: d.score.n ? `${d.score.n} reviewed, out of 100` : 'No final review yet', tone: 'warn', icon: 'spark', meter: d.score.mean ?? 0 },
-    ]} />
-    </div>
-    <section className="card an-card an-wide"><header><h3>Applications per day</h3><small>{d.timeZone === 'Africa/Casablanca' ? 'Morocco time' : d.timeZone}</small></header>
-      <Trend days={d.perDay} onPick={(day) => setLeaf('$submitted', leafOf('$submitted')?.value === day ? null : { key: '$submitted', op: 'between', value: day, value2: day })} picked={String(leafOf('$submitted')?.value ?? '')} /></section>
+    <section className="cax-over" aria-label="Applications">
+      <PerDay all={base.perDay} now={d.perDay} call={call} tz={base.timeZone} picked={String(leafOf('$submitted')?.value ?? '')} pick={(day, on) => toggle({ key: '$submitted', op: 'between', value: day, value2: day }, on)} />
+      {valueCard({ k: '$status', title: 'Stage', meta: stageNotes, rows: sysRows(base.byStatus, d.byStatus, STAGE_LIST), of: sum(d.byStatus), none: 'None yet', noneOf: ['shortlisted', 'selected'], pick: pickSys('$status'), level: 3 })}
+      {valueCard({ k: '$eligibility', title: 'Eligibility', rows: sysRows(base.byEligibility, d.byEligibility, ELIG), of: sum(d.byEligibility), none: 'None yet', pick: pickSys('$eligibility'), level: 3 })}
+      {valueCard({ k: '$lang', title: 'Form language', rows: sysRows(base.byLang, d.byLang, Object.entries(LANG)), of: sum(d.byLang), none: 'None yet', pick: pickSys('$lang'), level: 3 })}
+    </section>
 
-    <div className="an-grid">
-      <section className="card an-card an-wide"><header><h3>Stage</h3><small>Where each application is now</small></header>
-        <div className="an-stack" role="group" aria-label="Applications by stage">{STAGE_LIST.filter(([k]) => d.byStatus[k]).map(([k, l]) => <button key={k} type="button" className={`an-seg${isOn('$status', k) ? ' on' : ''}`}
-          style={{ flexGrow: d.byStatus[k], background: BAR[STAGES[k as StageKey].tone] }} onClick={() => toggleValue('$status', 'is_any', k)} title={`${l}: ${d.byStatus[k]} (${pct(d.byStatus[k], d.total)})`}><span className="sr-only">{l}</span></button>)}</div>
-        <ul className="an-legend">{STAGE_LIST.filter(([k]) => d.byStatus[k]).map(([k]) => <li key={k}><button type="button" className={isOn('$status', k) ? 'on' : ''} onClick={() => toggleValue('$status', 'is_any', k)}>
-          <StatusBadge category="stage" status={k} size="sm" /><b>{d.byStatus[k]}</b><small>{pct(d.byStatus[k], d.total)}</small></button></li>)}</ul>
-      </section>
-      <section className="card an-card"><header><h3>Eligibility</h3></header>
-        <Bars rows={ELIG.map(([v, l]) => ({ value: v, label: l, n: d.byEligibility[v] ?? 0 }))} of={d.total} on={(v) => isOn('$eligibility', v)} pick={(v) => toggleValue('$eligibility', 'is_any', v)} /></section>
-      <section className="card an-card"><header><h3>Language of the form</h3></header>
-        <Bars rows={['en', 'fr', 'ar'].map((v) => ({ value: v, label: LANG[v], n: d.byLang[v] ?? 0 }))} of={d.total} on={(v) => isOn('$lang', v)} pick={(v) => toggleValue('$lang', 'is_any', v)} /></section>
+    <div className="cax-ans">
+      <aside className="cax-side"><h2>Answers</h2>
+        <label className="search cax-find"><Icon n="search" /><span className="sr-only">Find a question</span><input className="input" type="search" placeholder="Find a question" value={find} onChange={(e) => setFind(e.target.value)} /></label>
+        {!narrow && found.length > 0 && <nav aria-label="Form steps">{found.map((s) => <button key={s.id} type="button" onClick={() => jump(s.id)}><span>{s.n}</span><span dir="auto">{s.title}</span><em>{word ? s.qs.length + s.priv.length : s.count}</em></button>)}</nav>}
+      </aside>
+      <div className="cax-main">
+        {!sections.length && <p className="cax-quiet">This call’s form has no published questions yet.</p>}
+        {sections.length > 0 && !found.length && <p className="cax-quiet">No question matches. Try another word.</p>}
+        {found.map((s, i) => { const on = isOpen(s.id, i), charts = s.qs.filter(charted), rest = s.qs.filter((q) => !charted(q));
+          return <section key={s.id} id={s.id} className="cax-sec">
+            {narrow ? <h3><button type="button" aria-expanded={on} disabled={!!word} onClick={() => setOpen((x) => ({ ...x, [s.id]: !on }))}><span>{s.n}</span><span dir="auto">{s.title}</span><em>{s.count}</em><Icon n="chev" width={16} height={16} /></button></h3> : <h3 dir="auto">{s.title}</h3>}
+            {on && <div className="cax-grid">{charts.map(questionCard)}{(rest.length > 0 || s.priv.length > 0) && writtenCard(s.id, rest, s.priv)}</div>}
+          </section>; })}
+        {removed.length > 0 && !word && <section className="cax-gone">
+          <button type="button" aria-expanded={gone} onClick={() => setGone((v) => !v)}><span>{many(removed.length, 'question')} removed from the form{kept.length ? `, ${kept.length} with answers` : ', no answers'}</span><Icon n="chev" width={16} height={16} /></button>
+          {gone && <div className="cax-gone-b">{kept.length > 0 && <div className="cax-grid">{kept.filter(charted).map(questionCard)}{kept.some((q) => !charted(q)) && writtenCard('gone', kept.filter((q) => !charted(q)), [])}</div>}
+            {empty.length > 0 && <ul>{empty.map((q) => <li key={q.key} dir="auto">{q.label}</li>)}</ul>}</div>}
+        </section>}
+      </div>
     </div>
 
-    <h2 className="an-h">Answers, question by question</h2>
-    <div className="an-grid">
-      {d.questions.map((q) => <section key={q.key} className={`card an-card${q.chart === 'histogram' || q.chart === 'months' ? ' an-wide' : ''}`}>
-        <header className="an-qh"><div><h3>{q.label}{q.removed && <small className="an-tag">removed from the form</small>}</h3>
-          <small><b>{q.answered.toLocaleString('en-GB')}</b> answer{q.answered === 1 ? '' : 's'}{q.missing ? ` · ${q.missing} without an answer` : ''}{q.page ? ` · ${q.page}` : ''}</small></div>
-          <span className="cx-tools">{pieable(q) && !splits[q.key] && <ChartSwitch mode={modeOf(q)} set={(m) => setMode(q.key, m)} label={q.label} />}
-            <CardMenu q={q as CardQ} mode={modeOf(q)} subtitle={filtered ? `filtered: ${filter.all.map(chipText).join(', ')}` : ''}
-              splitOptions={q.chart === 'bars' ? d.questions.filter((x) => x.chart === 'bars' && x.key !== q.key).map((x) => ({ key: x.key, label: x.label })) : []}
-              split={splits[q.key] ?? null} onSplit={(k) => setSplits((x) => ({ ...x, [q.key]: k }))}
-              onRead={q.chart === 'count' && q.kind === 'text' ? () => setReading(q as CardQ) : undefined} /></span></header>
-        {splits[q.key] ? <CrossView callId={callId} filter={filter as never} a={q.key} b={splits[q.key]!} /> : <>
-        {q.chart === 'bars' && (() => {
-          const pick = (v: string) => (q.kind === 'bool' ? setLeaf(q.key, isOn(q.key, v) ? null : { key: q.key, op: v === 'true' ? 'is_true' : 'is_false' }) : toggleValue(q.key, q.multi ? 'includes_any' : 'is_any', v));
-          return modeOf(q) === 'pie' ? <Pie rows={q.buckets} of={q.answered} on={(v) => isOn(q.key, v)} pick={pick} title={q.label} />
-            : <Bars rows={q.buckets} of={q.answered} on={(v) => isOn(q.key, v)} pick={pick} colours />;
-        })()}
-        {q.chart === 'bars' && <>
-          {q.multi && <p className="an-note">People could choose several answers, so the percentages add up to more than 100%.</p>}
-          {q.other > 0 && <p className="an-note">{q.other} other answers not shown.</p>}</>}
-        {q.chart === 'top' && <>
-          <Bars rows={q.top.map((t) => ({ value: t.value, label: t.value, n: t.n }))} of={q.answered} on={(v) => isOn(q.key, v)}
-            pick={(v) => setLeaf(q.key, isOn(q.key, v) ? null : { key: q.key, op: 'is', value: v })} colours />
-          {q.distinct > q.top.length && <p className="an-note">{q.distinct} different answers; the {q.top.length} most frequent are shown.</p>}</>}
-        {q.chart === 'histogram' && <Histogram q={q} picked={leafOf(q.key)} pick={(from, to) => { const l = leafOf(q.key); setLeaf(q.key, l && l.value === from && l.value2 === to ? null : { key: q.key, op: 'between', value: from, value2: to }); }} />}
-        {q.chart === 'months' && <Months q={q} picked={String(leafOf(q.key)?.value ?? '').slice(0, 7)} pick={(m) => { const l = leafOf(q.key); setLeaf(q.key, l && String(l.value).startsWith(m) ? null : { key: q.key, op: 'between', value: `${m}-01`, value2: `${m}-31` }); }} />}
-        {q.chart === 'count' && <div className="an-countq"><Meter n={q.answered} of={q.answered + q.missing} />
-          <button type="button" className="an-link" onClick={() => setLeaf(q.key, leafOf(q.key) ? null : { key: q.key, op: 'not_empty' })}>{leafOf(q.key) ? 'Stop filtering on this' : 'Only applications that answered'}</button>
-          <small className="muted">{q.type === 'file' ? 'Files open from each application.' : q.kind === 'text' ? <button type="button" className="an-link" onClick={() => setReading(q as CardQ)}>Read the answers here</button> : 'Written answers are read in the applications themselves.'}</small></div>}
-        </>}
-      </section>)}
-      {!d.questions.length && <section className="card an-card an-wide"><p className="muted">This call’s form has no published questions yet.</p></section>}
-    </div>
-    {reporting && <ReportDialog callId={callId} filter={filter} filterText={filter.all.map(chipText)} onClose={() => setReporting(false)} />}
-    {reading && <AnswersDialog callId={callId} filter={filter as never} q={reading} onClose={() => setReading(null)} />}
+    {dialog === 'report' && <ReportDialog callId={callId} filter={filter} filterText={filter.all.map(chipText)} onClose={() => setDialog('')} />}
+    {dialog === 'target' && intake?.people && <IntakeSettings callId={callId} d={intake} onClose={() => setDialog('')} onSaved={(x) => { setIntake(x); setDialog(''); }} />}
+    {reading && <AnswersPanel callId={callId} filter={filter as Filter} filtered={filtered} list={readable.map((q) => ({ key: q.key, label: q.label }))} at={reading} onAt={setReading} onClose={() => setReading(null)} />}
   </div>;
 }
+const sum = (x: Record<string, number>) => Object.values(x).reduce((a, b) => a + b, 0);
 
-function Bars({ rows, of, on, pick, colours }: { rows: Bucket[]; of: number; on: (v: string) => boolean; pick: (v: string) => void; colours?: boolean }) {
-  const max = Math.max(1, ...rows.map((r) => r.n));
-  return <ul className={`an-bars${colours ? ' an-col-bars' : ''}`}>{rows.map((r, i) => <li key={r.value}><button type="button" className={on(r.value) ? 'on' : ''} aria-pressed={on(r.value)} onClick={() => pick(r.value)} title={`Filter by “${r.label}”`}>
-    <span className="an-bl">{r.label}</span><span className="an-track"><span style={{ width: `${(r.n / max) * 100}%`, ...(colours ? { background: colourOf(i) } : {}) }} /></span><b>{r.n}</b><small>{pct(r.n, of)}</small></button></li>)}</ul>;
+/** One clickable row per value: label, bar over a pale bar of the total, count, share. */
+function Rows({ rows, max, of, bars, on, any, pick }: { rows: Row[]; max: number; of: number; bars: boolean; on: (v: string) => boolean; any: boolean; pick: (v: string) => void }) {
+  return <ul className="cax-rows">{rows.map((r) => { const sel = on(r.value);
+    return <li key={r.value}><button type="button" className={sel ? 'on' : any ? 'off' : ''} aria-pressed={sel} aria-label={`${r.label}, ${r.n} of ${of}. ${sel ? 'Stop filtering by this' : 'Filter by this'}`} onClick={() => pick(r.value)}>
+      <span className="cax-l" dir="auto">{r.label}</span><span className="cax-t">{bars && <><i style={{ width: `${(r.all / max) * 100}%` }} /><b style={{ width: `${(r.n / max) * 100}%` }} /></>}</span>
+      <strong>{num(r.n)}</strong><small>{pct(r.n, of)}</small></button></li>; })}</ul>;
 }
-function Meter({ n, of }: { n: number; of: number }) {
-  return <div className="an-meter"><span className="an-track"><span style={{ width: `${of ? (n / of) * 100 : 0}%` }} /></span><b>{pct(n, of)}</b></div>;
+/** Upright bars (ages, months): the filtered count over a pale bar of the total. */
+function Columns({ cols, label, picked, pick }: { cols: { key: string; label: string; n: number; all: number }[]; label: string; picked: string; pick: (key: string, on: boolean) => void }) {
+  if (!cols.length) return <p className="cax-quiet">No answer yet.</p>;
+  const max = Math.max(1, ...cols.map((c) => c.all)), every = Math.ceil(cols.length / 8);
+  return <div className="cax-cols" role="group" aria-label={label}>{cols.map((c, i) => { const on = picked === c.key;
+    return <button key={c.key} type="button" className={on ? 'on' : picked ? 'off' : ''} aria-pressed={on} disabled={!c.all} aria-label={`${c.label}: ${c.n}`} title={`${c.label}: ${c.n}`} onClick={() => pick(c.key, on)}>
+      <span className="cax-col"><i style={{ height: `${(c.all / max) * 100}%` }} /><b style={{ height: `${(c.n / max) * 100}%` }} /></span><small>{i % every ? '' : c.label}</small></button>; })}</div>;
 }
-function Histogram({ q, picked, pick }: { q: Extract<Q, { chart: 'histogram' }>; picked?: Leaf; pick: (from: number, to: number) => void }) {
-  if (!q.bins.length) return <p className="muted">No number given yet.</p>;
-  const max = Math.max(1, ...q.bins.map((b) => b.n)); const one = q.bins.every((b) => b.from === b.to);
+function Histogram({ q, x, picked, pick }: { q: Extract<Q, { chart: 'histogram' }>; x: Extract<Q, { chart: 'histogram' }>; picked?: Leaf; pick: (from: number, to: number, on: boolean) => void }) {
+  if (!q.bins.length) return <p className="cax-quiet">No answer yet.</p>;
+  const one = q.bins.every((b) => b.from === b.to);
   return <>
-    <dl className="an-stats"><div><dt>Lowest</dt><dd>{fmt(q.min)}</dd></div><div><dt>Median</dt><dd>{fmt(q.median)}</dd></div><div><dt>Average</dt><dd>{fmt(q.mean)}</dd></div><div><dt>Highest</dt><dd>{fmt(q.max)}</dd></div></dl>
-    <div className="an-hist" role="group" aria-label={`${q.label}: distribution`}>{q.bins.map((b) => { const on = !!picked && picked.value === b.from && picked.value2 === b.to;
-      return <button key={b.from} type="button" className={on ? 'on' : ''} aria-pressed={on} disabled={!b.n && !on} onClick={() => pick(b.from, b.to)} title={`${one ? b.from : `${fmt(b.from)} to ${fmt(b.to)}`}: ${b.n}`}>
-        <span className="an-col"><span style={{ height: `${(b.n / max) * 100}%` }} /></span><small>{one ? b.from : fmt(b.from, 0)}</small></button>; })}</div>
-  </>;
+    <dl className="an-stats"><div><dt>Lowest</dt><dd>{fmt(x.min)}</dd></div><div><dt>Median</dt><dd>{fmt(x.median)}</dd></div><div><dt>Average</dt><dd>{fmt(x.mean)}</dd></div><div><dt>Highest</dt><dd>{fmt(x.max)}</dd></div></dl>
+    <Columns label={`${q.label}: distribution`} picked={picked?.op === 'between' ? `${picked.value}|${picked.value2}` : ''} cols={q.bins.map((b, i) => ({ key: `${b.from}|${b.to}`, label: one ? String(b.from) : `${fmt(b.from)}–${fmt(b.to)}`, all: b.n, n: x.bins[i]?.n ?? 0 }))}
+      pick={(k, on) => { const [f, t] = k.split('|').map(Number); pick(f, t, on); }} /></>;
 }
-function Months({ q, picked, pick }: { q: Extract<Q, { chart: 'months' }>; picked: string; pick: (m: string) => void }) {
-  if (!q.months.length) return <p className="muted">No date given yet.</p>;
-  const max = Math.max(1, ...q.months.map((m) => m.n));
-  return <div className="an-hist" role="group" aria-label={`${q.label}: by month`}>{q.months.map((m) => <button key={m.month} type="button" className={picked === m.month ? 'on' : ''} aria-pressed={picked === m.month} disabled={!m.n && picked !== m.month} onClick={() => pick(m.month)} title={`${MONTH(m.month)}: ${m.n}`}>
-    <span className="an-col"><span style={{ height: `${(m.n / max) * 100}%` }} /></span><small>{MONTH(m.month)}</small></button>)}</div>;
-}
-/** One bar per day from the first application to the last (days without one show as gaps). */
-function Trend({ days, picked, onPick }: { days: { day: string; n: number }[]; picked: string; onPick: (day: string) => void }) {
+
+const dayIn = (iso: string | number, tz: string) => new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso));
+const step = (k: string, n: number) => new Date(Date.parse(`${k}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
+const days = (a: string, b: string) => Math.round((Date.parse(`${b}T12:00:00Z`) - Date.parse(`${a}T12:00:00Z`)) / 864e5);
+/** One bar per day from the first application, with the room left until the closing date. */
+function PerDay({ all, now, call, tz, picked, pick }: { all: { day: string; n: number }[]; now: { day: string; n: number }[]; call: Call; tz: string; picked: string; pick: (day: string, on: boolean) => void }) {
+  const close = call.closesAt ? dayIn(call.closesAt, tz) : null;
+  const first = all[0]?.day, last = all.at(-1)?.day;
   const series = useMemo(() => {
-    if (!days.length) return [];
-    const out: { day: string; n: number }[] = []; const by = new Map(days.map((x) => [x.day, x.n]));
-    const start = new Date(`${days[0].day}T12:00:00Z`), end = new Date(`${days[days.length - 1].day}T12:00:00Z`);
-    for (let t = start.getTime(), i = 0; t <= end.getTime() && i < 400; t += 86400000, i++) { const k = new Date(t).toISOString().slice(0, 10); out.push({ day: k, n: by.get(k) ?? 0 }); }
-    return out;
-  }, [days]);
-  if (!series.length) return <p className="muted">No application yet.</p>;
-  const max = Math.max(1, ...series.map((s) => s.n)); const total = series.reduce((s, x) => s + x.n, 0);
-  const lab = (k: string) => new Date(`${k}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
-  const peak = series.reduce((a, b) => (b.n > a.n ? b : a));
-  return <>
-    <div className="an-trend" role="group" aria-label="Applications per day">{series.map((s) => <button key={s.day} type="button" className={picked === s.day ? 'on' : ''} aria-pressed={picked === s.day} disabled={!s.n}
-      onClick={() => onPick(s.day)} title={`${lab(s.day)}: ${s.n}`}><span style={{ height: `${(s.n / max) * 100}%` }} /></button>)}</div>
-    <div className="an-axis"><span>{lab(series[0].day)}</span><span>Busiest day: {lab(peak.day)}, {peak.n}</span><span>{lab(series[series.length - 1].day)}</span></div>
-    <p className="an-note">{total} applications over {series.length} day{series.length === 1 ? '' : 's'}. Click a day to filter by it.</p>
-  </>;
+    if (!first || !last) return [];
+    const today = dayIn(call.serverTime, tz), end = [close && close < today ? (close > last ? close : last) : today > last ? today : last][0];
+    const a = new Map(all.map((x) => [x.day, x.n])), b = new Map(now.map((x) => [x.day, x.n]));
+    const n = Math.min(366, days(first, end));
+    return Array.from({ length: n + 1 }, (_, i) => { const k = step(first, i); return { day: k, all: a.get(k) ?? 0, n: b.get(k) ?? 0 }; });
+  }, [all, now]);
+  const max = Math.max(1, ...series.map((s) => s.all)), end = series.at(-1)?.day;
+  // the blank days to the deadline, at the same scale as the bars but never more than six sevenths of the width
+  const ahead = close && end && close > end ? Math.min(days(end, close), Math.max(4, series.length * 6)) : 0;
+  return <article className="cax-card"><header className="cax-ch"><div><h3>Applications per day</h3><p>{tz === 'Africa/Casablanca' ? 'Morocco time' : tz}</p></div></header>
+    {!series.length ? <p className="cax-quiet">No application yet.</p> : <div className="cax-days">
+      <div role="group" aria-label="Applications per day">{series.map((s) => { const on = picked === s.day;
+        return <button key={s.day} type="button" className={on ? 'on' : picked ? 'off' : ''} aria-pressed={on} disabled={!s.all} aria-label={`${DAY(s.day)}: ${s.n}`} title={`${DAY(s.day)}: ${s.n}`} onClick={() => pick(s.day, on)}>
+          {series.length <= 12 && s.all > 0 && <small>{s.n}</small>}<span><i style={{ height: `${(s.all / max) * 100}%` }} /><b style={{ height: `${(s.n / max) * 100}%` }} /></span></button>; })}
+        {ahead > 0 && <em style={{ flexGrow: ahead }} aria-hidden="true" />}</div>
+      <p><span>{DAY(series[0].day)}</span><span>{close ? `${close >= dayIn(call.serverTime, tz) ? 'Closes' : 'Closed'} ${DAY(close)}` : DAY(end!)}</span></p></div>}
+  </article>;
 }
 
-// ---------------------------------------------------------------- Where applicants stop
-type Funnel = { started: number; looked: number; drafts: number; submitted: number; steps: { key: string; label: string; reached: number; here: number }[] };
-/** Each form page in order: how many people reached it, and how many drafts are on it now. Not affected by the filter. */
-function FunnelPanel({ callId }: { callId: string }) {
-  const [f, setF] = useState<Funnel | null>(null);
-  useEffect(() => { api<Funnel>(`/apply/calls/${callId}/analytics/funnel`).then(setF).catch(() => setF(null)); }, [callId]);
-  if (!f || (!f.started && !f.looked)) return null;
-  const rows = [...f.steps.map((s) => ({ ...s, done: false })), { key: '$submitted', label: 'Submitted', reached: f.submitted, here: 0, done: true }];
-  return <section className="card an-card an-wide fn" aria-label="Where applicants stop">
-    <header><h3>Where applicants stop</h3>
-      <small>{f.started.toLocaleString('en-GB')} started the form: {f.submitted.toLocaleString('en-GB')} submitted, {f.drafts.toLocaleString('en-GB')} drafts not submitted yet.{f.looked > 0 && ` ${f.looked.toLocaleString('en-GB')} more opened it without answering (not counted below).`} All drafts and applications of this call, whatever the filter.</small></header>
-    <ol className="fn-list">{rows.map((r, i) => {
-      const lost = i > 0 ? rows[i - 1].reached - r.reached : 0;
-      return <li key={r.key} className={r.done ? 'fn-done' : ''}>
-        <span className="fn-step">{r.done ? <Icon n="checkcircle" /> : i + 1}</span>
-        <span className="fn-label">{r.label}</span>
-        <span className="fn-bar" aria-hidden="true"><i style={{ width: `${(r.reached / Math.max(1, f.started)) * 100}%` }} /></span>
-        <span className="fn-n"><b>{r.reached.toLocaleString('en-GB')}</b> <small>{pct(r.reached, f.started)}</small></span>
-        <span className="fn-here">{r.done ? '' : r.here ? `${r.here} draft${r.here === 1 ? '' : 's'} here` : '—'}{lost > 0 && <small> · −{lost} from the step before</small>}</span>
-      </li>;
-    })}</ol>
+// ---------------------------------------------------------------- the call as a whole: not affected by the filter
+function Cell({ label, value, sub }: { label: string; value: string; sub: string }) { return <div><dt>{label}</dt><dd>{value}</dd><small>{sub}</small></div>; }
+function Intake({ call, d, it: { intake: it, settings: s }, funnel }: { call: Call; d: Data; it: IntakeData; funnel: Funnel | null }) {
+  const at = new Date(call.serverTime).getTime();
+  const stamp = (iso: string) => new Date(iso).toLocaleString('en-GB', { timeZone: call.timeZone, day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  const future = call.status === 'scheduled' && call.opensAt, live = ['open', 'paused'].includes(call.status);
+  const recent = d.perDay.filter((x) => days(x.day, dayIn(at, d.timeZone)) < 7).slice(-2);
+  const scale = Math.max(1, it.target ?? 0, it.forecast ?? 0, it.total);
+  const alerts = (s.weekly || s.behind) && s.recipients.length;
+  // the same wording as the header's "in 12 days", so the two always agree
+  const left = future ? `Opens ${relative(call.opensAt, at)}` : live && call.closesAt ? (new Date(call.closesAt).getTime() > at ? relative(call.closesAt, at).replace(/^in /, '') : 'Over') : live ? 'No deadline' : call.closesAt && new Date(call.closesAt).getTime() < at ? 'Closed' : '—';
+  return <section className="cax-intake" aria-label="Intake">
+    <dl>
+      <Cell label="Applications" value={num(it.total)} sub={funnel?.started ? `${pct(funnel.submitted, funnel.started)} of ${num(funnel.started)} started` : 'Nobody has started yet'} />
+      <Cell label="Time left" value={left} sub={future ? stamp(call.opensAt!) : call.closesAt ? `${new Date(call.closesAt).getTime() > at ? 'Closes' : 'Closed'} ${stamp(call.closesAt)}` : ''} />
+      <Cell label="Pace" value={it.open ? `${it.pace.toLocaleString('en-GB')} a day` : '—'} sub={recent.length ? recent.map((x) => `${num(x.n)} on ${DAY(x.day)}`).join(', ') : 'None in the last 7 days'} />
+      <Cell label="Forecast" value={it.forecast === null ? '—' : `about ${num(it.forecast)}`} sub={it.forecast === null ? 'Only while the call is open' : 'at the deadline'} />
+      {(it.target || !matchMedia('(max-width: 860px)').matches) && <Cell label="Target" value={it.target ? num(it.target) : 'Not set'}
+        sub={[it.state === 'reached' ? 'Reached' : it.state === 'on_track' ? 'On track' : it.state === 'behind' ? `Behind${it.neededPerDay ? `, ${it.neededPerDay.toLocaleString('en-GB')} a day needed` : ''}` : it.state === 'closed' ? 'Not reached' : '', alerts ? 'Alerts on' : 'No alert emails'].filter(Boolean).join('. ')} />}
+    </dl>
+    <div className="cax-prog" role="img" aria-label={`${it.total} received${it.forecast !== null ? ` of about ${it.forecast} forecast` : ''}${it.target ? `, target ${it.target}` : ''}`}><span style={{ width: `${(it.total / scale) * 100}%` }} />{it.target ? <i style={{ left: `${(it.target / scale) * 100}%` }} /> : null}</div>
   </section>;
+}
+/** Each form step: how many reached it, and how many stopped there. */
+function DropOff({ f, callId }: { f: Funnel; callId: string }) {
+  const W = (n: number) => `${(n / Math.max(1, f.started)) * 100}%`;
+  const big = (n: number) => n > 0 && n >= f.drafts * 0.2;
+  const worst = f.steps.map((s, i) => ({ i: i + 1, n: s.here })).sort((a, b) => b.n - a.n).slice(0, 2).filter((s) => big(s.n)).sort((a, b) => a.i - b.i);
+  const looked = f.looked > 0 ? ` ${num(f.looked)} more opened the form without answering.` : '';
+  const why = !f.drafts ? '' : worst.length ? `${num(worst.reduce((a, s) => a + s.n, 0))} of them stopped on step ${worst.map((s) => s.i).join(' or step ')}.` : 'They stopped on many different steps.';
+  return <section className="cax-card cax-drop" aria-label="Where people stop">
+    <header><div><h2>{!f.started ? 'Nobody has started the form yet' : !f.drafts ? `Everyone who started has sent their application` : `${num(f.drafts)} of ${num(f.started)} ${f.started === 1 ? 'person' : 'people'} started but did not send`}</h2>{(why || looked) && <p>{why}{looked}</p>}</div>
+      <Link to={`/studio/apply/calls/${callId}/form`} className="btn">Edit form</Link></header>
+    {f.started > 0 && <>
+      <div className="cax-dh"><span>Form step</span><span><i className="go" />Went on<i className="stop" />Stopped here</span><span>Reached</span><span>Stopped</span></div>
+      <ol>{f.steps.map((s, i) => <li key={s.key}>
+        <span className="cax-dl"><i>{i + 1}</i><bdi>{s.label}</bdi></span>
+        <span className="cax-db" aria-hidden="true"><i className="go" style={{ width: W(s.reached - s.here) }} /><i className="stop" style={{ width: W(s.here) }} /></span>
+        <span className="cax-dr"><span className="sr-only">Reached: </span><b>{num(s.reached)}</b><small>{pct(s.reached, f.started)}</small></span>
+        <span className={`cax-ds${big(s.here) ? ' big' : ''}`}>{num(s.here)}<span> stopped here</span></span></li>)}
+        <li className="cax-dz"><span className="cax-dl"><i />Submitted</span><span className="cax-db" aria-hidden="true"><i className="sent" style={{ width: W(f.submitted) }} /></span><span className="cax-dr"><b>{num(f.submitted)}</b><small>{pct(f.submitted, f.started)}</small></span><span className="cax-ds" /></li></ol></>}
+  </section>;
+}
+/** What the team can act on now. */
+function ToDo({ d, call, intake, show, onTarget }: { d: Data; call: Call; intake: IntakeData | null; show: (eligibility: string) => void; onTarget?: () => void }) {
+  const s = intake?.settings, noTarget = !s?.target, noAlerts = !(s && (s.weekly || s.behind) && s.recipients.length);
+  const rows: { k: string; title: string; sub: string; go: ReactNode }[] = [];
+  for (const [k, what, sub] of [['ineligible', 'ineligible', 'Check before you reject'], ['needs_review', 'to check', 'Eligibility is not certain'], ['not_assessed', 'not assessed', 'Eligibility is not decided yet']] as const) {
+    const n = d.todo[k] ?? 0;
+    if (n) rows.push({ k, title: `${num(n)} ${what}`, sub, go: <button type="button" className="btn" aria-label={`Show the applications: ${num(n)} ${what}`} onClick={() => show(k)}>Show</button> });
+  }
+  if (onTarget && ['open', 'scheduled', 'paused'].includes(call.status) && (noTarget || noAlerts)) rows.push({ k: 'target', title: noTarget && noAlerts ? 'No target or alerts' : noTarget ? 'No target' : 'No alerts', sub: noTarget && noAlerts ? 'Set both in one place' : noTarget ? 'How many applications do you aim for?' : 'Get a weekly email with the counts', go: <button type="button" className="btn" onClick={onTarget}>Target &amp; alerts</button> });
+  else if (onTarget) rows.push({ k: 'target', title: 'Target and alerts', sub: 'Change the target or who gets emails', go: <button type="button" className="btn cax-phone" onClick={onTarget}>Change</button> });
+  const real = rows.filter((r) => r.k !== 'target' || r.title !== 'Target and alerts');
+  return <section className="cax-card cax-todo" aria-label="To do"><h2>To do</h2>
+    {!real.length && <p className="cax-quiet">Nothing to do right now.</p>}
+    <ul>{rows.map((r) => <li key={r.k} className={real.includes(r) ? '' : 'cax-phone'}><div><b>{r.title}</b><small>{r.sub}</small></div>{r.go}</li>)}</ul></section>;
 }

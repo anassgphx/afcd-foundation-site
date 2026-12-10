@@ -6,7 +6,7 @@
 import { and, count, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import type { DB } from '../../db/client.ts';
-import { APPLICATION_STATUSES, applyCalls, applyDrafts, applyFormVersions, applySubmissions, projects } from '../../db/schema.ts';
+import { APPLICATION_STATUSES, applyCalls, applyDrafts, applyForms, applyFormVersions, applySubmissions, projects } from '../../db/schema.ts';
 import { AppError } from '../../http.ts';
 import { checkFilter, columnsFor, filterSql, node, type Column, type Node as FNode } from './responses.ts';
 import { within } from './access.ts';
@@ -260,4 +260,30 @@ export async function callAnswers(db: DB, callId: string, raw: unknown) {
   const rows = await db.select({ id: S.id, reference: S.reference, name: S.applicantName, text: sql<string>`${T}`, submittedAt: S.submittedAt }).from(S).where(w)
     .orderBy(sql`${S.submittedAt} desc`, S.id).limit(50).offset(r.data.offset);
   return { key: c.key, label: c.label, total: n, offset: r.data.offset, rows };
+}
+
+// ---------------------------------------------------------------- Where applicants stop
+/** The form's pages in order, and how many people reached each one: every submitted application went through all of
+ *  them; a draft has reached the page it was last saved on (its first page until it saves one) and every page before.
+ *  "here" counts the drafts whose last saved page is this one. Counts only; all drafts and applications of the call,
+ *  whatever the Analytics filter. A draft saved on a page the current form no longer has counts on the first page. */
+export async function callFunnel(db: DB, callId: string) {
+  if (!z.string().uuid().safeParse(callId).success) throw new AppError(404, 'Call not found.');
+  const [call] = await db.select({ id: applyCalls.id }).from(applyCalls).where(eq(applyCalls.id, callId));
+  if (!call) throw new AppError(404, 'Call not found.');
+  const [form] = await db.select({ v: applyForms.publishedVersionId, def: applyForms.definition }).from(applyForms).where(eq(applyForms.callId, callId));
+  let def = (form?.def ?? null) as FormDef | null;
+  if (form?.v) { const [v] = await db.select({ def: applyFormVersions.definition }).from(applyFormVersions).where(eq(applyFormVersions.id, form.v)); if (v) def = v.def as unknown as FormDef; }
+  const pages = (def?.pages ?? []).map((p) => ({ key: p.id, label: (p.title?.en || p.id).trim() }));
+  const [{ n: submitted }] = await db.select({ n: count() }).from(S).where(and(eq(S.callId, callId), isNull(S.deletedAt)));
+  const rows = await db.select({ page: applyDrafts.page, n: count() }).from(applyDrafts).where(and(eq(applyDrafts.callId, callId), eq(applyDrafts.status, 'active'))).groupBy(applyDrafts.page);
+  const steps = [...pages, { key: 'review', label: 'Review & submit' }];
+  const at = (page: string | null) => { const i = page ? steps.findIndex((s) => s.key === page) : -1; return i < 0 ? 0 : i; };
+  const here = steps.map(() => 0);
+  for (const r of rows) here[at(r.page)] += r.n;
+  const drafts = here.reduce((a, b) => a + b, 0);
+  let after = submitted;
+  const reached = steps.map(() => 0);
+  for (let i = steps.length - 1; i >= 0; i--) { after += here[i]; reached[i] = after; }
+  return { started: drafts + submitted, drafts, submitted, steps: steps.map((s, i) => ({ ...s, reached: reached[i], here: here[i] })) };
 }

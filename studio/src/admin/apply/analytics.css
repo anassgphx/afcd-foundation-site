@@ -154,3 +154,17 @@ span.mo-fc, i.mo-fc { background: repeating-linear-gradient(-45deg, #CBD5E1 0 4p
 .mo-dlg .ap-check span { display: grid; gap: 1px; } .mo-dlg .ap-check small { color: var(--muted); font-size: var(--fs-xs); font-weight: 400; }
 .mo-people { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; max-height: 220px; overflow: auto; }
 @media (max-width: 860px) { .mo-top { grid-template-columns: 1fr; } .mo-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* Where applicants stop (per-page funnel) */
+.fn-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.fn-list li { display: grid; grid-template-columns: 28px minmax(120px, 1.2fr) minmax(120px, 2fr) 92px minmax(140px, 1.2fr); align-items: center; gap: 12px; font-size: var(--fs-sm); }
+.fn-step { width: 24px; height: 24px; border-radius: 999px; display: grid; place-items: center; background: var(--surface-2, #f3f3f2); font-size: var(--fs-xs); font-weight: 600; }
+.fn-done .fn-step { background: none; color: var(--ok, #15803d); }
+.fn-label { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fn-bar { height: 10px; border-radius: 999px; background: var(--surface-2, #f3f3f2); overflow: hidden; }
+.fn-bar i { display: block; height: 100%; border-radius: inherit; background: var(--accent, #2563eb); }
+.fn-done .fn-bar i { background: var(--ok, #15803d); }
+.fn-n { text-align: right; font-variant-numeric: tabular-nums; }
+.fn-n small, .fn-here small { color: var(--muted); }
+.fn-here { color: var(--muted); }
+@media (max-width: 760px) { .fn-list li { grid-template-columns: 24px 1fr 80px; } .fn-bar, .fn-here { grid-column: 2 / -1; } }

@@ -23,7 +23,7 @@ import * as RET from './retention.ts';
 import * as PU from './purge.ts';
 import { applyGuard, scopeOf } from './access.ts';
 import * as A from './access.ts';
-import { callAnalytics, callAnswers, callCross, overviewTrends, programAnalytics } from './analytics.ts';
+import { callAnalytics, callAnswers, callCross, callFunnel, overviewTrends, programAnalytics } from './analytics.ts';
 import { filePath } from './files.ts';
 import * as REP from './report.ts';
 import { existsSync, readFileSync } from 'node:fs';
@@ -249,6 +249,7 @@ export function registerApplyMessageRoutes(api: Hono<Env>) {
   });
   api.get('/apply/analytics', perm('apply.submission.read'), async (c) => c.json(await programAnalytics(c.var.db, c.req.query(), scopeOf(c))));
   api.post('/apply/calls/:id/analytics', perm('apply.submission.read'), async (c) => c.json(await callAnalytics(c.var.db, c.req.param('id'), await body(c))));
+  api.get('/apply/calls/:id/analytics/funnel', perm('apply.submission.read'), async (c) => c.json(await callFunnel(c.var.db, c.req.param('id'))));
   api.post('/apply/calls/:id/analytics/cross', perm('apply.submission.read'), async (c) => c.json(await callCross(c.var.db, c.req.param('id'), await body(c))));
   api.post('/apply/calls/:id/analytics/answers', perm('apply.submission.read'), async (c) => c.json(await callAnswers(c.var.db, c.req.param('id'), await body(c))));
   // the call's report: the dataset for PDF and Word (put together in the browser), or the Excel workbook. Including

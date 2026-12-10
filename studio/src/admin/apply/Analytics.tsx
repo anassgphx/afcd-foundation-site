@@ -3,7 +3,7 @@
 // it to that one shared filter, so every chart updates together; clicking it again takes it out. "Open these
 // applications" shows exactly the same set in the Applicants table. Only counts reach the browser here.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { post, ApiError } from '../api.ts';
+import { api, post, ApiError } from '../api.ts';
 import { ReportDialog } from './ReportDialog.tsx';
 import { Icon, navigate } from '../ui.tsx';
 import { StatusBadge } from './badges.tsx';
@@ -112,6 +112,7 @@ export function CallAnalytics({ callId }: { callId: string }) {
     {err && <div className="notice n-warn" role="alert"><div>{err}</div></div>}
 
     <IntakePanel callId={callId} />
+    <FunnelPanel callId={callId} />
 
     {/* the call at a glance */}
     <div className="an-kpis-w"><Stats label="This call" items={[
@@ -217,4 +218,28 @@ function Trend({ days, picked, onPick }: { days: { day: string; n: number }[]; p
     <div className="an-axis"><span>{lab(series[0].day)}</span><span>Busiest day: {lab(peak.day)}, {peak.n}</span><span>{lab(series[series.length - 1].day)}</span></div>
     <p className="an-note">{total} applications over {series.length} day{series.length === 1 ? '' : 's'}. Click a day to filter by it.</p>
   </>;
+}
+
+// ---------------------------------------------------------------- Where applicants stop
+type Funnel = { started: number; drafts: number; submitted: number; steps: { key: string; label: string; reached: number; here: number }[] };
+/** Each form page in order: how many people reached it, and how many drafts are on it now. Not affected by the filter. */
+function FunnelPanel({ callId }: { callId: string }) {
+  const [f, setF] = useState<Funnel | null>(null);
+  useEffect(() => { api<Funnel>(`/apply/calls/${callId}/analytics/funnel`).then(setF).catch(() => setF(null)); }, [callId]);
+  if (!f || !f.started) return null;
+  const rows = [...f.steps.map((s) => ({ ...s, done: false })), { key: '$submitted', label: 'Submitted', reached: f.submitted, here: 0, done: true }];
+  return <section className="card an-card an-wide fn" aria-label="Where applicants stop">
+    <header><h3>Where applicants stop</h3>
+      <small>{f.started.toLocaleString('en-GB')} started the form: {f.submitted.toLocaleString('en-GB')} submitted, {f.drafts.toLocaleString('en-GB')} drafts not submitted yet. All drafts and applications of this call, whatever the filter.</small></header>
+    <ol className="fn-list">{rows.map((r, i) => {
+      const lost = i > 0 ? rows[i - 1].reached - r.reached : 0;
+      return <li key={r.key} className={r.done ? 'fn-done' : ''}>
+        <span className="fn-step">{r.done ? <Icon n="checkcircle" /> : i + 1}</span>
+        <span className="fn-label">{r.label}</span>
+        <span className="fn-bar" aria-hidden="true"><i style={{ width: `${(r.reached / f.started) * 100}%` }} /></span>
+        <span className="fn-n"><b>{r.reached.toLocaleString('en-GB')}</b> <small>{pct(r.reached, f.started)}</small></span>
+        <span className="fn-here">{r.done ? '' : r.here ? `${r.here} draft${r.here === 1 ? '' : 's'} here` : '—'}{lost > 0 && <small> · −{lost} from the step before</small>}</span>
+      </li>;
+    })}</ol>
+  </section>;
 }

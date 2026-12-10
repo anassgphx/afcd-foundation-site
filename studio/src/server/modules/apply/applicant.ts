@@ -15,11 +15,12 @@ import { compose } from '../settings/email-layout.ts';
 import { allFields, applicantField, choiceList, FIELD_TYPES, FILE_TYPES, OTHER_MAX, t, takesOther, TIME, validate, type Answers, type FileRef, type FormDef } from './engine.ts';
 import { detect, MAX_DRAFT_BYTES, MAX_DRAFT_FILES, removeStored, safeName, store } from './files.ts';
 import { queueReceipt } from './messages.ts';
+import { canRemind, clearReminder, hasReminder, setReminder } from './reminders.ts';
 
 const DRAFT_DAYS = 30;
-const RESUME_HOURS = 72;
+export const RESUME_HOURS = 72;
 const LIMIT = { draftsPerIpHour: 20, linksPerDraftHour: 3, linksPerIpHour: 10 };
-const sha = (v: string) => createHash('sha256').update(v).digest('hex');
+export const sha = (v: string) => createHash('sha256').update(v).digest('hex');
 const hashIp = (cfg: Config, ip: string | null) => (ip ? sha(`${ipSalt(cfg)}:apply:${ip}`) : null);
 const EMAIL = /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[a-z]{2,}$/i;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -42,7 +43,7 @@ async function received(db: DB, callId: string) {
   return n;
 }
 /** "full" when the call has as many applications as its cap: the form takes no new ones (changes still work). */
-const isFull = async (db: DB, c: Call) => c.maxApplications !== null && (await received(db, c.id)) >= c.maxApplications;
+export const isFull = async (db: DB, c: Call) => c.maxApplications !== null && (await received(db, c.id)) >= c.maxApplications;
 async function callInfo(db: DB, c: Call, now: Date) {
   const st = publicState(c, now);
   return { slug: c.slug, reference: c.reference, title: c.title, state: st === 'open' && (await isFull(db, c)) ? 'full' as const : st, allowEdits: c.allowEdits && st === 'open',
@@ -115,7 +116,7 @@ export async function draftView(db: DB, d: Draft, now = new Date()) {
   const v = await versionOf(db, d);
   const files = await db.select().from(applyFiles).where(eq(applyFiles.draftId, d.id));
   return { id: d.id, rev: d.rev, page: d.page, lang: d.lang, answers: d.answers, updatedAt: d.updatedAt, expiresAt: d.expiresAt,
-    call: await callInfo(db, c, now), version: { id: v.id, number: v.number, definition: v.definition }, files: files.map(fileRef),
+    call: await callInfo(db, c, now), version: { id: v.id, number: v.number, definition: v.definition }, files: files.map(fileRef), reminder: await hasReminder(db, d.id),
     editing: d.status === 'editing' ? { reference: (await db.select({ r: applySubmissions.reference }).from(applySubmissions).where(eq(applySubmissions.draftId, d.id)))[0]?.r ?? '' } : null };
 }
 
@@ -227,7 +228,7 @@ export async function deleteFile(db: DB, cfg: Config, d: Draft, fileId: string, 
 // ---------------------------------------------------------------- Resume links
 /** Emails a single-use link (72 h) that reopens this draft on another device. The email never contains answers. */
 export async function sendResumeLink(db: DB, cfg: Config, d: Draft, raw: unknown, ip: string | null, now = new Date()) {
-  const b = z.object({ email: z.string().trim().max(160) }).strict().safeParse(raw);
+  const b = z.object({ email: z.string().trim().max(160), remind: z.boolean().optional() }).strict().safeParse(raw);
   if (!b.success || !EMAIL.test(b.data.email)) throw new AppError(422, 'Enter a valid email address.');
   const ipHash = hashIp(cfg, ip);
   const hour = new Date(now.getTime() - 3600_000);
@@ -244,6 +245,9 @@ export async function sendResumeLink(db: DB, cfg: Config, d: Draft, raw: unknown
     button: { label: 'Continue my application', url } });
   try { await deliver(cfg, { to: b.data.email, subject, ...msg }); }
   catch (e) { await db.delete(applyResumeTokens).where(eq(applyResumeTokens.id, tok.id)); throw e; }
+  // the optional deadline reminder: kept only once this email was accepted; unticking the box takes it back
+  if (b.data.remind === true && d.status === 'active' && publicState(c, now) === 'open' && canRemind(c, now)) await setReminder(db, d.id, b.data.email, now);
+  else if (b.data.remind === false) await clearReminder(db, d.id);
   await audit(db, null, 'apply.resume_link', { type: 'apply_draft', id: d.id }, `Resume link sent for ${c.reference}`);   // never the address
   return { ok: true, expiresInHours: RESUME_HOURS };
 }
@@ -386,6 +390,7 @@ export async function submitDraft(db: DB, cfg: Config, d0: Draft, raw: unknown, 
     if (keep.length) await t2.update(applyFiles).set({ submissionId: s.id }).where(inArray(applyFiles.id, keep));
     await t2.update(applyDrafts).set({ status: 'submitted', answers: kept as Record<string, unknown>, updatedAt: now }).where(eq(applyDrafts.id, d.id));
     await t2.insert(applySubmissionEvents).values({ submissionId: s.id, kind: 'submitted', toValue: 'submitted', meta: { formVersion: v.number, eligibility: ev.eligibility.result } });
+    await clearReminder(t2, d.id);   // they applied: no reminder needed, so its address goes
     await queueReceipt(t2, c, s);   // only when the call sends receipts; sent by the queue after this transaction commits
     await audit(tx, null, 'apply.submission.received', { type: 'apply_submission', id: s.id }, `Application ${reference} received for ${c.reference}`);   // no personal data
     return { reference, submittedAt: s.submittedAt, already: false };

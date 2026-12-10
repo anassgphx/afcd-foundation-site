@@ -221,22 +221,22 @@ function Trend({ days, picked, onPick }: { days: { day: string; n: number }[]; p
 }
 
 // ---------------------------------------------------------------- Where applicants stop
-type Funnel = { started: number; drafts: number; submitted: number; steps: { key: string; label: string; reached: number; here: number }[] };
+type Funnel = { started: number; looked: number; drafts: number; submitted: number; steps: { key: string; label: string; reached: number; here: number }[] };
 /** Each form page in order: how many people reached it, and how many drafts are on it now. Not affected by the filter. */
 function FunnelPanel({ callId }: { callId: string }) {
   const [f, setF] = useState<Funnel | null>(null);
   useEffect(() => { api<Funnel>(`/apply/calls/${callId}/analytics/funnel`).then(setF).catch(() => setF(null)); }, [callId]);
-  if (!f || !f.started) return null;
+  if (!f || (!f.started && !f.looked)) return null;
   const rows = [...f.steps.map((s) => ({ ...s, done: false })), { key: '$submitted', label: 'Submitted', reached: f.submitted, here: 0, done: true }];
   return <section className="card an-card an-wide fn" aria-label="Where applicants stop">
     <header><h3>Where applicants stop</h3>
-      <small>{f.started.toLocaleString('en-GB')} started the form: {f.submitted.toLocaleString('en-GB')} submitted, {f.drafts.toLocaleString('en-GB')} drafts not submitted yet. All drafts and applications of this call, whatever the filter.</small></header>
+      <small>{f.started.toLocaleString('en-GB')} started the form: {f.submitted.toLocaleString('en-GB')} submitted, {f.drafts.toLocaleString('en-GB')} drafts not submitted yet.{f.looked > 0 && ` ${f.looked.toLocaleString('en-GB')} more opened it without answering (not counted below).`} All drafts and applications of this call, whatever the filter.</small></header>
     <ol className="fn-list">{rows.map((r, i) => {
       const lost = i > 0 ? rows[i - 1].reached - r.reached : 0;
       return <li key={r.key} className={r.done ? 'fn-done' : ''}>
         <span className="fn-step">{r.done ? <Icon n="checkcircle" /> : i + 1}</span>
         <span className="fn-label">{r.label}</span>
-        <span className="fn-bar" aria-hidden="true"><i style={{ width: `${(r.reached / f.started) * 100}%` }} /></span>
+        <span className="fn-bar" aria-hidden="true"><i style={{ width: `${(r.reached / Math.max(1, f.started)) * 100}%` }} /></span>
         <span className="fn-n"><b>{r.reached.toLocaleString('en-GB')}</b> <small>{pct(r.reached, f.started)}</small></span>
         <span className="fn-here">{r.done ? '' : r.here ? `${r.here} draft${r.here === 1 ? '' : 's'} here` : '—'}{lost > 0 && <small> · −{lost} from the step before</small>}</span>
       </li>;

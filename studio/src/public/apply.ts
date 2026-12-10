@@ -1,14 +1,14 @@
 // AFCD Apply public form (built to ../assets/apply.js by `npm run build:apply`). Renders the call's published form with
 // the same engine the server runs, saves a draft as the applicant types, and never says "submitted" unless the server
 // answered with a reference. Plain DOM, text nodes only: nothing from the form or the server is inserted as HTML.
-import { evaluate, FIELD_TYPES, FILE_TYPES, formMinutes, gridPair, optionLabel, otherOptionOf, scaleRange, t, validate, wordCount, type Answers, type Field, type FileRef, type FormDef, type Lang } from '../server/modules/apply/engine.ts';
+import { applicantField, evaluate, FIELD_TYPES, FILE_TYPES, formMinutes, gridPair, optionLabel, otherOptionOf, scaleRange, t, validate, wordCount, type Answers, type Field, type FileRef, type FormDef, type Lang } from '../server/modules/apply/engine.ts';
 
 import { daysLeftText } from './days-left.ts';
 import { legalLinks, legalParts, unnamed, type LegalKind } from './legal.ts';
 type Lng = 'en' | 'fr' | 'ar';
 type DraftView = { id: string; rev: number; page: string | null; lang: Lng; answers: Answers; expiresAt: string; files: (FileRef & { field: string })[];
   call: { slug: string; title: string; state: string | null; closesAt: string | null; timeZone: string; contactEmail: string };
-  version: { id: string; number: number; definition: FormDef }; editing?: { reference: string } | null };
+  version: { id: string; number: number; definition: FormDef }; editing?: { reference: string } | null; reminder?: boolean };
 
 const UI: Record<string, Record<Lng, string>> = {
   start: { en: 'Start my application', fr: 'Commencer ma candidature', ar: 'ابدأ طلبي' },
@@ -37,8 +37,9 @@ const UI: Record<string, Record<Lng, string>> = {
   trkSent: { en: 'Sent on {date}', fr: 'Envoyée le {date}', ar: 'أُرسل في {date}' }, trkAsk: { en: 'Questions? Write to {email}.', fr: 'Des questions ? Écrivez à {email}.', ar: 'أسئلة؟ راسلنا على {email}.' },
   yes: { en: 'Yes', fr: 'Oui', ar: 'نعم' }, no: { en: 'No', fr: 'Non', ar: 'لا' }, choose: { en: 'Choose…', fr: 'Choisir…', ar: 'اختر…' },
   optional: { en: 'Optional', fr: 'Facultatif', ar: 'اختياري' }, typeHere: { en: 'Write your answer here…', fr: 'Écrivez votre réponse ici…', ar: 'اكتب إجابتك هنا…' }, chars: { en: '{n} / {m} characters', fr: '{n} / {m} caractères', ar: '{n} / {m} حرفًا' }, remove: { en: 'Remove', fr: 'Retirer', ar: 'إزالة' }, uploading: { en: 'Uploading…', fr: 'Envoi…', ar: 'جارٍ الرفع…' },
-  linkTitle: { en: 'Continue on another device', fr: 'Continuer sur un autre appareil', ar: 'المتابعة على جهاز آخر' },
-  linkText: { en: 'We email you a link that works once, for 72 hours. The email does not contain your answers.', fr: 'Nous vous envoyons un lien valable une fois, pendant 72 heures. L’e-mail ne contient pas vos réponses.', ar: 'نرسل إليك رابطًا صالحًا مرة واحدة لمدة 72 ساعة. لا يحتوي البريد على إجاباتك.' },
+  laterTitle: { en: 'Need more time? Finish later', fr: 'Besoin de plus de temps ? Terminez plus tard', ar: 'تحتاج إلى مزيد من الوقت؟ أكمل لاحقًا' },
+  laterText: { en: 'Your answers are saved. We can email you a link to come back to them, on this or another device. It works once, for 72 hours.', fr: 'Vos réponses sont enregistrées. Nous pouvons vous envoyer un lien pour y revenir, sur cet appareil ou un autre. Il est valable une fois, pendant 72 heures.', ar: 'إجاباتك محفوظة. يمكننا أن نرسل إليك رابطًا للعودة إليها من هذا الجهاز أو من جهاز آخر. الرابط صالح مرة واحدة لمدة 72 ساعة.' },
+  remind: { en: 'Also send me one reminder before the deadline. We use this address only for that and then delete the reminder.', fr: 'Envoyez-moi aussi un seul rappel avant la date limite. L’adresse ne sert qu’à cela, puis le rappel est supprimé.', ar: 'أرسلوا لي أيضًا تذكيرًا واحدًا قبل آخر أجل. يُستخدم العنوان لهذا الغرض فقط ثم يُحذف التذكير.' },
   send: { en: 'Email me a link', fr: 'M’envoyer un lien', ar: 'أرسل لي رابطًا' }, email: { en: 'Email', fr: 'E-mail', ar: 'البريد الإلكتروني' },
   sent: { en: 'If the address is valid, a link is on its way. Check your inbox (and spam folder).', fr: 'Si l’adresse est valide, un lien est en route. Vérifiez votre boîte (et les indésirables).', ar: 'إذا كان العنوان صحيحًا فالرابط في الطريق. تحقق من بريدك (ومجلد الرسائل غير المرغوب فيها).' },
   noConnect: { en: 'Online applications are not available on this copy of the website.', fr: 'Les candidatures en ligne ne sont pas disponibles sur cette copie du site.', ar: 'التقديم عبر الإنترنت غير متاح في هذه النسخة من الموقع.' },
@@ -93,6 +94,7 @@ function boot() {
   let answers: Answers = {};
   let page = '';
   let errors: Record<string, Lang> = {};
+  let linkSent = false;   // a link was emailed in this visit: the "Finish later" box goes back to its quiet place
   let saveTimer = 0, saving: Promise<void> | null = null, dirty = false, frozen = false;
   const started = Date.now();
 
@@ -258,6 +260,9 @@ function boot() {
   }
 
   // ---------------------------------------------------------------- pages
+  /** "12 days left", on every page of the form. */
+  const daysLeft = () => { const at = draft?.call.closesAt ? new Date(draft.call.closesAt) : null; return at && !frozen && at.getTime() > Date.now() ? h('p', { className: 'ap-left' }, daysLeftText(at, new Date(), lang)) : null; };
+
   function render() {
     clear(); errors = errors || {};
     if (frozen && draft?.call.state !== 'open') put(banner(u(draft?.call.state === 'paused' ? 'paused' : draft?.call.state === 'full' ? 'full' : 'closed'), 'warn'));
@@ -305,10 +310,13 @@ function boot() {
       if (!n && !def.settings.reviewStep) return void submit();
       scheduleSave(); render(); focusTitle();
     }
+    // a page that asks for writing is where people stop: there, "Finish later" is above the questions (open on
+    // wide screens; one line on phones, so the questions stay in view)
+    const writing = !linkSent && p.fields.some((f) => f.type === 'long_text' && evaluate(def, answers).visibleFields.has(f.id));
     put(h('section', { className: 'ap-sheet' }, bar,
-      h('div', { className: 'ap-pagehead' }, h('div', { className: 'ap-head' }, h('p', { className: 'ap-step' }, u('step', { n: idx + 1, m: total })), langs), steps, heading,
-        p.description ? h('p', { className: 'ap-page-desc' }, t(p.description, lang)) : null), summary, msgs, fields,
-      h('div', { className: 'ap-nav' }, back, h('span', { className: 'ap-sp' }), status, next)), resumeBox());
+      h('div', { className: 'ap-pagehead' }, h('div', { className: 'ap-head' }, h('p', { className: 'ap-step' }, u('step', { n: idx + 1, m: total })), daysLeft(), langs), steps, heading,
+        p.description ? h('p', { className: 'ap-page-desc' }, t(p.description, lang)) : null), writing ? resumeBox(true) : null, summary, msgs, fields,
+      h('div', { className: 'ap-nav' }, back, h('span', { className: 'ap-sp' }), status, next)), writing ? null : resumeBox());
     refresh();
   }
   /** The wizard's steps by name: done ones ticked, the current one highlighted; the review step last when the form has one. */
@@ -504,7 +512,7 @@ function boot() {
     const msg = h('div');
     const submitBtn = h('button', { type: 'button', className: 'ap-btn ap-primary', disabled: !all.ok || frozen, onclick: () => void submit(msg, submitBtn as HTMLButtonElement) }, draft?.editing ? u('saveChanges') : t(def.settings.submitLabel, lang) || u('submit'));
     const rTotal = ev.path.length + 1;
-    put(h('div', { className: 'ap-pagehead' }, h('div', { className: 'ap-head' }, h('p', { className: 'ap-step' }, u('step', { n: rTotal, m: rTotal }))),
+    put(h('div', { className: 'ap-pagehead' }, h('div', { className: 'ap-head' }, h('p', { className: 'ap-step' }, u('step', { n: rTotal, m: rTotal })), daysLeft()),
       h('div', { className: 'ap-progress', role: 'progressbar', 'aria-valuemin': 1, 'aria-valuemax': rTotal, 'aria-valuenow': rTotal, 'aria-label': u('step', { n: rTotal, m: rTotal }) }, h('span', { style: 'width:100%' })),
       stepList(ev.path, ev.path.length), h('h3', { className: 'ap-page-title', tabindex: '-1' }, u('reviewTitle'))),
       ...ev.path.map((pid) => { const p = def.pages.find((x) => x.id === pid)!; return h('section', { className: 'ap-review' }, h('div', { className: 'ap-review-h' }, h('h4', {}, t(p.title, lang)), h('button', { type: 'button', className: 'ap-link', onclick: () => { page = pid; render(); focusTitle(); } }, u('edit'))),
@@ -571,16 +579,30 @@ function boot() {
     }
   }
 
-  function resumeBox() {
+  /** "Finish later": emails a link to this draft, with an optional single reminder before the deadline (never ticked for
+   *  them). Offered only while there is time left to send one. */
+  function resumeBox(openBox = false) {
     if (frozen || draft?.editing) return null;
     const out = h('p', { className: 'ap-help', role: 'status' });
     const email = h('input', { type: 'email', className: 'ap-input', id: 'ap-resume-email', autocomplete: 'email', maxlength: 160 }) as HTMLInputElement;
-    const form = h('form', { className: 'ap-resume-f', novalidate: true }, h('label', { for: 'ap-resume-email', className: 'ap-label' }, u('email')), email, h('button', { type: 'submit', className: 'ap-btn' }, u('send')));
+    const mine = applicantField(def, 'email'), typed = mine ? answers[mine.id] : undefined;
+    if (typeof typed === 'string') email.value = typed.trim();
+    const closes = draft?.call.closesAt ? new Date(draft.call.closesAt).getTime() : 0;
+    const remind = closes - Date.now() > 48 * 3600_000 ? h('input', { type: 'checkbox', id: 'ap-resume-remind', checked: !!draft?.reminder }) as HTMLInputElement : null;
+    const btn = h('button', { type: 'submit', className: 'ap-btn' }, u('send')) as HTMLButtonElement;
+    const form = h('form', { className: 'ap-resume-f', novalidate: true }, h('label', { for: 'ap-resume-email', className: 'ap-label' }, u('email')), email, btn,
+      remind ? h('label', { className: 'ap-remind' }, remind, h('span', {}, u('remind'))) : null);
     form.addEventListener('submit', async (e) => {
-      e.preventDefault(); out.textContent = '';
-      try { await call('POST', '/drafts/me/resume-link', { email: email.value.trim() }); out.textContent = u('sent'); email.value = ''; } catch (x) { out.textContent = (x as Error).message; }
+      e.preventDefault(); out.textContent = ''; btn.disabled = true;
+      try {
+        await save();   // what they just typed must be there when they come back
+        await call('POST', '/drafts/me/resume-link', { email: email.value.trim(), ...(remind ? { remind: remind.checked } : {}) });
+        if (draft && remind) draft.reminder = remind.checked;
+        linkSent = true; out.textContent = u('sent');
+      } catch (x) { out.textContent = (x as Error).message; }
+      finally { btn.disabled = false; }
     });
-    return h('details', { className: 'ap-resume' }, h('summary', {}, u('linkTitle')), h('p', { className: 'ap-help' }, u('linkText')), form, out);
+    return h('details', { className: `ap-resume${openBox ? ' ap-resume-in' : ''}`, open: openBox && window.matchMedia('(min-width: 768px)').matches }, h('summary', {}, u('laterTitle')), h('p', { className: 'ap-help' }, u('laterText')), form, out);
   }
 
   void start();

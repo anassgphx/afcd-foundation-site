@@ -332,6 +332,10 @@ select.ap-input { cursor: pointer; }
 .ap-resume-f { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; margin-top: 10px; }
 .ap-resume-f .ap-label { flex-basis: 100%; }
 .ap-resume-f .ap-input { flex: 1 1 220px; width: auto; }
+.ap-resume-in { margin: 16px 20px 0; border-radius: 16px; background: var(--ac-soft); }
+.ap-remind { flex-basis: 100%; display: flex; align-items: flex-start; gap: 10px; min-height: 44px; padding-block: 6px; font-size: 15px; line-height: 1.5; cursor: pointer; }
+.ap-remind input { flex: none; width: 20px; height: 20px; margin-top: 2px; }
+.ap-left { margin: 0; font-size: 13px; font-weight: 600; color: var(--ac-ink); }
 .ap-change-f { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto; gap: 6px 10px; align-items: end; margin-top: 10px; }
 .ap-change-f .ap-label { grid-row: 1; }
 .ap-change-f .ap-input { grid-row: 2; width: 100%; }

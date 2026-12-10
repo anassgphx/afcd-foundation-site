@@ -42,7 +42,7 @@ export async function callAnalytics(db: DB, callId: string, raw: unknown) {
   // ---- the whole call
   const [{ n: total }] = await db.select({ n: count() }).from(S).where(where);
   const [{ n: everyone }] = await db.select({ n: count() }).from(S).where(and(eq(S.callId, callId), isNull(S.deletedAt)));
-  const [{ n: drafts }] = await db.select({ n: count() }).from(applyDrafts).where(and(eq(applyDrafts.callId, callId), eq(applyDrafts.status, 'active')));
+  const [{ n: drafts }] = await db.select({ n: count() }).from(applyDrafts).where(and(eq(applyDrafts.callId, callId), eq(applyDrafts.status, 'active'), sql`${applyDrafts.answers} <> '{}'::jsonb`));   // not those who only looked
   const byStatus = Object.fromEntries((await db.select({ s: S.status, n: count() }).from(S).where(where).groupBy(S.status)).map((r) => [r.s, r.n]));
   const byEligibility = Object.fromEntries((await db.select({ s: S.eligibility, n: count() }).from(S).where(where).groupBy(S.eligibility)).map((r) => [r.s, r.n]));
   const byLang = Object.fromEntries((await db.select({ s: S.lang, n: count() }).from(S).where(where).groupBy(S.lang)).map((r) => [r.s, r.n]));
@@ -266,7 +266,7 @@ export async function callAnswers(db: DB, callId: string, raw: unknown) {
 /** The form's pages in order, and how many people reached each one: every submitted application went through all of
  *  them; a draft has reached the page it was last saved on (its first page until it saves one) and every page before.
  *  "here" counts the drafts whose last saved page is this one. Counts only; all drafts and applications of the call,
- *  whatever the Analytics filter. A draft saved on a page the current form no longer has counts on the first page. */
+ *  whatever the Analytics filter. Drafts without a single answer only looked: counted apart (`looked`), not as started. A draft saved on a page the current form no longer has counts on the first page. */
 export async function callFunnel(db: DB, callId: string) {
   if (!z.string().uuid().safeParse(callId).success) throw new AppError(404, 'Call not found.');
   const [call] = await db.select({ id: applyCalls.id }).from(applyCalls).where(eq(applyCalls.id, callId));
@@ -276,7 +276,9 @@ export async function callFunnel(db: DB, callId: string) {
   if (form?.v) { const [v] = await db.select({ def: applyFormVersions.definition }).from(applyFormVersions).where(eq(applyFormVersions.id, form.v)); if (v) def = v.def as unknown as FormDef; }
   const pages = (def?.pages ?? []).map((p) => ({ key: p.id, label: (p.title?.en || p.id).trim() }));
   const [{ n: submitted }] = await db.select({ n: count() }).from(S).where(and(eq(S.callId, callId), isNull(S.deletedAt)));
-  const rows = await db.select({ page: applyDrafts.page, n: count() }).from(applyDrafts).where(and(eq(applyDrafts.callId, callId), eq(applyDrafts.status, 'active'))).groupBy(applyDrafts.page);
+  const active = and(eq(applyDrafts.callId, callId), eq(applyDrafts.status, 'active'));
+  const rows = await db.select({ page: applyDrafts.page, n: count() }).from(applyDrafts).where(and(active, sql`${applyDrafts.answers} <> '{}'::jsonb`)).groupBy(applyDrafts.page);
+  const [{ n: looked }] = await db.select({ n: count() }).from(applyDrafts).where(and(active, sql`${applyDrafts.answers} = '{}'::jsonb`));
   const steps = [...pages, { key: 'review', label: 'Review & submit' }];
   const at = (page: string | null) => { const i = page ? steps.findIndex((s) => s.key === page) : -1; return i < 0 ? 0 : i; };
   const here = steps.map(() => 0);
@@ -285,5 +287,5 @@ export async function callFunnel(db: DB, callId: string) {
   let after = submitted;
   const reached = steps.map(() => 0);
   for (let i = steps.length - 1; i >= 0; i--) { after += here[i]; reached[i] = after; }
-  return { started: drafts + submitted, drafts, submitted, steps: steps.map((s, i) => ({ ...s, reached: reached[i], here: here[i] })) };
+  return { started: drafts + submitted, looked, drafts, submitted, steps: steps.map((s, i) => ({ ...s, reached: reached[i], here: here[i] })) };
 }

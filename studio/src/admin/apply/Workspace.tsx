@@ -49,7 +49,7 @@ function Framed({ id, tab }: { id: string; tab: Exclude<CallTab, 'details' | 'fo
   if (!c) return <Loading />;
   return <>
     <CallHeader c={c} tab={tab} onChanged={load} />
-    {tab === 'overview' ? <CallOverview c={c} /> : tab === 'applicants' ? <CallApplicants callId={id} /> : tab === 'analytics' ? <CallAnalytics callId={id} /> : tab === 'participants' ? <CallParticipants callId={id} /> : tab === 'reviews' ? <CallReviews callId={id} /> : <CallEmails callId={id} />}
+    {tab === 'overview' ? <CallOverview c={c} /> : tab === 'applicants' ? <CallApplicants callId={id} /> : tab === 'analytics' ? <CallAnalytics call={c} /> : tab === 'participants' ? <CallParticipants callId={id} /> : tab === 'reviews' ? <CallReviews callId={id} /> : <CallEmails callId={id} />}
   </>;
 }
 

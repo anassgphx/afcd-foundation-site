@@ -1,12 +1,14 @@
 // AFCD Apply → extras on each question card of a call's Analytics: copy or download the chart as an image (drawn from the
 // numbers, so it is crisp in slides and reports), split the answers by another question (stacked bars), and read the
-// written answers to a text question (for people who may read applications; newest first, searchable).
+// written answers to a text question in a side panel (for people who may read applications; newest first, searchable).
 import { useEffect, useRef, useState } from 'react';
 import { post, ApiError } from '../api.ts';
-import { Icon, Link, Modal, useToast } from '../ui.tsx';
+import { Icon, Link, useToast } from '../ui.tsx';
 import { colourOf } from './Pie.tsx';
 
 type Leaf = { key: string; op: string; value?: unknown; value2?: unknown };
+export type ChartType = 'bars' | 'pie' | 'numbers';
+const TYPE: Record<ChartType, string> = { bars: 'Bars', pie: 'Pie', numbers: 'Numbers only' };
 export type Filter = { all: Leaf[] };
 type Bucket = { value: string; label: string; n: number };
 export type CardQ = { key: string; label: string; kind: string; type?: string; answered: number; missing: number; chart: string;
@@ -71,8 +73,9 @@ export async function chartPng(q: CardQ, mode: 'pie' | 'bars', subtitle: string)
 }
 
 // ---------------------------------------------------------------- the card's menu
-export function CardMenu({ q, mode, subtitle, splitOptions, split, onSplit, onRead }: {
+export function CardMenu({ q, mode, subtitle, splitOptions, split, onSplit, onRead, types = [], type, onType }: {
   q: CardQ; mode: 'pie' | 'bars'; subtitle: string; splitOptions: { key: string; label: string }[]; split: string | null; onSplit: (key: string | null) => void; onRead?: () => void;
+  /** the chart types this card can take, and which one it has */ types?: ChartType[]; type?: ChartType; onType?: (t: ChartType) => void;
 }) {
   const toast = useToast();
   const [open, setOpen] = useState(false); const [pick, setPick] = useState(false); const ref = useRef<HTMLDivElement>(null);
@@ -90,11 +93,13 @@ export function CardMenu({ q, mode, subtitle, splitOptions, split, onSplit, onRe
     catch (e) { toast(errText(e), true); }
   }
   const canImg = imageable(q);
-  if (!canImg && !splitOptions.length && !onRead) return null;
+  if (!canImg && !splitOptions.length && !onRead && !types.length) return null;
   return <div className="cx-menu" ref={ref}>
-    <button type="button" className="cx-dots" aria-label={`More for ${q.label}`} aria-haspopup="menu" aria-expanded={open} onClick={() => { setOpen((v) => !v); setPick(false); }}><Icon n="menu" width={16} height={16} /></button>
+    <button type="button" className="cx-dots" aria-label={`More for ${q.label}`} aria-haspopup="menu" aria-expanded={open} onClick={() => { setOpen((v) => !v); setPick(false); }}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01" /></svg></button>
     {open && <div className="cx-pop" role="menu">
       {!pick ? <>
+        {canImg && types.map((t) => <button key={t} type="button" role="menuitemradio" aria-checked={type === t} className={type === t ? 'on' : ''} onClick={() => { onType?.(t); setOpen(false); }}>{TYPE[t]}{type === t && <Icon n="check" width={14} height={14} />}</button>)}
+        {canImg && types.length > 0 && <hr />}
         {canImg && <button type="button" role="menuitem" onClick={copy}><Icon n="layers" width={15} height={15} />Copy chart as image</button>}
         {canImg && <button type="button" role="menuitem" onClick={download}><Icon n="upload" width={15} height={15} style={{ transform: 'rotate(180deg)' }} />Download PNG</button>}
         {splitOptions.length > 0 && (split ? <button type="button" role="menuitem" onClick={() => { onSplit(null); setOpen(false); }}><Icon n="x" width={15} height={15} />Stop splitting</button>
@@ -126,24 +131,59 @@ export function CrossView({ callId, filter, a, b }: { callId: string; filter: Fi
 }
 
 // ---------------------------------------------------------------- written answers
-type Answers = { key: string; label: string; total: number; offset: number; rows: { id: string; reference: string; name: string; text: string; submittedAt: string }[] };
-export function AnswersDialog({ callId, filter, q, onClose }: { callId: string; filter: Filter; q: CardQ; onClose: () => void }) {
-  const [d, setD] = useState<Answers | null>(null); const [rows, setRows] = useState<Answers['rows']>([]); const [search, setSearch] = useState(''); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
-  const load = async (offset: number, s: string) => {
-    setBusy(true); setErr('');
-    try { const r = await post<Answers>(`/apply/calls/${callId}/analytics/answers`, { filter, key: q.key, offset, search: s }); setD(r); setRows((x) => (offset ? [...x, ...r.rows] : r.rows)); }
-    catch (e) { setErr(errText(e)); } finally { setBusy(false); }
+type Answers = { key: string; label: string; total: number; offset: number; rows: { id: string; reference: string; lang: string; text: string; submittedAt: string }[] };
+const LANGS: Record<string, string> = { en: 'English', fr: 'French', ar: 'Arabic' };
+/** "AFCD-2026-002-0015" → "Application 15". */
+const nth = (ref: string) => { const m = /(\d+)$/.exec(ref); return m ? `Application ${Number(m[1])}` : ref; };
+/** The written answers to one question, with the previous and next questions a click away. */
+export function AnswersPanel({ callId, filter, filtered, list, at, onAt, onClose }: { callId: string; filter: Filter; filtered: boolean; list: { key: string; label: string }[]; at: string; onAt: (key: string) => void; onClose: () => void }) {
+  const [rows, setRows] = useState<Answers['rows']>([]); const [total, setTotal] = useState<number | null>(null);
+  const [search, setSearch] = useState(''); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
+  const seq = useRef(0), end = useRef<HTMLDivElement>(null), box = useRef<HTMLDivElement>(null), panel = useRef<HTMLElement>(null);
+  const i = list.findIndex((q) => q.key === at), q = list[i];
+  const load = (offset: number) => {
+    const n = ++seq.current; setBusy(true); setErr('');
+    post<Answers>(`/apply/calls/${callId}/analytics/answers`, { filter, key: at, offset, search }).then((r) => {
+      if (n !== seq.current) return;
+      setTotal(r.total); setBusy(false);
+      setRows((x) => (offset ? [...x, ...r.rows.filter((y) => !x.some((z) => z.id === y.id))] : r.rows));
+    }).catch((e) => { if (n === seq.current) { setErr(errText(e)); setBusy(false); } });
   };
-  useEffect(() => { const t = setTimeout(() => void load(0, search), 250); return () => clearTimeout(t); }, [search]);
-  return <Modal title={q.label} wide onClose={onClose}>
-    <div className="modal-b cx-ans">
-      <div className="cx-ans-bar"><label className="search"><Icon n="search" /><span className="sr-only">Search the answers</span><input className="input" placeholder="Search the answers" value={search} onChange={(e) => setSearch(e.target.value)} autoFocus /></label>
-        <span className="muted">{d ? `${d.total} answer${d.total === 1 ? '' : 's'}` : ''}</span></div>
-      {err && <div className="notice n-warn"><div>{err}</div></div>}
-      {!d ? <div className="skeleton" style={{ height: 200 }} /> : !rows.length ? <p className="muted">No answer{search ? ' matches' : ''}.</p> :
-        <ol className="cx-ans-l">{rows.map((r) => <li key={r.id}><p>{r.text}</p>
-          <small><Link to={`/studio/apply/calls/${callId}/applicants?view=pipeline&app=${r.id}`}>{r.name || r.reference}</Link> · <span className="mono">{r.reference}</span> · {new Date(r.submittedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</small></li>)}</ol>}
-      {d && rows.length < d.total && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => load(rows.length, search)}>{busy ? 'Loading…' : `Show ${Math.min(50, d.total - rows.length)} more`}</button>}
-      <p className="muted cx-ans-note">Personal data: read here, never copied out. Only applications matching the current filter are listed.</p>
-    </div></Modal>;
+  useEffect(() => { seq.current++; setBusy(true); const t = setTimeout(() => { box.current?.scrollTo(0, 0); load(0); }, rows.length ? 200 : 0); return () => clearTimeout(t); }, [at, search]);
+  const go = (d: number) => { setRows([]); setTotal(null); setSearch(''); onAt(list[(i + d + list.length) % list.length].key); };
+  // more answers load as the end comes into view
+  useEffect(() => {
+    const el = end.current; if (!el || busy || err || total === null || rows.length >= total) return;
+    const io = new IntersectionObserver((x) => { if (x[0].isIntersecting) load(rows.length); }, { root: box.current, rootMargin: '300px' });
+    io.observe(el); return () => io.disconnect();
+  }, [rows.length, total, busy, err]);
+  // keyboard: Escape closes, Tab stays inside, focus goes back where it was; the page behind stays still
+  useEffect(() => {
+    const back = document.activeElement as HTMLElement | null, flow = document.body.style.overflow;
+    panel.current?.focus(); document.body.style.overflow = 'hidden';
+    return () => { document.body.style.overflow = flow; back?.focus?.(); };
+  }, []);
+  const onKey = (e: React.KeyboardEvent) => {
+    if (e.key === 'Escape') { e.stopPropagation(); onClose(); return; }
+    if (e.key !== 'Tab') return;
+    const f = [...panel.current!.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], input')]; const first = f[0], last = f.at(-1);
+    if (e.shiftKey && (document.activeElement === first || document.activeElement === panel.current)) { e.preventDefault(); last?.focus(); } else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first?.focus(); }
+  };
+  if (!q) return null;
+  return <>
+    <div className="cax-veil" onMouseDown={onClose} aria-hidden="true" />
+    <section ref={panel} className="cax-panel" role="dialog" aria-modal="true" aria-label={`Answers: ${q.label}`} tabIndex={-1} onKeyDown={onKey}>
+      <header>
+        <div className="cax-ph"><div><h2 dir="auto">{q.label}</h2><p aria-live="polite">{total === null ? ' ' : `${total.toLocaleString('en-GB')} answer${total === 1 ? '' : 's'}${search ? ' found' : ''}${filtered ? ', filtered' : ''}`}</p></div>
+          <button type="button" className="btn icon-btn" aria-label="Close" onClick={onClose}><Icon n="x" /></button></div>
+        <div className="cax-pt"><label className="search"><Icon n="search" /><span className="sr-only">Search these answers</span><input className="input" type="search" dir="auto" placeholder="Search answers" value={search} onChange={(e) => setSearch(e.target.value)} /></label>
+          {list.length > 1 && <><button type="button" className="btn icon-btn" aria-label="Previous question" onClick={() => go(-1)}><Icon n="chev" style={{ transform: 'rotate(180deg)' }} /></button><span>{i + 1} of {list.length}</span><button type="button" className="btn icon-btn" aria-label="Next question" onClick={() => go(1)}><Icon n="chev" /></button></>}</div>
+      </header>
+      <div className="cax-pb" ref={box}>
+        {err && <div className="notice n-warn" role="alert" style={{ marginTop: 16 }}><div>{err}</div></div>}
+        {rows.map((r) => <article key={r.id}><div><span><b>{nth(r.reference)}</b> · {LANGS[r.lang] ?? r.lang}</span><Link to={`/studio/apply/calls/${callId}/applicants?view=pipeline&app=${r.id}`}>Open application</Link></div><p dir="auto">{r.text}</p></article>)}
+        {busy ? <div className="skeleton" style={{ height: 80, marginTop: 18 }} /> : !rows.length && !err && <p>{search ? 'No answer matches.' : 'No answer yet.'}</p>}
+        <div ref={end} />
+      </div>
+    </section></>;
 }

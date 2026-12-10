@@ -1,19 +1,23 @@
 // AFCD Apply → a call's Analytics tab: statistics for every question of its form, computed on the server over exactly
 // the applications the filter selects (the same filter format and compiler as the responses table). Clicking a value in
 // the admin adds a condition to that filter, so every chart updates together (cross-filtering). Only counts and
-// summaries leave the server here: no names, emails or free-text answers, except callAnswers (below), which lists the
-// written answers to one question for people allowed to read applications.
+// summaries leave the server here: never the answers to a name, email or phone question (personal.ts). callAnswers (below)
+// lists the written answers to one other question, without names, for people allowed to read applications.
 import { and, count, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import type { DB } from '../../db/client.ts';
 import { APPLICATION_STATUSES, applyCalls, applyDrafts, applyForms, applyFormVersions, applySubmissions, projects } from '../../db/schema.ts';
 import { AppError } from '../../http.ts';
 import { checkFilter, columnsFor, filterSql, node, type Column, type Node as FNode } from './responses.ts';
+import { PERSONAL_VALUE } from './personal.ts';
 import { within } from './access.ts';
 import { applicantField, type FormDef } from './engine.ts';
 
 const S = applySubmissions;
-const body = z.object({ filter: node.optional(), q: z.string().trim().max(200).default(''), statuses: z.array(z.enum(APPLICATION_STATUSES)).max(9).default([]) }).strict();
+const body = z.object({ filter: node.optional(), q: z.string().trim().max(200).default(''), statuses: z.array(z.enum(APPLICATION_STATUSES)).max(9).default([]),
+  /** For the Analytics tab: a question that is itself filtered is counted without its own condition, so its other values
+   *  keep their numbers; and short answers and number ranges follow the whole call, so charts line up with and without a filter. */
+  facets: z.boolean().default(false) }).strict();
 type Bucket = { value: string; label: string; n: number };
 export type QuestionStats = { key: string; label: string; kind: Column['kind']; type?: string; page?: string; removed?: boolean; answered: number; missing: number } & (
   | { chart: 'bars'; multi: boolean; buckets: Bucket[]; other: number }
@@ -22,6 +26,8 @@ export type QuestionStats = { key: string; label: string; kind: Column['kind']; 
   | { chart: 'top'; top: { value: string; n: number }[]; distinct: number }
   | { chart: 'count' });
 
+/** Stages before a decision. */
+export const UNDECIDED = ['submitted', 'eligibility_review', 'under_evaluation', 'shortlisted', 'interview'] as const;
 const DECIDED = ['selected', 'waitlisted', 'not_selected'];
 
 export async function callAnalytics(db: DB, callId: string, raw: unknown) {
@@ -34,32 +40,42 @@ export async function callAnalytics(db: DB, callId: string, raw: unknown) {
   const filter = (b.data.filter ?? { all: [] }) as FNode;
   const problems = checkFilter(filter, cols);
   if (problems.length) throw new AppError(422, problems[0], problems.map((message) => ({ path: 'filter', message })));
-  const scope: SQL[] = [eq(S.callId, callId), isNull(S.deletedAt), filterSql(filter, cols, call.timeZone)];
+  const here = and(eq(S.callId, callId), isNull(S.deletedAt))!;
+  const scope: SQL[] = [eq(S.callId, callId), isNull(S.deletedAt)];
   if (b.data.q) { const like = `%${b.data.q.toLowerCase().replace(/[\\%_]/g, (m) => `\\${m}`)}%`; scope.push(sql`(lower(${S.applicantName}) like ${like} or lower(${S.reference}) like ${like} or exists (select 1 from jsonb_each_text(${S.answers}) e where lower(e.value) like ${like}))`); }
   if (b.data.statuses.length) scope.push(inArray(S.status, b.data.statuses));
-  const where = and(...scope);
+  const facets = b.data.facets;
+  const where = and(...scope, filterSql(filter, cols, call.timeZone))!;
+  /** The applications one question is counted over: all that match the filter, or (facets) all that match its other conditions. */
+  const over = (key: string): SQL => {
+    if (!facets || !('all' in filter) || !filter.all.some((n) => 'key' in n && n.key === key)) return where;
+    return and(...scope, filterSql({ all: filter.all.filter((n) => !('key' in n) || n.key !== key) }, cols, call.timeZone))!;
+  };
 
   // ---- the whole call
   const [{ n: total }] = await db.select({ n: count() }).from(S).where(where);
   const [{ n: everyone }] = await db.select({ n: count() }).from(S).where(and(eq(S.callId, callId), isNull(S.deletedAt)));
   const [{ n: drafts }] = await db.select({ n: count() }).from(applyDrafts).where(and(eq(applyDrafts.callId, callId), eq(applyDrafts.status, 'active'), sql`${applyDrafts.answers} <> '{}'::jsonb`));   // not those who only looked
-  const byStatus = Object.fromEntries((await db.select({ s: S.status, n: count() }).from(S).where(where).groupBy(S.status)).map((r) => [r.s, r.n]));
-  const byEligibility = Object.fromEntries((await db.select({ s: S.eligibility, n: count() }).from(S).where(where).groupBy(S.eligibility)).map((r) => [r.s, r.n]));
-  const byLang = Object.fromEntries((await db.select({ s: S.lang, n: count() }).from(S).where(where).groupBy(S.lang)).map((r) => [r.s, r.n]));
+  const byStatus = Object.fromEntries((await db.select({ s: S.status, n: count() }).from(S).where(over('$status')).groupBy(S.status)).map((r) => [r.s, r.n]));
+  const byEligibility = Object.fromEntries((await db.select({ s: S.eligibility, n: count() }).from(S).where(over('$eligibility')).groupBy(S.eligibility)).map((r) => [r.s, r.n]));
+  const byLang = Object.fromEntries((await db.select({ s: S.lang, n: count() }).from(S).where(over('$lang')).groupBy(S.lang)).map((r) => [r.s, r.n]));
   const dayExpr = sql<string>`to_char(${S.submittedAt} at time zone ${call.timeZone}, 'YYYY-MM-DD')`;
-  const perDay = (await db.select({ day: dayExpr, n: count() }).from(S).where(where).groupBy(sql`1`).orderBy(sql`1`)).map((r) => ({ day: r.day, n: r.n }));
+  const perDay = (await db.select({ day: dayExpr, n: count() }).from(S).where(over('$submitted')).groupBy(sql`1`).orderBy(sql`1`)).map((r) => ({ day: r.day, n: r.n }));
+  // what is left to check, whatever the filter: applications not decided yet, by eligibility
+  const todo = Object.fromEntries((await db.select({ s: S.eligibility, n: count() }).from(S).where(and(here, inArray(S.status, [...UNDECIDED]))).groupBy(S.eligibility)).map((r) => [r.s, r.n]));
   const decided = DECIDED.reduce((s, k) => s + (byStatus[k] ?? 0), 0);
   const [score] = await db.select({ mean: sql<number | null>`avg(${S.scoreBp})::float / 100`, n: sql<number>`count(${S.scoreBp})::int` }).from(S).where(where);
 
   // ---- one block per question
   const questions: QuestionStats[] = [];
-  // the applicant's identity (name, email, phone) and required consents say nothing about the group: left out
-  const identity = (x: Column) => x.type === 'email' || x.type === 'phone' || x.type === 'consent' || /(^|_)(full_name|name|contact_name)$/.test(x.key);
-  for (const c of cols.filter((x) => !x.system && !x.sensitive && !identity(x))) {
+  // name, email and phone questions are listed by their wording only; required consents say nothing about the group
+  const personal = cols.filter((x) => x.personal && !x.sensitive).map((c) => ({ key: c.key, label: c.label, page: c.page, ...(c.removed ? { removed: true } : {}) }));
+  for (const c of cols.filter((x) => !x.system && !x.sensitive && !x.personal && x.type !== 'consent')) {
+    const where = over(c.key);
     const A = sql`(${S.answers} -> ${c.key})`, T = sql`(${S.answers} ->> ${c.key})`;
     const answeredExpr = sql`not (${A} is null or ${A} = 'null'::jsonb or ${T} = '' or ${A} = '[]'::jsonb)`;
-    const [{ answered }] = await db.select({ answered: sql<number>`count(*) filter (where ${answeredExpr})::int` }).from(S).where(where);
-    const base = { key: c.key, label: c.label, kind: c.kind, type: c.type, page: c.page, ...(c.removed ? { removed: true } : {}), answered, missing: total - answered };
+    const [{ answered, of }] = await db.select({ answered: sql<number>`count(*) filter (where ${answeredExpr})::int`, of: count() }).from(S).where(where);
+    const base = { key: c.key, label: c.label, kind: c.kind, type: c.type, page: c.page, ...(c.removed ? { removed: true } : {}), answered, missing: of - answered };
     const label = (v: string) => c.options?.find((o) => o.value === v)?.label.replace(/ \(old option\)$/, '') ?? v;
     if (c.kind === 'choice' || c.kind === 'multi' || c.kind === 'bool') {
       const rows = c.kind === 'multi'
@@ -69,39 +85,45 @@ export async function callAnalytics(db: DB, callId: string, raw: unknown) {
       // every option shows, in the form's order, even with no answer; then answers that are not an option ("Other")
       const opts = c.kind === 'bool' ? [{ value: 'true', label: 'Yes' }, { value: 'false', label: 'No' }] : (c.options ?? []);
       const buckets: Bucket[] = opts.map((o) => ({ value: o.value, label: c.kind === 'bool' ? o.label : label(o.value), n: counted.get(o.value) ?? 0 }));
-      const others = [...counted].filter(([v]) => !opts.some((o) => o.value === v)).sort((x, y) => y[1] - x[1]);
+      const reach = new RegExp(PERSONAL_VALUE);   // an “Other” answer that is an email address or a phone number is counted, not shown
+      const hidden = [...counted].filter(([v]) => !opts.some((o) => o.value === v) && reach.test(v.trim())).reduce((x, [, n]) => x + n, 0);
+      const others = [...counted].filter(([v]) => !opts.some((o) => o.value === v) && !reach.test(v.trim())).sort((x, y) => y[1] - x[1]);
       for (const [v, n] of others.slice(0, 12)) buckets.push({ value: v, label: v, n });
-      questions.push({ ...base, chart: 'bars', multi: c.kind === 'multi', buckets, other: others.slice(12).reduce((s, [, n]) => s + n, 0) });
+      questions.push({ ...base, chart: 'bars', multi: c.kind === 'multi', buckets, other: others.slice(12).reduce((s, [, n]) => s + n, hidden) });
     } else if (c.kind === 'number') {
       const N = sql`(case when jsonb_typeof(${A}) = 'number' then (${T})::numeric end)`;
       const [st] = await db.select({ min: sql<number | null>`min(${N})::float`, max: sql<number | null>`max(${N})::float`, mean: sql<number | null>`avg(${N})::float`,
         median: sql<number | null>`percentile_cont(0.5) within group (order by ${N})::float` }).from(S).where(and(where, sql`${N} is not null`));
       const bins: { from: number; to: number; n: number }[] = [];
-      if (st.min !== null && st.max !== null) {
-        const ints = await db.select({ ok: sql<boolean>`bool_and(${N} = trunc(${N}))` }).from(S).where(and(where, sql`${N} is not null`));
-        const span = st.max - st.min;
+      const inRange = facets ? here : where;
+      const [range] = facets ? await db.select({ min: sql<number | null>`min(${N})::float`, max: sql<number | null>`max(${N})::float` }).from(S).where(and(here, sql`${N} is not null`)) : [st];
+      if (range.min !== null && range.max !== null) {
+        const ints = await db.select({ ok: sql<boolean>`bool_and(${N} = trunc(${N}))` }).from(S).where(and(inRange, sql`${N} is not null`));
+        const lo = range.min, span = range.max - lo;
         // whole numbers over a small range get one bar per value (ages); otherwise ten equal bins
         const step = ints[0].ok && span <= 30 ? 1 : span === 0 ? 1 : span / 10;
         const nb = ints[0].ok && span <= 30 ? span + 1 : span === 0 ? 1 : 10;
-        const idx = sql`least(${nb - 1}, floor((${N} - ${st.min}) / ${step})::int)`;
+        const idx = sql`least(${nb - 1}, floor((${N} - ${lo}) / ${step})::int)`;
         const rows = await db.select({ i: sql<number>`${idx}`, n: sql<number>`count(*)::int` }).from(S).where(and(where, sql`${N} is not null`)).groupBy(sql`1`);
-        for (let i = 0; i < nb; i++) bins.push({ from: +(st.min + i * step).toFixed(4), to: +(ints[0].ok && span <= 30 ? st.min + i : st.min + (i + 1) * step).toFixed(4), n: rows.find((r) => r.i === i)?.n ?? 0 });
+        for (let i = 0; i < nb; i++) bins.push({ from: +(lo + i * step).toFixed(4), to: +(ints[0].ok && span <= 30 ? lo + i : lo + (i + 1) * step).toFixed(4), n: rows.find((r) => r.i === i)?.n ?? 0 });
       }
       questions.push({ ...base, chart: 'histogram', ...st, bins });
     } else if (c.kind === 'date') {
       const M = sql<string>`substr(${T}, 1, 7)`;
       const rows = await db.select({ m: M, n: sql<number>`count(*)::int` }).from(S).where(and(where, sql`${T} ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'`)).groupBy(sql`1`).orderBy(sql`1`);
       questions.push({ ...base, chart: 'months', months: rows.map((r) => ({ month: r.m, n: r.n })) });
-    } else if (c.kind === 'text' && c.type !== 'long_text' && c.type !== 'email' && c.type !== 'phone' && !/(^|_)(full_name|name|contact_name)$/.test(c.key)) {
-      // short answers such as a city: the most frequent ones (case and spaces ignored); never names, emails or phones
+    } else if (c.kind === 'text' && c.type !== 'long_text') {
+      // short answers such as a city: the most frequent ones (case and spaces ignored), never an address or a number to reach someone
       const V = sql<string>`initcap(lower(trim(${T})))`;
-      const rows = await db.select({ v: V, n: sql<number>`count(*)::int` }).from(S).where(and(where, answeredExpr)).groupBy(sql`1`).orderBy(sql`count(*) desc`, sql`1`).limit(12);
-      const [{ d }] = await db.select({ d: sql<number>`count(distinct lower(trim(${T})))::int` }).from(S).where(and(where, answeredExpr));
-      questions.push({ ...base, chart: 'top', top: rows.map((r) => ({ value: r.v, n: r.n })), distinct: d });
+      const shown = and(answeredExpr, sql`trim(${T}) !~ ${PERSONAL_VALUE}`);
+      const rows = await db.select({ v: V, n: sql<number>`count(*)::int` }).from(S).where(and(facets ? here : where, shown)).groupBy(sql`1`).orderBy(sql`count(*) desc`, sql`1`).limit(12);
+      const now = new Map(facets && rows.length ? (await db.select({ v: V, n: sql<number>`count(*)::int` }).from(S).where(and(where, shown, inArray(V, rows.map((r) => r.v)))).groupBy(sql`1`)).map((r) => [r.v, r.n] as const) : []);
+      const [{ d }] = await db.select({ d: sql<number>`count(distinct lower(trim(${T})))::int` }).from(S).where(and(facets ? here : where, shown));
+      questions.push({ ...base, chart: 'top', top: rows.map((r) => ({ value: r.v, n: facets ? now.get(r.v) ?? 0 : r.n })), distinct: d });
     } else questions.push({ ...base, chart: 'count' });
   }
   return { total, everyone, drafts, byStatus, byEligibility, byLang, perDay, decided, acceptance: decided ? (byStatus.selected ?? 0) / decided : null,
-    score: { mean: score.mean, n: score.n }, timeZone: call.timeZone, questions };
+    score: { mean: score.mean, n: score.n }, timeZone: call.timeZone, todo, personal, questions };
 }
 
 // ---------------------------------------------------------------- Applications overview (all calls)
@@ -228,7 +250,7 @@ async function scoped(db: DB, callId: string, raw: Record<string, unknown>) {
   if (b.data.statuses.length) scope.push(inArray(S.status, b.data.statuses));
   return { cols, where: and(...scope)! };
 }
-const splittable = (c: Column) => !c.system && !c.sensitive && (c.kind === 'choice' || c.kind === 'multi' || c.kind === 'bool');
+const splittable = (c: Column) => !c.system && !c.sensitive && !c.personal && (c.kind === 'choice' || c.kind === 'multi' || c.kind === 'bool');
 /** Each answer of one question as a row: a one-answer question gives one, several answers give several, none gives none. */
 const each = (key: string) => { const A = sql`(${S.answers} -> ${key})`; return sql`jsonb_array_elements_text(case when jsonb_typeof(${A}) = 'array' then ${A} when ${A} is null or ${A} = 'null'::jsonb or ${A} = '""'::jsonb then '[]'::jsonb else jsonb_build_array(${A}) end)`; };
 const valuesOf = (c: Column) => (c.kind === 'bool' ? [{ value: 'true', label: 'Yes' }, { value: 'false', label: 'No' }] : (c.options ?? []).map((o) => ({ value: o.value, label: o.label.replace(/ \(old option\)$/, '') })));
@@ -246,18 +268,19 @@ export async function callCross(db: DB, callId: string, raw: unknown) {
   return { a: { key: A.key, label: A.label, values: extend(A, rows.map((x) => x.a)) }, b: { key: B.key, label: B.label, values: extend(B, rows.map((x) => x.b)) }, cells: rows };
 }
 
-/** A page of written answers to one question (newest first), over the applications the filter selects; never sensitive ones. */
+/** A page of written answers to one question (newest first), over the applications the filter selects; never sensitive or personal ones,
+ *  and never whose they are: the reference opens the application. */
 export async function callAnswers(db: DB, callId: string, raw: unknown) {
   const r = z.object({ key: z.string().max(120), offset: z.number().int().min(0).max(100000).default(0), search: z.string().trim().max(200).default('') }).passthrough().safeParse(raw ?? {});
   if (!r.success) throw new AppError(422, 'Choose a question.');
   const { cols, where } = await scoped(db, callId, r.data as Record<string, unknown>);
   const c = cols.find((x) => x.key === r.data.key);
-  if (!c || c.system || c.sensitive || c.kind !== 'text') throw new AppError(422, 'Only written answers can be read here.');
+  if (!c || c.system || c.sensitive || c.personal || c.kind !== 'text') throw new AppError(422, 'Only written answers can be read here.');
   const T = sql`trim(${S.answers} ->> ${c.key})`;
   const like = r.data.search ? `%${r.data.search.toLowerCase().replace(/[\\%_]/g, (m) => `\\${m}`)}%` : null;
   const w = and(where, sql`${T} <> ''`, like ? sql`lower(${T}) like ${like}` : undefined);
   const [{ n }] = await db.select({ n: count() }).from(S).where(w);
-  const rows = await db.select({ id: S.id, reference: S.reference, name: S.applicantName, text: sql<string>`${T}`, submittedAt: S.submittedAt }).from(S).where(w)
+  const rows = await db.select({ id: S.id, reference: S.reference, lang: S.lang, text: sql<string>`${T}`, submittedAt: S.submittedAt }).from(S).where(w)
     .orderBy(sql`${S.submittedAt} desc`, S.id).limit(50).offset(r.data.offset);
   return { key: c.key, label: c.label, total: n, offset: r.data.offset, rows };
 }

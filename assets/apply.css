@@ -333,6 +333,8 @@ select.ap-input { cursor: pointer; }
 .ap-resume-f .ap-label { flex-basis: 100%; }
 .ap-resume-f .ap-input { flex: 1 1 220px; width: auto; }
 .ap-resume-in { margin: 16px 20px 0; border-radius: 16px; background: var(--ac-soft); }
+.ap-resume-in .ap-resume-f .ap-input { flex: 1 1 160px; min-width: 0; }
+@media (max-width: 767px) { .ap-resume-in { margin-inline: 12px; } .ap-resume-in > :not(summary) { margin-inline: 16px; } .ap-resume-in summary { padding-inline: 16px; } }
 .ap-remind { flex-basis: 100%; display: flex; align-items: flex-start; gap: 10px; min-height: 44px; padding-block: 6px; font-size: 15px; line-height: 1.5; cursor: pointer; }
 .ap-remind input { flex: none; width: 20px; height: 20px; margin-top: 2px; }
 .ap-left { margin: 0; font-size: 13px; font-weight: 600; color: var(--ac-ink); }

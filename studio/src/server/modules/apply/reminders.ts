@@ -36,9 +36,13 @@ const TEXT: Record<Lng, { subject: string; heading: string; body: string; button
 /** Whether a reminder can still be promised for this call. */
 export const canRemind = (c: { closesAt: Date | null }, now: Date) => !!c.closesAt && c.closesAt.getTime() - now.getTime() > REMIND_CUTOFF;
 
-export async function setReminder(db: DB, draftId: string, email: string, now: Date) {
+/** Keeps the draft at least until the deadline: a promised reminder must find it (drafts otherwise go after 30 days). */
+const keepUntil = (db: DB, draftId: string, at: Date) => db.update(applyDrafts).set({ expiresAt: at }).where(and(eq(applyDrafts.id, draftId), eq(applyDrafts.status, 'active'), lt(applyDrafts.expiresAt, at)));
+
+export async function setReminder(db: DB, draftId: string, email: string, now: Date, closesAt: Date) {
   const row = { email: email.trim().toLowerCase(), consentAt: now, attempts: 0, triedAt: null };
   await db.insert(applyReminders).values({ draftId, ...row }).onConflictDoUpdate({ target: applyReminders.draftId, set: row });
+  await keepUntil(db, draftId, closesAt);
 }
 export const clearReminder = (db: DB, draftId: string) => db.delete(applyReminders).where(eq(applyReminders.draftId, draftId));
 export const hasReminder = async (db: DB, draftId: string) => (await db.select({ id: applyReminders.draftId }).from(applyReminders).where(eq(applyReminders.draftId, draftId))).length > 0;
@@ -51,6 +55,7 @@ export async function runReminders(db: DB, cfg: Config, now = new Date()) {
   for (const { r, c, status, lang, expiresAt } of rows) {
     const state = publicState(c, now);
     if (status !== 'active' || expiresAt <= now || state === 'closed' || state === null) { await clearReminder(db, r.draftId); continue; }
+    if (c.closesAt && expiresAt < c.closesAt) await keepUntil(db, r.draftId, c.closesAt);   // also when the deadline was moved later
     const left = c.closesAt ? c.closesAt.getTime() - now.getTime() : Infinity;
     const hour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: c.timeZone, hour: '2-digit', hourCycle: 'h23' }).format(now));
     if (state !== 'open' || left > WINDOW || now.getTime() - r.consentAt.getTime() < SETTLE || hour < 8 || hour >= 20 || r.attempts >= TRIES || tried >= PER_TICK) continue;

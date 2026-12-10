@@ -20,6 +20,8 @@ import { canRemind, clearReminder, hasReminder, setReminder } from './reminders.
 const DRAFT_DAYS = 30;
 export const RESUME_HOURS = 72;
 const LIMIT = { draftsPerIpHour: 20, linksPerDraftHour: 3, linksPerIpHour: 10 };
+/** 30 days from now, or the draft's own date when that is later (kept until the deadline for a reminder). */
+const laterOf = (now: Date) => sql`greatest(${applyDrafts.expiresAt}, ${new Date(now.getTime() + DRAFT_DAYS * 864e5).toISOString()}::timestamptz)`;
 export const sha = (v: string) => createHash('sha256').update(v).digest('hex');
 const hashIp = (cfg: Config, ip: string | null) => (ip ? sha(`${ipSalt(cfg)}:apply:${ip}`) : null);
 const EMAIL = /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[a-z]{2,}$/i;
@@ -185,7 +187,7 @@ export async function saveDraft(db: DB, d: Draft, raw: unknown, now = new Date()
   const files = new Map((await db.select().from(applyFiles).where(eq(applyFiles.draftId, d.id))).map((f) => [f.id, fileRef(f)]));
   const answers = sanitizeAnswers(def, b.data.answers, files);
   const page = b.data.page && (b.data.page === 'review' || def.pages.some((p) => p.id === b.data.page)) ? b.data.page : null;
-  const [u] = await db.update(applyDrafts).set({ answers: answers as Record<string, unknown>, page, lang: b.data.lang ?? d.lang, rev: sql`${applyDrafts.rev} + 1`, updatedAt: now, ...(d.status === 'active' ? { expiresAt: new Date(now.getTime() + DRAFT_DAYS * 864e5) } : {}) })
+  const [u] = await db.update(applyDrafts).set({ answers: answers as Record<string, unknown>, page, lang: b.data.lang ?? d.lang, rev: sql`${applyDrafts.rev} + 1`, updatedAt: now, ...(d.status === 'active' ? { expiresAt: laterOf(now) } : {}) })
     .where(and(eq(applyDrafts.id, d.id), eq(applyDrafts.rev, b.data.rev), inArray(applyDrafts.status, ['active', 'editing']))).returning({ rev: applyDrafts.rev, updatedAt: applyDrafts.updatedAt });
   if (!u) throw new AppError(409, 'This application was changed in another window or device. Reload to continue with the latest answers.', [{ path: 'rev', message: 'stale' }]);
   return { rev: u.rev, savedAt: u.updatedAt, answers };
@@ -226,6 +228,35 @@ export async function deleteFile(db: DB, cfg: Config, d: Draft, fileId: string, 
 }
 
 // ---------------------------------------------------------------- Resume links
+type LinkText = { subject: string; heading: string; preheader: string; body: string; button: string };
+/** {t} the call, {r} the reference, {h} the hours it works, {u} the address. */
+const LINK_TEXT: Record<'resume' | 'edit', Record<'en' | 'fr' | 'ar', LinkText>> = {
+  resume: {
+    en: { subject: 'Continue your application: {t}', heading: 'Continue your application', preheader: 'A link to continue your application for {t}', button: 'Continue my application',
+      body: 'You asked for a link to continue your application for “{t}”, on this or another device.\n\nThe link works once, for {h} hours. Your answers are not in this email: they stay in your saved application.\n\nIf the button does not work, copy this address into your browser:\n{u}\n\nIf you did not ask for this, you can ignore this email.' },
+    fr: { subject: 'Continuez votre candidature : {t}', heading: 'Continuez votre candidature', preheader: 'Un lien pour continuer votre candidature à {t}', button: 'Continuer ma candidature',
+      body: 'Vous avez demandé un lien pour continuer votre candidature à « {t} », sur cet appareil ou un autre.\n\nLe lien est valable une fois, pendant {h} heures. Vos réponses ne figurent pas dans cet e-mail : elles restent dans votre candidature enregistrée.\n\nSi le bouton ne fonctionne pas, copiez cette adresse dans votre navigateur :\n{u}\n\nSi vous n’avez rien demandé, vous pouvez ignorer cet e-mail.' },
+    ar: { subject: 'تابع طلبك: {t}', heading: 'تابع طلبك', preheader: 'رابط لمتابعة طلبك إلى {t}', button: 'متابعة طلبي',
+      body: 'طلبت رابطًا لمتابعة طلبك إلى «{t}» من هذا الجهاز أو من جهاز آخر.\n\nالرابط صالح مرة واحدة لمدة {h} ساعة. إجاباتك غير موجودة في هذه الرسالة، فهي محفوظة في طلبك.\n\nإذا لم يعمل الزر، انسخ هذا العنوان في متصفحك:\n{u}\n\nإذا لم تطلب ذلك، يمكنك تجاهل هذه الرسالة.' },
+  },
+  edit: {
+    en: { subject: 'Change your application: {t}', heading: 'Change your application', preheader: 'A link to change your application {r}', button: 'Change my application',
+      body: 'You asked to change your application {r} for “{t}”.\n\nThe link works once, for {h} hours, and only until the deadline. Your application stays as it is until you submit your changes.\n\nIf the button does not work, copy this address into your browser:\n{u}\n\nIf you did not ask for this, you can ignore this email: nothing changes.' },
+    fr: { subject: 'Modifiez votre candidature : {t}', heading: 'Modifiez votre candidature', preheader: 'Un lien pour modifier votre candidature {r}', button: 'Modifier ma candidature',
+      body: 'Vous avez demandé à modifier votre candidature {r} à « {t} ».\n\nLe lien est valable une fois, pendant {h} heures, et seulement jusqu’à la date limite. Votre candidature reste telle quelle tant que vous n’avez pas envoyé vos modifications.\n\nSi le bouton ne fonctionne pas, copiez cette adresse dans votre navigateur :\n{u}\n\nSi vous n’avez rien demandé, vous pouvez ignorer cet e-mail : rien ne change.' },
+    ar: { subject: 'عدّل طلبك: {t}', heading: 'عدّل طلبك', preheader: 'رابط لتعديل طلبك {r}', button: 'تعديل طلبي',
+      body: 'طلبت تعديل طلبك {r} إلى «{t}».\n\nالرابط صالح مرة واحدة لمدة {h} ساعة، وحتى آخر أجل فقط. يبقى طلبك كما هو إلى أن ترسل التعديلات.\n\nإذا لم يعمل الزر، انسخ هذا العنوان في متصفحك:\n{u}\n\nإذا لم تطلب ذلك، يمكنك تجاهل هذه الرسالة: لن يتغير شيء.' },
+  },
+};
+/** A link email in the applicant's language. */
+function linkEmail(kind: 'resume' | 'edit', lang: string, title: string, url: string, reference = '') {
+  const l = lang === 'fr' || lang === 'ar' ? lang : 'en', x = LINK_TEXT[kind][l];
+  const vars: Record<string, string> = { t: title, r: reference, h: String(RESUME_HOURS), u: url };
+  const fill = (v: string) => v.replace(/\{([trhu])\}/g, (_, k: string) => vars[k]);
+  const line = (v: string, max: number) => fill(v).replace(/[\r\n]+/g, ' ').slice(0, max);
+  return { lang: l as 'en' | 'fr' | 'ar', subject: line(x.subject, 180), heading: x.heading, preheader: line(x.preheader, 140), body: fill(x.body), button: { label: x.button, url } };
+}
+
 /** Emails a single-use link (72 h) that reopens this draft on another device. The email never contains answers. */
 export async function sendResumeLink(db: DB, cfg: Config, d: Draft, raw: unknown, ip: string | null, now = new Date()) {
   const b = z.object({ email: z.string().trim().max(160), remind: z.boolean().optional() }).strict().safeParse(raw);
@@ -239,14 +270,12 @@ export async function sendResumeLink(db: DB, cfg: Config, d: Draft, raw: unknown
   const raw32 = randomBytes(32).toString('base64url');
   const [tok] = await db.insert(applyResumeTokens).values({ draftId: d.id, tokenHash: sha(raw32), ipHash, expiresAt: new Date(now.getTime() + RESUME_HOURS * 3600_000) }).returning();
   const url = `${cfg.publicSiteUrl.replace(/\/?$/, '/')}apply-${c.slug}.html#resume=${raw32}`;
-  const subject = `Continue your application: ${c.title}`.replace(/[\r\n]+/g, ' ').slice(0, 180);
-  const msg = await compose(db, { subject, heading: 'Continue your application', preheader: `A link to continue your application for ${c.title}`.slice(0, 140),
-    body: `You asked for a link to continue your application for “${c.title}” on another device.\n\nThe link works once, for ${RESUME_HOURS} hours. Your answers are not in this email: they stay in your saved application.\n\nIf the button does not work, copy this address into your browser:\n${url}\n\nIf you did not ask for this, you can ignore this email.`,
-    button: { label: 'Continue my application', url } });
+  const { subject, ...content } = linkEmail('resume', d.lang, c.title, url);
+  const msg = await compose(db, { subject, ...content });
   try { await deliver(cfg, { to: b.data.email, subject, ...msg }); }
   catch (e) { await db.delete(applyResumeTokens).where(eq(applyResumeTokens.id, tok.id)); throw e; }
   // the optional deadline reminder: kept only once this email was accepted; unticking the box takes it back
-  if (b.data.remind === true && d.status === 'active' && publicState(c, now) === 'open' && canRemind(c, now)) await setReminder(db, d.id, b.data.email, now);
+  if (b.data.remind === true && d.status === 'active' && publicState(c, now) === 'open' && canRemind(c, now)) await setReminder(db, d.id, b.data.email, now, c.closesAt!);
   else if (b.data.remind === false) await clearReminder(db, d.id);
   await audit(db, null, 'apply.resume_link', { type: 'apply_draft', id: d.id }, `Resume link sent for ${c.reference}`);   // never the address
   return { ok: true, expiresInHours: RESUME_HOURS };
@@ -271,7 +300,7 @@ export async function resumeDraft(db: DB, raw: unknown, now = new Date()) {
     [d] = await db.update(applyDrafts).set({ secretHash: sha(secret), status: 'editing', answers: cur.status === 'editing' ? cur.answers : s.answers, page: null, rev: sql`${applyDrafts.rev} + 1`, updatedAt: now, expiresAt: until })
       .where(eq(applyDrafts.id, cur.id)).returning();
   } else if (t.purpose !== 'edit') {
-    [d] = await db.update(applyDrafts).set({ secretHash: sha(secret), updatedAt: now }).where(and(eq(applyDrafts.id, t.draftId), eq(applyDrafts.status, 'active'), gte(applyDrafts.expiresAt, now))).returning();
+    [d] = await db.update(applyDrafts).set({ secretHash: sha(secret), updatedAt: now, expiresAt: laterOf(now) }).where(and(eq(applyDrafts.id, t.draftId), eq(applyDrafts.status, 'active'), gte(applyDrafts.expiresAt, now))).returning();
   }
   if (!d) throw fail;
   // every other link for this draft stops working too
@@ -302,10 +331,8 @@ export async function sendEditLink(db: DB, cfg: Config, slug: string, raw: unkno
   const raw32 = randomBytes(32).toString('base64url');
   const [tok] = await db.insert(applyResumeTokens).values({ draftId: s.draftId, tokenHash: sha(raw32), purpose: 'edit', ipHash, expiresAt: new Date(now.getTime() + RESUME_HOURS * 3600_000) }).returning();
   const url = `${cfg.publicSiteUrl.replace(/\/?$/, '/')}apply-${c.slug}.html#resume=${raw32}`;
-  const subject = `Change your application: ${c.title}`.replace(/[\r\n]+/g, ' ').slice(0, 180);
-  const msg = await compose(db, { subject, heading: 'Change your application', preheader: `A link to change your application ${s.reference}`.slice(0, 140),
-    body: `You asked to change your application ${s.reference} for “${c.title}”.\n\nThe link works once, for ${RESUME_HOURS} hours, and only until the deadline. Your application stays as it is until you submit your changes.\n\nIf the button does not work, copy this address into your browser:\n${url}\n\nIf you did not ask for this, you can ignore this email: nothing changes.`,
-    button: { label: 'Change my application', url } });
+  const { subject, ...content } = linkEmail('edit', s.lang, c.title, url, s.reference);
+  const msg = await compose(db, { subject, ...content });
   try { await deliver(cfg, { to: s.applicantEmail, subject, ...msg }); }
   catch (e) { await db.delete(applyResumeTokens).where(eq(applyResumeTokens.id, tok.id)); throw e; }
   await audit(db, null, 'apply.edit_link', { type: 'apply_submission', id: s.id }, `Change link sent for ${s.reference}`);   // never the address
@@ -376,7 +403,8 @@ export async function submitDraft(db: DB, cfg: Config, d0: Draft, raw: unknown, 
       .map((f) => ({ field: f.id, label: t(f.label), text: t(f.config?.text), at: now.toISOString() }));
     const who = applicantOf(def, kept);
     await assertNewEmail(t2, c, who.email);
-    const [{ n }] = await t2.select({ n: count() }).from(applySubmissions).where(eq(applySubmissions.callId, c.id));
+    // the next number after the highest one given, not a count: an erased application must not make two share a number
+    const [{ n }] = await t2.select({ n: sql<number>`coalesce(max(substring(${applySubmissions.reference} from '[0-9]+$')::int), 0)::int` }).from(applySubmissions).where(eq(applySubmissions.callId, c.id));
     const reference = `${c.reference}-${String(n + 1).padStart(4, '0')}`;
     const [s] = await t2.insert(applySubmissions).values({
       callId: c.id, versionId: v.id, draftId: d.id, reference, idempotencyKey: key, answers: kept as Record<string, unknown>,

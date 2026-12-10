@@ -336,7 +336,7 @@ function Evaluation({ d, onDone }: { d: Detail; onDone: (m: string) => void }) {
   const [rows, setRows] = useState<Review[] | null>(null); const [pool, setPool] = useState<{ id: string; name: string; email: string }[]>([]); const [pick, setPick] = useState(''); const [busy, setBusy] = useState(false);
   const [rubric, setRubric] = useState<boolean | null>(null);
   const load = useCallback(() => api<Review[]>(`/apply/submissions/${d.id}/reviews`).then(setRows).catch(() => setRows([])), [d.id]);
-  useEffect(() => { void load(); api('/apply/reviewers').then(setPool).catch(() => {}); api(`/apply/calls/${d.call.id}/rubric`).then((r) => setRubric(!!r.publishedVersionId)).catch(() => setRubric(null)); }, [load]);
+  useEffect(() => { void load(); api(`/apply/reviewers?call=${d.call.id}`).then(setPool).catch(() => {}); api(`/apply/calls/${d.call.id}/rubric`).then((r) => setRubric(!!r.publishedVersionId)).catch(() => setRubric(null)); }, [load]);
   const assigned = new Set((rows ?? []).map((r) => r.reviewer));
   async function assign() { setBusy(true); try { const r = await post<{ created: number }>(`/apply/calls/${d.call.id}/assignments`, { submissionIds: [d.id], reviewerIds: [pick] }); setPick(''); await load(); onDone(r.created ? 'Reviewer assigned' : 'Already assigned'); } catch (e) { toast(errText(e), true); } finally { setBusy(false); } }
   async function remove(id: string) { setBusy(true); try { await del(`/apply/assignments/${id}`); await load(); onDone('Assignment removed'); } catch (e) { toast(errText(e), true); } finally { setBusy(false); } }
@@ -347,7 +347,7 @@ function Evaluation({ d, onDone }: { d: Detail; onDone: (m: string) => void }) {
       {rubric === false && <div className="notice n-info"><div>Publish this call’s scoring rubric before assigning reviewers: <Link to={`/studio/apply/calls/${d.call.id}/reviews?tab=rubric`}>open the rubric</Link>.</div></div>}
       {rows.length ? <ul className="adr-revs">{rows.map((r) => <li key={r.assignmentId}><b>{r.reviewer}</b>
         <span>{r.status === 'conflict' ? <span className="stb stb-red stb-sm"><span>Conflict of interest</span></span> : r.reviewStatus === 'final' ? <span className="stb stb-green stb-sm"><span>Final · {pts(r.totalBp)} / 100</span></span> : r.reviewStatus === 'draft' ? <span className="stb stb-violet stb-sm"><span>Draft</span></span> : <span className="stb stb-neutral stb-sm"><span>Not started</span></span>}</span>
-        {r.reviewStatus !== 'final' && <button type="button" className="btn btn-sm btn-ghost" disabled={busy} onClick={() => remove(r.assignmentId)}>Remove</button>}</li>)}</ul> : <p className="muted">No reviewer assigned yet.</p>}
+        {r.reviewStatus !== 'final' && r.status !== 'conflict' && <button type="button" className="btn btn-sm btn-ghost" disabled={busy} onClick={() => remove(r.assignmentId)}>Remove</button>}</li>)}</ul> : <p className="muted">No reviewer assigned yet.</p>}
       {rubric !== false && <div className="ap-row"><select className="select" value={pick} onChange={(e) => setPick(e.target.value)} aria-label="Reviewer"><option value="">Choose a reviewer…</option>{pool.filter((p) => !assigned.has(p.name)).map((p) => <option key={p.id} value={p.id}>{p.name} · {p.email}</option>)}</select>
         <button type="button" className="btn btn-sm" disabled={!pick || busy} onClick={assign}>Assign</button></div>}
     </section>

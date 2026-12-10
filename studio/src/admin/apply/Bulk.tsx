@@ -91,7 +91,7 @@ function BulkDialog({ kind, to, rows, onClose, onDone }: { kind: Kind; to: strin
   const [result, setResult] = useState<'eligible' | 'needs_review' | 'ineligible'>('eligible');
   const [pool, setPool] = useState<{ id: string; name: string; email: string }[]>([]); const [revs, setRevs] = useState<Set<string>>(new Set());
   const [report, setReport] = useState<string[] | null>(null);
-  useEffect(() => { if (kind === 'assign') api('/apply/reviewers').then(setPool).catch(() => {}); }, [kind]);
+  useEffect(() => { if (kind === 'assign') api(`/apply/reviewers${new Set(rows.map((r) => r.callId)).size === 1 ? `?call=${rows[0].callId}` : ''}`).then(setPool).catch(() => {}); }, [kind]);
   const calls = byCall(ok);
   const needsReason = kind === 'review' || kind === 'shortlist' || kind === 'eligibility' || kind === 'withdraw' || kind === 'move' || kind === 'decide';
   const ready = Number(count) === ok.length && ok.length > 0 && (!needsReason || reason.trim().length >= 3)

@@ -16,6 +16,7 @@ import { STAGES } from './stages.ts';
 import { applicantField, type FormDef } from './engine.ts';
 import { autoStageEmail } from './messages.ts';
 import { within } from './access.ts';
+import { startedDraft } from './drafts.ts';
 
 type Me = NonNullable<Actor>;
 type Status = (typeof APPLICATION_STATUSES)[number];
@@ -86,14 +87,14 @@ export async function submissionCounts(db: DB, callId?: string, calls: string[] 
   const [{ deleted }] = await db.select({ deleted: count() }).from(applySubmissions).where(and(isNotNull(applySubmissions.deletedAt), callId ? eq(applySubmissions.callId, callId) : undefined, within(applySubmissions.callId, calls)));
   const byStatus = await db.select({ k: applySubmissions.status, n: count() }).from(applySubmissions).where(w).groupBy(applySubmissions.status);
   const byElig = await db.select({ k: applySubmissions.eligibility, n: count() }).from(applySubmissions).where(w).groupBy(applySubmissions.eligibility);
-  const [{ drafts }] = await db.select({ drafts: count() }).from(applyDrafts).where(and(eq(applyDrafts.status, 'active'), callId ? eq(applyDrafts.callId, callId) : undefined, within(applyDrafts.callId, calls)));
+  const [{ drafts }] = await db.select({ drafts: count() }).from(applyDrafts).where(and(startedDraft(), callId ? eq(applyDrafts.callId, callId) : undefined, within(applyDrafts.callId, calls)));
   return { status: Object.fromEntries(byStatus.map((r) => [r.k, r.n])), eligibility: Object.fromEntries(byElig.map((r) => [r.k, r.n])), drafts, deleted, total: byStatus.reduce((s, r) => s + r.n, 0) };
 }
 
 /** Applications per call and status, and drafts in progress per call: the Applicants table. Counts only, no personal data. */
 export async function countsByCall(db: DB, calls: string[] | null = null) {
   const rows = await db.select({ call: applySubmissions.callId, k: applySubmissions.status, n: count() }).from(applySubmissions).where(and(isNull(applySubmissions.deletedAt), within(applySubmissions.callId, calls))).groupBy(applySubmissions.callId, applySubmissions.status);
-  const drafts = await db.select({ call: applyDrafts.callId, n: count() }).from(applyDrafts).where(and(eq(applyDrafts.status, 'active'), within(applyDrafts.callId, calls))).groupBy(applyDrafts.callId);
+  const drafts = await db.select({ call: applyDrafts.callId, n: count() }).from(applyDrafts).where(and(startedDraft(), within(applyDrafts.callId, calls))).groupBy(applyDrafts.callId);
   const out: Record<string, { status: Record<string, number>; total: number; drafts: number }> = {};
   const of = (id: string) => (out[id] ??= { status: {}, total: 0, drafts: 0 });
   for (const r of rows) { const o = of(r.call); o.status[r.k] = r.n; o.total += r.n; }
@@ -291,6 +292,17 @@ export async function correctApplicant(db: DB, me: Me, id: string, raw: unknown)
   await db.transaction(async (tx) => {
     await tx.update(applySubmissions).set({ answers, ...(changes.name ? { applicantName: changes.name.to } : {}), ...(changes.email ? { applicantEmail: changes.email.to } : {}), updatedAt: new Date() })
       .where(eq(applySubmissions.id, s.id));
+    // an applicant changing their application right now works on a copy: correct it too, or submitting it would bring the
+    // old value back (the new revision makes an open window reload first)
+    const fixed = Object.keys(changes).map((r) => applicantField(def, r as 'name' | 'email' | 'phone')).filter((f) => !!f);
+    if (s.draftId && fixed.length) {
+      const [copy] = await tx.select({ id: applyDrafts.id, answers: applyDrafts.answers }).from(applyDrafts).where(and(eq(applyDrafts.id, s.draftId), eq(applyDrafts.status, 'editing'))).for('update');
+      if (copy) {
+        const next = { ...(copy.answers as Record<string, unknown>) };
+        for (const f of fixed) { if (answers[f.id] === undefined) delete next[f.id]; else next[f.id] = answers[f.id]; }
+        await tx.update(applyDrafts).set({ answers: next, rev: sql`${applyDrafts.rev} + 1` }).where(eq(applyDrafts.id, copy.id));
+      }
+    }
     if (changes.email) await tx.update(applyMessages).set({ toEmail: changes.email.to }).where(and(eq(applyMessages.submissionId, s.id), eq(applyMessages.status, 'queued')));
     await tx.insert(applySubmissionEvents).values({ submissionId: s.id, actorId: me.id, kind: 'corrected', body: b.data.reason, meta: { changes } });
     await audit(tx, me, 'apply.submission.correct', { type: 'apply_submission', id: s.id }, `Corrected the ${fields.join(', ')} of ${s.reference}`, { fields });   // never the values

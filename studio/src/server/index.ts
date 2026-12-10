@@ -9,6 +9,7 @@ import { enqueue } from './modules/jobs/service.ts';
 import { runCallSchedule } from './modules/apply/calls.ts';
 import { purgeExpiredDrafts } from './modules/apply/applicant.ts';
 import { processQueue } from './modules/apply/messages.ts';
+import { runReminders } from './modules/apply/reminders.ts';
 import { syncAll as syncSheets } from './modules/apply/sheets.ts';
 import { runAlerts } from './modules/apply/monitor.ts';
 import { runRetention } from './modules/apply/retention.ts';
@@ -36,6 +37,9 @@ const tick = HEALTH.loop('scheduler', 'The scheduler (scheduled publishing, call
   catch (e) { report(fail, 'application pages')(e); }
   try { const n = await purgeExpiredDrafts(db, cfg); if (n) console.log(`[scheduler] deleted ${n} expired application draft(s)`); }
   catch (e) { report(fail, 'application drafts')(e); }
+  // AFCD Apply: the deadline reminder applicants asked for
+  try { const n = await runReminders(db, cfg); if (n.sent || n.failed) console.log(`[scheduler] deadline reminders sent ${n.sent}, failed ${n.failed}`); if (n.failed) fail(`deadline reminders: ${n.failed} not sent`); }
+  catch (e) { report(fail, 'deadline reminders')(e); }
   // Events move from "upcoming" to "past" when their last day ends (Morocco time): rebuild then. At most every 15 minutes.
   if (Date.now() - lastEventCheck > 15 * 60_000) {
     lastEventCheck = Date.now();

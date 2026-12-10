@@ -25,24 +25,26 @@ describe('apply: where applicants stop', () => {
     const keys = (empty.steps as Step[]).map((s) => s.key);
     expect(keys.at(-1)).toBe('review');
     expect(keys.length).toBeGreaterThanOrEqual(3);
-    const start = async (page: string | null, submit = false) => {
+    const start = async (page: string | null, submit = false, answers: Record<string, unknown> = { full_name: 'Test' }) => {
       let token = '';
       const req = async (method: string, path: string, body?: unknown) => (await h!.app.request(`/apply/v1${path}`, { method, headers: { Origin: SITE, ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) }, body: body !== undefined ? JSON.stringify(body) : undefined })).json() as any;
       token = (await req('POST', '/calls/youth-2099/drafts', {})).token;
-      if (page) await req('PUT', '/drafts/me', { rev: 1, answers: {}, page });
+      if (page) await req('PUT', '/drafts/me', { rev: 1, answers, page });
       if (submit) {
         const [email, vol, avail, why] = ['a@example.org', true, ['saturday'], 'I led a beach clean-up in Agadir with my school.'] as [string, boolean, string[], string];
         await req('PUT', '/drafts/me', { rev: 1, answers: { full_name: 'Test', email, city: 'Ait Ourir', age: 25, motivation: why.padEnd(120, ' and more.'), volunteered: vol, ...(vol ? { volunteer_details: 'Beach clean-up' } : {}), availability: avail, consent_privacy: true, consent_truth: true } });
         await req('POST', '/drafts/me/submit', { idempotencyKey: `key-${Math.random().toString(36).slice(2)}-abcdefgh` });
       }
     };
-    await start(null); await start(null);          // opened the form, never saved a page: first page
+    await start(null); await start(null);          // opened the form and answered nothing: only looked
+    await start(keys[0], false, {});                // saved, still no answer: only looked
+    await start(keys[0]); await start(keys[0]);    // answered something on the first page
     await start(keys[1]);                          // stopped on the second page
     await start('review');                         // at the last step
     await start('gone_page');                      // a page the form no longer has: first page
     await start(null, true);                       // submitted
     const f = (await mgr.get(`/apply/calls/${id}/analytics/funnel`)).body as { started: number; drafts: number; submitted: number; steps: Step[] };
-    expect(f).toMatchObject({ started: 6, drafts: 5, submitted: 1 });
+    expect(f).toMatchObject({ looked: 3, started: 6, drafts: 5, submitted: 1 });
     expect(f.steps[0]).toMatchObject({ reached: 6, here: 3 });
     expect(f.steps[1]).toMatchObject({ reached: 3, here: 1 });
     expect(f.steps.at(-1)).toMatchObject({ key: 'review', label: 'Review & submit', reached: 2, here: 1 });

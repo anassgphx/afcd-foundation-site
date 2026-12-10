@@ -1137,6 +1137,16 @@ export const applyResumeTokens = pgTable('apply_resume_tokens', {
   createdAt: createdAt(),
 }, (t) => [uniqueIndex('apply_resume_tokens_hash_uq').on(t.tokenHash), index('apply_resume_tokens_draft_idx').on(t.draftId, t.createdAt)]);
 
+/** The single deadline reminder an applicant asked for (0050). The row is deleted once sent, once they apply, or when
+ *  the call closes (modules/apply/reminders.ts). */
+export const applyReminders = pgTable('apply_reminders', {
+  draftId: uuid('draft_id').primaryKey().references(() => applyDrafts.id, { onDelete: 'cascade' }),
+  email: text('email').notNull(),
+  consentAt: timestamp('consent_at', { withTimezone: true }).notNull(),
+  attempts: integer('attempts').notNull().default(0),
+  triedAt: timestamp('tried_at', { withTimezone: true }),
+});
+
 // ---------------------------------------------------------------- AFCD Apply: submitted applications (0030)
 // One row per application, written in a single transaction when the applicant submits: the exact form version, the
 // answers the server validated (hidden answers dropped, calculations recomputed), consent texts and times, and the

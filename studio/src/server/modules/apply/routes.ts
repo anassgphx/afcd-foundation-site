@@ -254,6 +254,7 @@ export function registerApplyMessageRoutes(api: Hono<Env>) {
   api.post('/apply/calls/:id/analytics/answers', perm('apply.submission.read'), async (c) => c.json(await callAnswers(c.var.db, c.req.param('id'), await body(c))));
   // the call's report: the dataset for PDF and Word (put together in the browser), or the Excel workbook. Including
   // applicants' answers needs the export permission; every report is recorded in the audit log
+  api.get('/apply/calls/:id/report', perm('apply.submission.read'), async (c) => c.json(await REP.reportCover(c.var.db, c.req.param('id'))));
   api.post('/apply/calls/:id/report', perm('apply.submission.read'), async (c) => {
     const format = c.req.query('format') === 'docx' ? 'docx' : 'pdf';
     const d = await REP.reportData(c.var.db, actor(c), c.req.param('id'), await body(c), can(requireUser(c).role, 'apply.export'));
@@ -263,7 +264,7 @@ export function registerApplyMessageRoutes(api: Hono<Env>) {
   });
   api.post('/apply/calls/:id/report.xlsx', perm('apply.submission.read'), async (c) => {
     const d = await REP.reportData(c.var.db, actor(c), c.req.param('id'), await body(c), can(requireUser(c).role, 'apply.export'));
-    const x = REP.reportXlsx(d);
+    const x = REP.reportXlsx(d, await REP.reportLogos(c.var.cfg, d));
     await REP.recordReport(c.var.db, actor(c), d, 'xlsx');
     c.header('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); c.header('Cache-Control', 'private, no-store'); c.header('X-Content-Type-Options', 'nosniff');
     c.header('Content-Disposition', `attachment; filename="${x.filename}"`);

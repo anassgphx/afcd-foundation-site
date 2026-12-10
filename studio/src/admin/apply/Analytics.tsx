@@ -261,7 +261,7 @@ export function CallAnalytics({ call }: { call: Call }) {
       </div>
     </div>
 
-    {dialog === 'report' && <ReportDialog callId={callId} filter={filter} filterText={filter.all.map(chipText)} onClose={() => setDialog('')} />}
+    {dialog === 'report' && <ReportDialog callId={callId} total={base.everyone} chosen={filtered ? cut?.data.total ?? null : null} filter={filter} filterText={filter.all.map(chipText)} onClose={() => setDialog('')} />}
     {dialog === 'target' && intake?.people && <IntakeSettings callId={callId} d={intake} onClose={() => setDialog('')} onSaved={(x) => { setIntake(x); setDialog(''); }} />}
     {reading && <AnswersPanel callId={callId} filter={filter as Filter} filtered={filtered} list={readable.map((q) => ({ key: q.key, label: q.label }))} at={reading} onAt={setReading} onClose={() => setReading(null)} />}
   </div>;

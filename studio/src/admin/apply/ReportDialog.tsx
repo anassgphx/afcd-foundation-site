@@ -1,27 +1,42 @@
 // AFCD Apply → the "Report" choice on a call's Analytics: PDF, Word or Excel, over the charts' current filter (or every
 // application) and an optional range of submission dates; applicants' answers only for people allowed to export.
-import { useState } from 'react';
-import { post, postDownload, ApiError } from '../api.ts';
-import { Modal, useCan, useToast } from '../ui.tsx';
+// Beside the choices, a small picture of the file: its cover with the AFCD logo and the program's.
+import { useEffect, useState } from 'react';
+import { api, post, postDownload, ApiError } from '../api.ts';
+import { Icon, Modal, useCan, useToast } from '../ui.tsx';
 import { downloadDocx, printReport, type Report } from './reportKit.ts';
 import './report-dialog.css';
 
 type Format = 'pdf' | 'docx' | 'xlsx';
-const FORMATS: { k: Format; label: string; ext: string; help: string }[] = [
-  { k: 'pdf', label: 'PDF', ext: '.pdf', help: 'Cover, contents, page numbers and every chart, ready to print or share. Opens the print dialog: choose “Save as PDF”.' },
-  { k: 'docx', label: 'Word', ext: '.docx', help: 'The same report as an editable Word document. Word asks to update the contents when it opens: answer Yes to fill in the page numbers.' },
-  { k: 'xlsx', label: 'Excel', ext: '.xlsx', help: 'A summary sheet and one sheet per chart, with native Excel charts you can restyle, plus the figures behind them.' },
+type Cover = { title: string; reference: string; program: string | null; logo: { url: string; w: number; h: number } | null };
+const FORMATS: { k: Format; label: string; help: string; next: string; go: string }[] = [
+  { k: 'pdf', label: 'PDF', help: 'To print or share', go: 'Create PDF', next: 'Next, choose “Save as PDF” in the print window.' },
+  { k: 'docx', label: 'Word', help: 'To edit the text', go: 'Download Word', next: 'When Word asks to update the contents, choose Yes.' },
+  { k: 'xlsx', label: 'Excel', help: 'For the numbers and charts', go: 'Download Excel', next: 'One sheet for each chart.' },
 ];
+type Period = 'all' | '7' | '30' | 'dates';
+const PERIODS: [Period, string][] = [['all', 'All dates'], ['7', 'Last 7 days'], ['30', 'Last 30 days'], ['dates', 'Choose dates']];
+const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const back = (n: number) => { const d = new Date(); d.setDate(d.getDate() - n + 1); return iso(d); };
 
-export function ReportDialog({ callId, filter, filterText, onClose }: { callId: string; filter: { all: unknown[] }; filterText: string[]; onClose: () => void }) {
+export function ReportDialog({ callId, total, chosen, filter, filterText, onClose }: {
+  callId: string; /** applications in the call */ total: number; /** those the charts' filter selects */ chosen: number | null;
+  filter: { all: unknown[] }; filterText: string[]; onClose: () => void }) {
   const can = useCan(); const toast = useToast();
   const filtered = filter.all.length > 0;
   const [format, setFormat] = useState<Format>('pdf');
   const [useFilter, setUseFilter] = useState(filtered);
-  const [from, setFrom] = useState(''); const [to, setTo] = useState('');
+  const [period, setPeriod] = useState<Period>('all');
+  const [d1, setD1] = useState(''); const [d2, setD2] = useState('');
   const [answers, setAnswers] = useState(false);
   const [busy, setBusy] = useState(false); const [err, setErr] = useState('');
+  const [cover, setCover] = useState<Cover | null>(null);
+  useEffect(() => { api<Cover>(`/apply/calls/${callId}/report`).then(setCover).catch(() => {}); }, [callId]);
+
+  const from = period === 'dates' ? d1 : period === 'all' ? '' : back(+period), to = period === 'dates' ? d2 : '';
   const bad = !!(from && to && from > to);
+  const f = FORMATS.find((x) => x.k === format)!;
+  const n = useFilter && filtered ? chosen : total;
 
   async function go() {
     setBusy(true); setErr('');
@@ -30,7 +45,7 @@ export function ReportDialog({ callId, filter, filterText, onClose }: { callId: 
       if (format === 'xlsx') { const name = await postDownload(`/apply/calls/${callId}/report.xlsx`, body); toast(`${name} downloaded.${answers ? ' It holds personal data: keep it private.' : ''}`); }
       else {
         const d = await post<Report>(`/apply/calls/${callId}/report?format=${format}`, body);
-        if (format === 'pdf') printReport(d);
+        if (format === 'pdf') await printReport(d);
         else { const name = await downloadDocx(d); toast(`${name} downloaded.${answers ? ' It holds personal data: keep it private.' : ''}`); }
       }
       onClose();
@@ -38,30 +53,60 @@ export function ReportDialog({ callId, filter, filterText, onClose }: { callId: 
   }
 
   return <Modal title="Download a report" onClose={() => !busy && onClose()} footer={<>
+    <p className="rpd-next" aria-live="polite">{f.next}</p>
     <button type="button" className="btn" onClick={onClose} disabled={busy}>Cancel</button>
-    <button type="button" className="btn btn-primary" onClick={go} disabled={busy || bad}>{busy ? 'Preparing…' : format === 'pdf' ? 'Open the PDF' : `Download ${FORMATS.find((f) => f.k === format)!.label}`}</button></>}>
+    <button type="button" className="btn btn-primary rpd-go" onClick={go} disabled={busy || bad} aria-busy={busy}>{busy ? <><i className="rpd-spin" aria-hidden="true" />Preparing…</> : f.go}</button></>}>
     <div className="modal-b rpd">
-      <fieldset className="rpd-formats"><legend>Format</legend>
-        {FORMATS.map((f) => <label key={f.k} className={`rpd-format${format === f.k ? ' on' : ''}`}>
-          <input type="radio" name="rpd-format" value={f.k} checked={format === f.k} onChange={() => setFormat(f.k)} />
-          <span className={`rpd-ic rpd-${f.k}`} aria-hidden="true">{f.ext.slice(1).toUpperCase()}</span>
-          <span className="rpd-txt"><b>{f.label}</b><small>{f.help}</small></span></label>)}
-      </fieldset>
+      <div className="rpd-main">
+        <fieldset><legend>Format</legend>
+          <div className="rpd-formats">{FORMATS.map((x) => <label key={x.k} className="rpd-format">
+            <input type="radio" name="rpd-format" value={x.k} checked={format === x.k} onChange={() => setFormat(x.k)} />
+            <FileIcon k={x.k} /><span><b>{x.label}</b><small>{x.help}</small></span></label>)}</div>
+        </fieldset>
 
-      <fieldset className="rpd-opts"><legend>What it covers</legend>
-        {filtered ? <label className="check"><input type="checkbox" checked={useFilter} onChange={(e) => setUseFilter(e.target.checked)} />
-          <span>Only the applications the charts are filtered on<small className="rpd-sub">{filterText.join(' · ')}</small></span></label>
-          : <p className="rpd-sub">Every application of the call. Filter the charts first to report on part of them.</p>}
-        <div className="row">
-          <label className="field"><span>Submitted from <em>(optional)</em></span><input className="input" type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} /></label>
-          <label className="field"><span>to <em>(optional)</em></span><input className="input" type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} aria-invalid={bad} /></label>
-        </div>
-        {bad && <p className="rpd-err">The start date is after the end date.</p>}
-        {can('apply.export') && <label className="check rpd-answers"><input type="checkbox" checked={answers} onChange={(e) => setAnswers(e.target.checked)} />
-          <span>Include applicants’ answers
-            <small className="rpd-sub">{format === 'xlsx' ? 'Adds an “Applications” sheet (one row per application, one column per question) and the written answers.' : 'Adds the written answers to open questions, with each application’s reference.'} This is personal data: the download is recorded in the audit log. Sensitive questions are never included.</small></span></label>}
-      </fieldset>
-      {err && <div className="notice n-warn" role="alert"><div>{err}</div></div>}
+        {filtered && <fieldset><legend>Applications</legend>
+          <div className="rpd-seg">
+            <label><input type="radio" name="rpd-scope" checked={useFilter} onChange={() => setUseFilter(true)} /><span>Filtered{chosen !== null ? ` (${chosen})` : ''}</span></label>
+            <label><input type="radio" name="rpd-scope" checked={!useFilter} onChange={() => setUseFilter(false)} /><span>All ({total})</span></label></div>
+          {useFilter && <p className="rpd-sub"><bdi>{filterText.join(' · ')}</bdi></p>}
+        </fieldset>}
+
+        <fieldset><legend>Submitted</legend>
+          <div className="rpd-seg">{PERIODS.map(([k, l]) => <label key={k}><input type="radio" name="rpd-period" checked={period === k} onChange={() => setPeriod(k)} /><span>{l}</span></label>)}</div>
+          {period === 'dates' && <div className="rpd-dates">
+            <label className="field"><span>From</span><input className="input" type="date" value={d1} max={d2 || undefined} onChange={(e) => setD1(e.target.value)} aria-invalid={bad} aria-describedby={bad ? 'rpd-bad' : undefined} /></label>
+            <label className="field"><span>To</span><input className="input" type="date" value={d2} min={d1 || undefined} onChange={(e) => setD2(e.target.value)} aria-invalid={bad} aria-describedby={bad ? 'rpd-bad' : undefined} /></label></div>}
+          {bad && <p className="rpd-err" id="rpd-bad" role="alert">The start date is after the end date.</p>}
+        </fieldset>
+
+        {can('apply.export') && <label className="rpd-answers">
+          <span><b>Include applicants’ answers</b><small>{answers ? 'Personal data: keep the file private. This download is recorded in the activity log.' : 'Off: the report shows totals only and names no one.'}</small></span>
+          <input type="checkbox" role="switch" checked={answers} onChange={(e) => setAnswers(e.target.checked)} /></label>}
+        {err && <div className="notice n-warn" role="alert"><div>{err}</div></div>}
+      </div>
+
+      <div className="rpd-side" aria-hidden="true"><Preview format={format} cover={cover} n={n} answers={answers} /></div>
     </div>
   </Modal>;
+}
+
+/** A sheet of paper with a folded corner, in the colour people know the format by. */
+function FileIcon({ k }: { k: Format }) {
+  return <svg className={`rpd-ic rpd-${k}`} width="30" height="36" viewBox="0 0 30 36" aria-hidden="true">
+    <path d="M4 0h15l11 11v21a4 4 0 0 1-4 4H4a4 4 0 0 1-4-4V4a4 4 0 0 1 4-4Z" fill="currentColor" /><path d="M19 0l11 11h-8a3 3 0 0 1-3-3V0Z" fill="#fff" opacity=".4" />
+    {k === 'xlsx' ? <path d="M8 17h14v11H8zM8 22.5h14M15 17v11" fill="none" stroke="#fff" strokeWidth="1.8" /> : k === 'docx' ? <path d="M8 18h14M8 23h14M8 28h9" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" /> : <path d="M9 28v-5M15 28V17M21 28v-8" fill="none" stroke="#fff" strokeWidth="2.6" strokeLinecap="round" />}
+  </svg>;
+}
+
+/** The file's first page, small: both logos, the title, and how many applications it covers. */
+function Preview({ format, cover, n, answers }: { format: Format; cover: Cover | null; n: number | null; answers: boolean }) {
+  const logos = <div className="rpd-logos"><img src="/studio/brand/afcd-logo.png" alt="" width="640" height="133" />
+    {cover?.logo ? <img src={cover.logo.url} alt="" width={cover.logo.w} height={cover.logo.h} /> : cover?.program ? <b>{cover.program}</b> : null}</div>;
+  const count = n === null ? '…' : `${n.toLocaleString('en-GB')} ${n === 1 ? 'application' : 'applications'}`;
+  if (format === 'xlsx') return <div className="rpd-page rpd-xl">{logos}<h3 dir="auto">{cover?.title ?? ' '}</h3>
+    <div className="rpd-grid"><i /><i /><i />{Array.from({ length: 21 }, (_, i) => <span key={i}><em style={{ width: `${[70, 34, 52, 84, 28, 40, 60][i % 7]}%` }} /></span>)}</div>
+    <div className="rpd-bars">{[40, 64, 52, 88, 70, 100, 58].map((x, i) => <u key={i} style={{ height: `${x}%` }} />)}</div></div>;
+  return <div className="rpd-page">{logos}
+    <div className="rpd-hero"><small>Applications report</small><h3 dir="auto">{cover?.title ?? ' '}</h3></div>
+    <div className="rpd-foot"><b>{count}</b>{answers && <span><Icon n="lock" width={11} height={11} />Private</span>}</div></div>;
 }

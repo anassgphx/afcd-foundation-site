@@ -7,6 +7,7 @@ import { z } from 'zod';
 import type { DB } from '../../db/client.ts';
 import type { Config } from '../../config.ts';
 import { applyCalls, applyDrafts, applySubmissions, projects, users, type CallMonitoring } from '../../db/schema.ts';
+import { startedDraft } from './drafts.ts';
 import { AppError } from '../../http.ts';
 import { audit, type Actor } from '../../audit.ts';
 import { can, type Role } from '../../rbac.ts';
@@ -27,7 +28,7 @@ export type IntakeState = 'none' | 'reached' | 'on_track' | 'behind' | 'closed';
 export async function intake(db: DB, call: Call, now = new Date()) {
   const live = and(eq(S.callId, call.id), isNull(S.deletedAt));
   const [{ n: total }] = await db.select({ n: count() }).from(S).where(live);
-  const [{ n: drafts }] = await db.select({ n: count() }).from(applyDrafts).where(and(eq(applyDrafts.callId, call.id), eq(applyDrafts.status, 'active')));
+  const [{ n: drafts }] = await db.select({ n: count() }).from(applyDrafts).where(and(eq(applyDrafts.callId, call.id), startedDraft()));
   const [first] = await db.select({ at: S.submittedAt }).from(S).where(live).orderBy(S.submittedAt).limit(1);
   const since = Math.max(now.getTime() - 7 * DAY, (call.opensAt ?? first?.at ?? now).getTime());
   const windowDays = Math.max(1, (now.getTime() - since) / DAY);

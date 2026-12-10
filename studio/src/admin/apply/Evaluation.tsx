@@ -99,7 +99,7 @@ function Progress({ callId }: { callId: string }) {
   const [p, setP] = useState<Prog | null>(null); const [pool, setPool] = useState<{ id: string; name: string; email: string }[]>([]);
   const [sel, setSel] = useState<Set<string>>(new Set()); const [revs, setRevs] = useState<Set<string>>(new Set()); const [busy, setBusy] = useState(false); const [open, setOpen] = useState(false);
   const load = useCallback(() => api<Prog>(`/apply/calls/${callId}/evaluation`).then(setP).catch((e) => toast(e.message, true)), [callId]);
-  useEffect(() => { void load(); api('/apply/reviewers').then(setPool).catch(() => {}); }, [load]);
+  useEffect(() => { void load(); api(`/apply/reviewers?call=${callId}`).then(setPool).catch(() => {}); }, [load]);
   if (!p) return <Loading />;
   const assignable = p.applications.filter((a) => a.status !== 'withdrawn');
   async function assign() {

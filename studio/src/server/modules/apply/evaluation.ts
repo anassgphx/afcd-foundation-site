@@ -10,8 +10,9 @@ import { applyAssignments, applyCalls, applyFiles, applyFormVersions, applyRevie
 import { AppError } from '../../http.ts';
 import { audit, type Actor } from '../../audit.ts';
 import { can, type Role } from '../../rbac.ts';
-import { allFields, type FormDef } from './engine.ts';
-import { within } from './access.ts';
+import { allFields, applicantField, type FormDef } from './engine.ts';
+import { callScope, within } from './access.ts';
+import { isPersonal } from './personal.ts';
 
 type Me = NonNullable<Actor>;
 const uuid = z.string().uuid();
@@ -118,6 +119,8 @@ export async function assign(db: DB, me: Me, callId: string, raw: unknown) {
   const reviewers = await db.select({ id: users.id, role: users.role, active: users.active, name: users.name }).from(users).where(inArray(users.id, b.data.reviewerIds));
   const bad = reviewers.filter((u) => !u.active || !can(u.role as Role, 'apply.review') && !can(u.role as Role, 'apply.evaluation.manage'));
   if (reviewers.length !== b.data.reviewerIds.length || bad.length) throw new AppError(422, 'Every reviewer must be an active user whose role can review applications.');
+  const outside = await outOfReach(db, callId, reviewers);
+  if (outside.length) throw new AppError(422, `${outside.map((u) => u.name).join(', ')} cannot see this call: their access is limited to other programs (Users & roles).`);
   const subs = await db.select({ id: applySubmissions.id, reference: applySubmissions.reference, status: applySubmissions.status, deletedAt: applySubmissions.deletedAt }).from(applySubmissions).where(and(eq(applySubmissions.callId, callId), inArray(applySubmissions.id, b.data.submissionIds)));
   if (subs.length !== b.data.submissionIds.length) throw new AppError(422, 'Some applications do not belong to this call.');
   if (subs.some((s) => s.status === 'withdrawn')) throw new AppError(409, 'Withdrawn applications are not reviewed.');
@@ -155,6 +158,8 @@ export async function unassign(db: DB, me: Me, assignmentId: string) {
   const [a] = await db.select().from(applyAssignments).where(eq(applyAssignments.id, assignmentId));
   if (!a) throw new AppError(404, 'Assignment not found.');
   if (a.status === 'final') throw new AppError(409, 'This review is final and locked; it cannot be removed.');
+  // the declaration is what keeps this reviewer from being given the application again
+  if (a.status === 'conflict') throw new AppError(409, 'This reviewer declared a conflict of interest: the declaration is kept, so it cannot be removed.');
   await db.delete(applyAssignments).where(eq(applyAssignments.id, a.id));
   await audit(db, me, 'apply.unassign', { type: 'apply_submission', id: a.submissionId }, 'Removed a reviewer assignment', { reviewer: a.reviewerId });
   return { ok: true };
@@ -178,10 +183,20 @@ export async function progress(db: DB, callId: string) {
   return { applications: subs.map((s) => ({ ...s, reviews: as.filter((a) => a.submissionId === s.id).map(({ submissionId: _s, ...a }) => a) })), workload: [...workload.values()].sort((a, b) => a.name.localeCompare(b.name)) };
 }
 
-/** Reviewers who can be assigned (active, with a role that reviews). */
-export async function reviewerPool(db: DB) {
+/** The people who could not open this call's applications: their access is limited to other programs. */
+async function outOfReach<T extends { id: string; role: string }>(db: DB, callId: string, people: T[]) {
+  const out: T[] = [];
+  for (const u of people) { const s = await callScope(db, u); if (s && !s.calls.includes(callId)) out.push(u); }
+  return out;
+}
+
+/** Reviewers who can be assigned (active, with a role that reviews), and for a call: those who can see it. */
+export async function reviewerPool(db: DB, callId?: string) {
   const all = await db.select({ id: users.id, name: users.name, email: users.email, role: users.role, active: users.active }).from(users).orderBy(asc(users.name));
-  return all.filter((u) => u.active && (can(u.role as Role, 'apply.review') || can(u.role as Role, 'apply.evaluation.manage'))).map(({ active: _a, ...u }) => u);
+  const pool = all.filter((u) => u.active && (can(u.role as Role, 'apply.review') || can(u.role as Role, 'apply.evaluation.manage'))).map(({ active: _a, ...u }) => u);
+  if (!callId || !uuid.safeParse(callId).success) return pool;
+  const outside = new Set((await outOfReach(db, callId, pool)).map((u) => u.id));
+  return pool.filter((u) => !outside.has(u.id));
 }
 
 // ---------------------------------------------------------------- Reviewer side (always "my" assignments)
@@ -210,9 +225,11 @@ export async function declare(db: DB, me: Me, assignmentId: string, raw: unknown
   return { status: b.data.hasConflict ? 'conflict' : 'in_progress' };
 }
 
-/** Fields hidden in blind mode: contact details, names, anything the form marks sensitive. */
+/** Fields hidden in blind mode: contact details, names (by marking, ID or wording, as personal.ts decides), anything the
+ *  form marks sensitive, and files: the answer to a file question holds the file's name, which often is the person's. */
 function blindFields(def: FormDef) {
-  return new Set(allFields(def).filter((f) => f.private || ['email', 'phone', 'url'].includes(f.type) || /(^|_)(name|full_name|contact_name|surname|first_name|last_name)$/.test(f.id)).map((f) => f.id));
+  const name = applicantField(def, 'name')?.id;
+  return new Set(allFields(def).filter((f) => f.private || f.id === name || isPersonal(f, def) || ['email', 'phone', 'url', 'file'].includes(f.type) || /(^|_)(name|full_name|contact_name|surname|first_name|last_name)$/.test(f.id)).map((f) => f.id));
 }
 
 export async function reviewView(db: DB, me: Me, assignmentId: string) {

@@ -161,12 +161,16 @@ export async function resetTemplate(db: DB, me: Me, callId: string, key: string)
 // ---------------------------------------------------------------- Queueing
 const EMAIL = /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[a-z]{2,}$/i;
 type Q = { call: Call; sub: Sub; kind: 'receipt' | 'decision' | 'stage' | 'custom'; dedupeKey: string; subject: string; body: string; decisionId?: string; batchId?: string; queuedBy: string | null };
-/** Queues one email (or nothing when the same purpose was already queued for this application). */
+/** Queues one email (or nothing when the same purpose was already queued for this application). One that was cancelled
+ *  never went out, so it does not count: it is queued again, with the text as it is now. */
 async function enqueue(db: DB, q: Q) {
   if (!EMAIL.test(q.sub.applicantEmail)) return null;
   const vars = varsOf(q.sub, q.call);
-  const [m] = await db.insert(applyMessages).values({ callId: q.call.id, submissionId: q.sub.id, decisionId: q.decisionId ?? null, batchId: q.batchId ?? null, kind: q.kind, dedupeKey: q.dedupeKey,
-    toEmail: q.sub.applicantEmail, lang: q.sub.lang, subject: render(q.subject, vars, true), body: render(q.body, vars), queuedBy: q.queuedBy }).onConflictDoNothing().returning();
+  const now = new Date();
+  const row = { callId: q.call.id, submissionId: q.sub.id, decisionId: q.decisionId ?? null, batchId: q.batchId ?? null, kind: q.kind, dedupeKey: q.dedupeKey,
+    toEmail: q.sub.applicantEmail, lang: q.sub.lang, subject: render(q.subject, vars, true), body: render(q.body, vars), queuedBy: q.queuedBy };
+  const [m] = await db.insert(applyMessages).values(row).onConflictDoUpdate({ target: applyMessages.dedupeKey, setWhere: eq(applyMessages.status, 'cancelled'),
+    set: { ...row, status: 'queued', attempts: 0, nextAttemptAt: now, lastError: null, updatedAt: now } }).returning();
   return m ?? null;
 }
 const pickLang = (vs: Record<Lang, MessageVariant>, lang: string) => vs[(lang as Lang)] ?? vs.en;
@@ -462,6 +466,16 @@ export async function processQueue(db: DB, cfg: Config, now = new Date(), limit 
         .from(applyDecisions).innerJoin(applySubmissions, eq(applySubmissions.id, applyDecisions.submissionId)).where(eq(applyDecisions.id, m.decisionId));
       if (!d || d.status !== 'approved' || d.sub !== d.outcome || d.bin) {
         await db.update(applyMessages).set({ status: 'cancelled', lastError: 'Not sent: the decision no longer stands (reopened, withdrawn or in the bin).', updatedAt: new Date() }).where(eq(applyMessages.id, m.id));
+        continue;
+      }
+    }
+    // the same for a stage email queued by that stage (by hand or automatically): someone moved back, withdrawn or in the bin
+    // must not be told they were shortlisted. One written in the composer (tpl:…) was chosen by a person and is sent.
+    const stage = /^stage:([a-z_]+):/.exec(m.dedupeKey)?.[1];
+    if (stage && stage in STAGE_KEYS) {
+      const [s] = await db.select({ status: applySubmissions.status, bin: applySubmissions.deletedAt }).from(applySubmissions).where(eq(applySubmissions.id, m.submissionId));
+      if (!s || s.bin || s.status !== STAGE_KEYS[stage as StageKey]) {
+        await db.update(applyMessages).set({ status: 'cancelled', lastError: 'Not sent: the application is no longer at this stage.', updatedAt: new Date() }).where(eq(applyMessages.id, m.id));
         continue;
       }
     }

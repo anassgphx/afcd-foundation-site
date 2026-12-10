@@ -190,7 +190,7 @@ export function registerApplyEvaluationRoutes(api: Hono<Env>) {
   api.get('/apply/calls/:id/evaluation', perm('apply.evaluation.manage'), async (c) => c.json(await E.progress(c.var.db, c.req.param('id'))));
   api.post('/apply/calls/:id/assignments', perm('apply.evaluation.manage'), async (c) => c.json(await E.assign(c.var.db, actor(c), c.req.param('id'), await body(c))));
   api.delete('/apply/assignments/:id', perm('apply.evaluation.manage'), async (c) => c.json(await E.unassign(c.var.db, actor(c), c.req.param('id'))));
-  api.get('/apply/reviewers', perm('apply.evaluation.manage'), async (c) => c.json(await E.reviewerPool(c.var.db)));
+  api.get('/apply/reviewers', perm('apply.evaluation.manage'), async (c) => c.json(await E.reviewerPool(c.var.db, c.req.query('call') || undefined)));
   api.get('/apply/submissions/:id/reviews', perm('apply.evaluation.manage'), async (c) => c.json(await E.reviewsOf(c.var.db, c.req.param('id'))));
 
   api.get('/apply/my-reviews', reviewer, async (c) => c.json(await E.myAssignments(c.var.db, actor(c), scopeOf(c))));

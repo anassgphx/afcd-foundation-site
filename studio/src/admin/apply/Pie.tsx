@@ -2,6 +2,7 @@
 // and a legend with counts. The legend rows are the buttons (keyboard and screen readers); the slices answer the mouse
 // too. Picking a value filters every chart; the other slices fade.
 import { useState } from 'react';
+import { radioKeys, radioTab } from '../focus.ts';
 
 /** Distinct colours that read on white and in print, in the order Google Forms uses (blue, red, orange, green, purple…). */
 export const SERIES = ['#3B6FD4', '#D2492A', '#E8951C', '#2F9E44', '#8E3FB3', '#1597B5', '#D6457E', '#7A9A1E', '#B85C1C', '#5A5FD6', '#0F8A7E', '#9A7B12'];
@@ -44,8 +45,8 @@ export function Pie({ rows, of, on, pick, title }: { rows: Slice[]; of: number; 
 
 /** Pie or bars, for one card. */
 export function ChartSwitch({ mode, set, label }: { mode: 'pie' | 'bars'; set: (m: 'pie' | 'bars') => void; label: string }) {
-  return <div className="pie-switch" role="radiogroup" aria-label={`Chart for ${label}`}>
-    {(['pie', 'bars'] as const).map((m) => <button key={m} type="button" role="radio" aria-checked={mode === m} className={mode === m ? 'on' : ''} onClick={() => set(m)} title={m === 'pie' ? 'Pie chart' : 'Bar chart'}>
+  return <div className="pie-switch" role="radiogroup" aria-label={`Chart for ${label}`} onKeyDown={radioKeys}>
+    {(['pie', 'bars'] as const).map((m) => <button key={m} type="button" role="radio" aria-checked={mode === m} tabIndex={radioTab(mode === m)} className={mode === m ? 'on' : ''} onClick={() => set(m)} title={m === 'pie' ? 'Pie chart' : 'Bar chart'}>
       {m === 'pie' ? <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5A6.5 6.5 0 1 0 14.5 8H8z" /><path d="M9.5 0.8v5.7h5.7A6.5 6.5 0 0 0 9.5.8z" /></svg>
         : <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="11" height="2.6" rx="1" /><rect x="1.5" y="6.7" width="7" height="2.6" rx="1" /><rect x="1.5" y="10.9" width="13" height="2.6" rx="1" /></svg>}
       <span className="sr-only">{m === 'pie' ? 'Pie' : 'Bars'}</span></button>)}

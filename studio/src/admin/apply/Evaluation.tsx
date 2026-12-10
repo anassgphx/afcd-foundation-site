@@ -3,6 +3,7 @@
 // application and the scoring form (draft, then final and locked).
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, post, put, ApiError } from '../api.ts';
+import { radioKeys, radioTab } from '../focus.ts';
 import { Icon, Link, Modal, fmtDate, useCan, useToast } from '../ui.tsx';
 import { Loading } from '../pages/Dashboard.tsx';
 import type { Answers, Field, FormDef } from '../../server/modules/apply/engine.ts';
@@ -153,7 +154,7 @@ function Ranking({ callId }: { callId: string }) {
       <div><b>{scored.length}</b><small>with a score</small></div>
       <div><b>{rows.length - assignedAny}</b><small>not assigned yet</small></div>
       <span style={{ flex: 1 }} />
-      <div className="rs-seg" role="radiogroup" aria-label="Which applications">{([['all', 'All'], ['complete', 'Fully reviewed only']] as const).map(([k, l]) => <button key={k} type="button" role="radio" aria-checked={only === k} className={only === k ? 'on' : ''} onClick={() => setOnly(k)}>{l}</button>)}</div>
+      <div className="rs-seg" role="radiogroup" aria-label="Which applications" onKeyDown={radioKeys}>{([['all', 'All'], ['complete', 'Fully reviewed only']] as const).map(([k, l]) => <button key={k} type="button" role="radio" aria-checked={only === k} tabIndex={radioTab(only === k)} className={only === k ? 'on' : ''} onClick={() => setOnly(k)}>{l}</button>)}</div>
     </div>
     {!list.length ? <p className="muted">{rows.length ? 'No application is fully reviewed yet.' : 'No applications yet.'}</p> : <div className="sb-scroll"><table className="table sb-table rk-t"><thead><tr>
       <th className="r">Rank</th><th>Application</th><th>Stage</th><th>Reviews</th><th className="r">Score</th></tr></thead><tbody>

@@ -126,6 +126,8 @@ th.r .rs-h { justify-content: flex-end; }
 .rs-cell { padding: 0 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); }
 td.r .rs-cell { text-align: right; font-variant-numeric: tabular-nums; }
 .rs-name { color: var(--ink); font-weight: 600; }
+.rs-open { max-width: 100%; padding: 2px 0; border: 0; border-radius: 4px; background: none; font: inherit; color: inherit; text-align: inherit; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
+.rs-open:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; box-shadow: none; }
 .rs-none { color: var(--faint); }
 .rs-chips { display: inline-flex; gap: 4px; }
 .rs-chips span { padding: 1px 7px; border-radius: 999px; background: var(--selected); font-size: var(--fs-xs); color: var(--ink-2); }

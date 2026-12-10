@@ -2827,7 +2827,7 @@ def contact():
         <ul class="mt-3 border-b border-white/10">{rhtml}</ul>
         <div class="mt-7 flex items-center gap-2" role="group" aria-label="AFCD on social media">{socials}</div>
       </div>
-      {ph('Map · Marrakech main office', 'aspect-[16/10] w-full rounded-[28px]', '#E5E5E5')}
+      <div id="map" class="grid gap-3 scroll-mt-32"><iframe class="block aspect-[16/10] w-full rounded-[28px] border-0 bg-[#E5E5E5]" src="https://maps.google.com/maps?q=AFCD+foundation+Marrakech&amp;output=embed&amp;hl=en&amp;z=16" title="Map: AFCD Foundation executive office, Marrakech" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe><a class="btn-dark btn-cta min-h-[50px] justify-self-start px-7" href="https://share.google/cVlZcmpUIPU4j34DR" target="_blank" rel="noopener">Open in Google Maps <span aria-hidden="true">↗</span></a></div>
     </div>
   </div>
 </section>

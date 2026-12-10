@@ -57,7 +57,7 @@ afcdfoundation.com {
 		Strict-Transport-Security "max-age=31536000"
 		Cross-Origin-Opener-Policy "same-origin"
 		X-Permitted-Cross-Domain-Policies "none"
-		Content-Security-Policy "default-src 'self'; img-src 'self' data: https://*.google-analytics.com https://*.googletagmanager.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; script-src 'self' https://www.googletagmanager.com; connect-src 'self' https://studio.afcdfoundation.com https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com; form-action 'self' https://studio.afcdfoundation.com; base-uri 'self'; object-src 'none'; frame-ancestors 'self'"
+		Content-Security-Policy "default-src 'self'; frame-src https://www.google.com https://maps.google.com; img-src 'self' data: https://*.google-analytics.com https://*.googletagmanager.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; script-src 'self' https://www.googletagmanager.com; connect-src 'self' https://studio.afcdfoundation.com https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com; form-action 'self' https://studio.afcdfoundation.com; base-uri 'self'; object-src 'none'; frame-ancestors 'self'"
 	}
 	@html path *.html / /fr/ /ar/
 	header @html Cache-Control "no-cache"

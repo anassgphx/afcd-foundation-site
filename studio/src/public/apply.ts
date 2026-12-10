@@ -4,6 +4,7 @@
 import { evaluate, FIELD_TYPES, FILE_TYPES, formMinutes, gridPair, optionLabel, otherOptionOf, scaleRange, t, validate, wordCount, type Answers, type Field, type FileRef, type FormDef, type Lang } from '../server/modules/apply/engine.ts';
 
 import { daysLeftText } from './days-left.ts';
+import { errorsAfterChange } from './form-errors.ts';
 import { legalLinks, legalParts, unnamed, type LegalKind } from './legal.ts';
 type Lng = 'en' | 'fr' | 'ar';
 type DraftView = { id: string; rev: number; page: string | null; lang: Lng; answers: Answers; expiresAt: string; files: (FileRef & { field: string })[];
@@ -101,10 +102,27 @@ function boot() {
   const html = document.documentElement;
   const focusOn = () => { html.classList.add('ap-focus'); window.scrollTo({ top: 0 }); };
   const focusOff = () => { html.classList.remove('ap-focus'); };
-  document.querySelectorAll<HTMLAnchorElement>('a[href="#apply"]').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); if (location.hash !== '#apply') history.pushState(null, '', '#apply'); focusOn(); }));
-  document.querySelector('[data-ap-exit]')?.addEventListener('click', (e) => { e.preventDefault(); if (location.hash.startsWith('#apply')) history.back(); else focusOff(); setTimeout(() => window.scrollTo({ top: 0 }), 0); });
+  // Application mode hides the link that opened it and the page's own heading: the banner's title becomes the heading, and
+  // keyboard focus goes to it on the way in and to an "Apply now" link on the way out (never lost to the top of the page).
+  const title = document.querySelector<HTMLElement>('.ap-banner-title');
+  if (title) { title.setAttribute('role', 'heading'); title.setAttribute('aria-level', '1'); title.tabIndex = -1; }
+  const enter = () => { focusOn(); title?.focus({ preventScroll: true }); };
+  const leave = () => { focusOff(); [...document.querySelectorAll<HTMLElement>('a[href="#apply"]')].find((a) => a.offsetParent)?.focus({ preventScroll: true }); };
+  document.querySelectorAll<HTMLAnchorElement>('a[href="#apply"]').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); if (location.hash !== '#apply') history.pushState(null, '', '#apply'); enter(); }));
+  document.querySelector('[data-ap-exit]')?.addEventListener('click', (e) => { e.preventDefault(); if (location.hash.startsWith('#apply')) history.back(); else leave(); setTimeout(() => window.scrollTo({ top: 0 }), 0); });
   const focusHash = () => /^#(apply|resume=|status=)/.test(location.hash);
-  window.addEventListener('popstate', () => { if (focusHash()) focusOn(); else focusOff(); });
+  window.addEventListener('popstate', () => {
+    const on = html.classList.contains('ap-focus');
+    if (focusHash()) { if (!on) enter(); } else if (on) leave();
+  });
+  // In application mode, a link to a place around the form (the skip link) goes to the form without changing the
+  // address: a new address would close the form.
+  document.addEventListener('click', (e) => {
+    const a = (e.target as Element).closest?.('a[href^="#"]'), id = a?.getAttribute('href')?.slice(1);
+    const form = document.getElementById('apply');
+    if (!id || !form || !html.classList.contains('ap-focus') || !document.getElementById(id)?.contains(form)) return;
+    e.preventDefault(); title?.focus();
+  });
   if (focusHash()) focusOn();
 
   // ---------------------------------------------------------------- DOM helpers (text only)
@@ -223,7 +241,7 @@ function boot() {
     const err = h('div');
     begin.addEventListener('click', async () => {
       (begin as HTMLButtonElement).disabled = true;
-      try { const r = await call<{ token: string; draft: DraftView }>('POST', `/calls/${slug}/drafts`, { lang, t: Date.now() - started }); token = r.token; store.set(token); open(r.draft); }
+      try { const r = await call<{ token: string; draft: DraftView }>('POST', `/calls/${slug}/drafts`, { lang, t: Date.now() - started }); token = r.token; store.set(token); open(r.draft); focusTitle(); }
       catch (e) { err.replaceChildren(banner((e as Error).message, 'bad')); (begin as HTMLButtonElement).disabled = false; }
     });
     const mins = formMinutes(def);
@@ -267,7 +285,7 @@ function boot() {
     const p = def.pages.find((x) => x.id === page) ?? def.pages.find((x) => x.id === ev.path[0])!;
     page = p.id;
     const idx = Math.max(0, ev.path.indexOf(p.id)), total = ev.path.length + (def.settings.reviewStep ? 1 : 0);
-    const langs = def.settings.languages.length > 1 ? h('div', { className: 'ap-langs', role: 'group', 'aria-label': 'Language' }, ...def.settings.languages.map((l) => h('button', { type: 'button', className: `ap-lang${l === lang ? ' on' : ''}`, 'aria-pressed': l === lang ? 'true' : 'false', lang: l, onclick: () => { lang = l; scheduleSave(); render(); } }, l === 'en' ? 'English' : l === 'fr' ? 'Français' : 'العربية'))) : null;
+    const langs = def.settings.languages.length > 1 ? h('div', { className: 'ap-langs', role: 'group', 'aria-label': 'Language' }, ...def.settings.languages.map((l) => h('button', { type: 'button', className: `ap-lang${l === lang ? ' on' : ''}`, 'aria-pressed': l === lang ? 'true' : 'false', lang: l, onclick: () => { lang = l; scheduleSave(); render(); root.querySelector<HTMLElement>('.ap-lang[aria-pressed="true"]')?.focus(); } }, l === 'en' ? 'English' : l === 'fr' ? 'Français' : 'العربية'))) : null;
     const bar = h('div', { className: 'ap-progress', role: 'progressbar', 'aria-valuemin': 1, 'aria-valuemax': total, 'aria-valuenow': idx + 1, 'aria-label': u('step', { n: idx + 1, m: total }) }, h('span', { style: `width:${Math.round(((idx + 1) / total) * 100)}%` }));
     const heading = h('h3', { className: 'ap-page-title', tabindex: '-1' }, ...bi(t(p.title, lang)));
     const steps = stepList(ev.path, idx);
@@ -275,9 +293,14 @@ function boot() {
     const msgs = h('div', { className: 'ap-msgs' });
     const fields = h('div', { className: 'ap-fields' });
     const views = new Map<string, { wrap: HTMLElement; req: HTMLElement | null; out: HTMLElement | null; err: HTMLElement }>();
-    for (const f of p.fields) { const v = fieldView(f, () => { refresh(); scheduleSave(); }); views.set(f.id, v); fields.append(v.wrap); }
+    for (const f of p.fields) { const v = fieldView(f, () => {
+      const r = validate(def, answers, [p.id]);
+      errors = errorsAfterChange(errors, f.id, r.errors, (id) => r.evaluation.visibleFields.has(id));
+      refresh(); scheduleSave();
+    }); views.set(f.id, v); fields.append(v.wrap); }
     const back = h('button', { type: 'button', className: 'ap-btn', disabled: idx === 0, onclick: async () => { await save(); page = ev.path[Math.max(0, ev.path.indexOf(page) - 1)]; errors = {}; render(); focusTitle(); } }, u('back'));
     const next = h('button', { type: 'button', className: 'ap-btn ap-primary ap-next', disabled: frozen, onclick: () => void goNext() }, u('next'));
+    let shownErrors = '';
     function refresh() {
       const e2 = evaluate(def, answers);
       for (const f of p.fields) {
@@ -292,9 +315,14 @@ function boot() {
       showErrors();
     }
     function showErrors() {
-      for (const [id, v] of views) { const m = errors[id]; v.err.textContent = m ? t(m, lang) : ''; v.err.hidden = !m; v.wrap.classList.toggle('ap-bad', !!m); const inp = v.wrap.querySelector('input,select,textarea'); if (inp) { if (m) inp.setAttribute('aria-invalid', 'true'); else inp.removeAttribute('aria-invalid'); } }
+      for (const [id, v] of views) { const m = errors[id]; v.err.textContent = m ? t(m, lang) : ''; v.err.hidden = !m; v.wrap.classList.toggle('ap-bad', !!m); markInvalid(v.wrap, !!m); }
       const list = Object.entries(errors).filter(([id]) => views.has(id));
-      summary.replaceChildren(...(list.length ? [h('div', { className: 'ap-msg ap-bad', role: 'alert', tabindex: '-1' }, h('p', {}, u('fix')), h('ul', {}, ...list.map(([id, m]) => h('li', {}, h('a', { href: `#ap-${id}` }, `${t(def.pages.flatMap((x) => x.fields).find((x) => x.id === id)?.label, lang)}: ${t(m, lang)}`)))))] : []));
+      // rebuilt only when it changes, and not an alert: goNext() moves focus to it, so it is read once, not at every keystroke
+      const key = JSON.stringify([lang, list]);
+      if (key === shownErrors) return;
+      shownErrors = key;
+      const go = (id: string) => (e: Event) => { e.preventDefault(); focusField(views.get(id)!.wrap); };
+      summary.replaceChildren(...(list.length ? [h('div', { className: 'ap-msg ap-bad', role: 'group', 'aria-labelledby': 'ap-fix', tabindex: '-1' }, h('p', { id: 'ap-fix' }, u('fix')), h('ul', {}, ...list.map(([id, m]) => h('li', {}, h('a', { href: `#ap-${id}`, onclick: go(id) }, `${t(def.pages.flatMap((x) => x.fields).find((x) => x.id === id)?.label, lang)}: ${t(m, lang)}`)))))] : []));
     }
     async function goNext() {
       const v = validate(def, answers, [p.id]);
@@ -319,7 +347,22 @@ function boot() {
     return h('ol', { className: 'ap-steps' }, ...names.map((n, i) => h('li', { className: i < at ? 'done' : i === at ? 'on' : '', 'aria-current': i === at ? 'step' : undefined, title: n || undefined },
       h('span', { className: 'ap-steps-n', 'aria-hidden': 'true' }, i < at ? '✓' : String(i + 1)), h('span', { className: 'ap-steps-t' }, n || `${i + 1}`))));
   }
-  const focusTitle = () => { (root.querySelector('.ap-page-title') as HTMLElement | null)?.focus(); root.scrollIntoView({ block: 'start', behavior: 'smooth' }); };
+  const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const focusTitle = () => { (root.querySelector('.ap-page-title') as HTMLElement | null)?.focus(); root.scrollIntoView({ block: 'start', behavior: calm.matches ? 'auto' : 'smooth' }); };
+  /** To a question from the list of errors: its first control (in a group marked wrong, the chosen radio if any). */
+  function focusField(wrap: HTMLElement) {
+    const group = wrap.querySelector('[role=radiogroup][aria-invalid]');
+    const el = group?.querySelector<HTMLElement>('input:checked') ?? group?.querySelector<HTMLElement>('input') ?? [...wrap.querySelectorAll<HTMLElement>('input,select,textarea')].find((x) => x.offsetParent);
+    el?.focus({ preventScroll: true });
+    wrap.scrollIntoView({ block: 'center', behavior: calm.matches ? 'auto' : 'smooth' });
+  }
+  /** Marks what is wrong for screen readers: the radio group (in a table, its unanswered rows), otherwise the inputs. */
+  function markInvalid(wrap: HTMLElement, bad: boolean) {
+    wrap.querySelectorAll('[aria-invalid]').forEach((x) => x.removeAttribute('aria-invalid'));
+    if (!bad) return;
+    const groups = [...wrap.querySelectorAll('[role=radiogroup]')], empty = groups.filter((g) => !g.querySelector(':checked'));
+    (empty.length ? empty : groups.length ? groups : [...wrap.querySelectorAll('input,select,textarea')]).forEach((x) => x.setAttribute('aria-invalid', 'true'));
+  }
 
   function fieldView(f: Field, changed: () => void) {
     const id = `ap-${f.id}`, c = f.config ?? {}, a = f.appearance ?? {};

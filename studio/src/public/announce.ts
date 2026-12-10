@@ -25,6 +25,9 @@ export function dateText(iso: string, tz: string, lang: Lng) {
   catch { return new Intl.DateTimeFormat(loc, { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(iso)); }
 }
 
+/** Is another dialog on screen? A closed one left in the page (the photo viewer's hidden box) does not count. */
+export const dialogOpen = (els: Iterable<Element>) => [...els].some((e) => !e.closest('[hidden]'));
+
 function store() {
   try { const s = window.localStorage; const t = '__acp'; s.setItem(t, '1'); s.removeItem(t); return s; } catch { return null; }
 }
@@ -64,7 +67,7 @@ function init() {
   };
   function open() {
     if (shown || !shouldShow(info, new Date(), (k) => !!ls?.getItem(k))) return;
-    if (document.querySelector('dialog[open], [aria-modal="true"]:not(#acp *)')) return;   // another dialog is open: not now
+    if (dialogOpen(document.querySelectorAll('dialog[open], [aria-modal="true"]:not(#acp *)'))) return;   // another dialog is open: not now
     shown = true; window.clearTimeout(timer); window.removeEventListener('scroll', onScroll);
     tick(); back = document.activeElement;
     root!.hidden = false; document.documentElement.classList.add('acp-lock');

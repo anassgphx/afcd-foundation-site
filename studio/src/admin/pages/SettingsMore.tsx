@@ -359,7 +359,7 @@ export function SecurityPanel({ c, perms }: { c: Cat; perms: Perms }) {
 }
 
 // ---------------------------------------------------------------- Backups
-type Backups = { supported: boolean; backups: { name: string; bytes: number; createdAt: string; kind: 'studio' | 'manual' | 'server'; parts?: Record<string, number> }[]; server: { keepDays: number; schedule: string; updatedAt: string | null } | null; folder: string; covers: string; restore: string };
+type Backups = { supported: boolean; backups: { name: string; bytes: number; createdAt: string; kind: 'studio' | 'manual' | 'server'; parts?: Record<string, number>; download?: boolean }[]; server: { keepDays: number; schedule: string; updatedAt: string | null } | null; folder: string; covers: string; restore: string };
 const PART_LABEL: Record<string, string> = { 'db.dump': 'database', 'data.tgz': 'files and settings', 'site-content.tgz': 'website content' };
 const backupKind = (b: Backups['backups'][number]) => b.kind === 'studio' ? 'Made by Studio' : b.kind === 'manual' ? 'Folder copy made by hand'
   : `Server backup · ${Object.keys(b.parts ?? {}).map((p) => PART_LABEL[p] ?? p).join(', ') || 'database'}`;
@@ -370,6 +370,17 @@ export function BackupsPanel({ c, perms }: { c: Cat; perms: Perms }) {
     setBusy(true);
     try { const r = await post<{ name: string; bytes: number }>('/settings/backups'); toast(`Backup saved: ${r.name} (${fmtBytes(r.bytes)})`); reload(); }
     catch (e) { toast((e as Error).message, true); } finally { setBusy(false); }
+  }
+  const [getting, setGetting] = useState<string | null>(null);
+  async function download(name: string) {
+    setGetting(name);
+    try {
+      const r = await fetch(`/studio/api/settings/backups/${encodeURIComponent(name)}/download`, { credentials: 'same-origin' });
+      if (!r.ok) throw new Error(((await r.json().catch(() => null)) as { error?: string } | null)?.error || 'The backup could not be downloaded.');
+      const file = /filename="([^"]+)"/.exec(r.headers.get('Content-Disposition') ?? '')?.[1] ?? `${name}.dump`;
+      const u = URL.createObjectURL(await r.blob()); const a = document.createElement('a'); a.href = u; a.download = file; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 5000);
+      toast(`Downloaded ${file}. Keep it somewhere private: it holds everyone’s data.`);
+    } catch (e) { toast((e as Error).message, true); } finally { setGetting(null); }
   }
   async function remove(name: string) {
     try { await del(`/settings/backups/${encodeURIComponent(name)}`); toast('Backup deleted.'); setDrop(null); reload(); } catch (e) { toast((e as Error).message, true); }
@@ -388,7 +399,7 @@ export function BackupsPanel({ c, perms }: { c: Cat; perms: Perms }) {
         <div className="set-card">
           {d.backups.length ? <table className="set-table"><thead><tr><th>Backup</th><th>Made</th><th>Size</th><th><span className="sr-only">Actions</span></th></tr></thead>
             <tbody>{d.backups.map((b) => <tr key={b.name}><td><span className="mono">{b.name}</span><br /><small className="muted">{backupKind(b)}</small></td><td>{fmtDate(b.createdAt)}</td><td>{fmtBytes(b.bytes)}</td>
-              <td>{b.kind === 'studio' && <button className="btn btn-sm btn-ghost btn-danger" onClick={() => setDrop(b.name)} aria-label={`Delete ${b.name}`}><Icon n="x" /></button>}</td></tr>)}</tbody></table>
+              <td className="set-acts">{b.download && <button className="btn btn-sm" disabled={getting === b.name} onClick={() => download(b.name)} aria-label={`Download the database of ${b.name}`} title={b.kind === 'server' ? 'Downloads the database (db.dump). Files and keys stay on the server.' : 'Downloads this backup'}><Icon n="download" />{getting === b.name ? 'Downloading…' : 'Download'}</button>}{b.kind === 'studio' && <button className="btn btn-sm btn-ghost btn-danger" onClick={() => setDrop(b.name)} aria-label={`Delete ${b.name}`}><Icon n="x" /></button>}</td></tr>)}</tbody></table>
             : <p className="muted" style={{ margin: 0 }}>No backups yet.</p>}
         </div>
         <div className="set-ro"><b>What a backup contains</b><p className="muted">{d.covers}</p><b>Restoring</b><p className="muted">{d.restore}</p><p className="muted">Backups are saved in {d.folder}. Keep a copy somewhere else too: a backup on the same disk does not protect against losing the disk.</p></div>

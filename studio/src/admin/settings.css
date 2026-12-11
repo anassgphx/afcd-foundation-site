@@ -215,6 +215,8 @@
 .set-table td { padding: 9px 8px; border-bottom: 1px solid var(--line); vertical-align: top; overflow-wrap: anywhere; }
 .set-table tr:last-child td { border-bottom: 0; }
 .set-table th:first-child, .set-table td:first-child { padding-left: 0; }
+.set-table td.set-acts { white-space: nowrap; text-align: right; padding-right: 0; }
+.set-table td.set-acts .btn + .btn { margin-left: 6px; }
 .set-jobs { margin: 0; padding: 0; list-style: none; display: grid; gap: 9px; }
 .set-jobs li { display: flex; gap: 10px; align-items: flex-start; }
 .set-jobs li div { display: grid; min-width: 0; }

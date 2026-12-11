@@ -1,5 +1,5 @@
 // The black badge at the top of the Our Team, Strategy and Partners overviews: built-in text, editable in Studio,
-// translated as its own segment (Partners keeps its live partner count in front); and Our Team's optional photo.
+// translated as its own segment; and Our Team's optional photo.
 import { describe, it, expect } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -29,11 +29,11 @@ describe('overview badges', () => {
     expect(t.partners.overview.big).toBe('PARTNERSHIP');
   });
 
-  it('shows the built-in badges, with the live partner count, when nothing is edited', () => {
+  it('shows the built-in badges when nothing is edited', () => {
     const page = build({});
     expect(badge(page('team.html'))).toBe('OUR PEOPLE');
     expect(badge(page('strategy.html'))).toBe('ORGANISATIONAL APPROACH');
-    expect(badge(page('partners.html'))).toMatch(/^\d{2} : <span>PARTNERSHIP<\/span>$/);
+    expect(badge(page('partners.html'))).toBe('PARTNERSHIP');
     expect(page('team.html')).not.toContain('plx-hero has-side');   // no photo unless one is chosen in Studio
   });
 
@@ -48,7 +48,7 @@ describe('overview badges', () => {
     expect(page('team.html')).toContain('plx-hero has-side');
     expect(page('team.html')).toContain('alt="The AFCD team"');
     expect(badge(page('strategy.html'))).toBe('HOW WE WORK');
-    expect(badge(page('partners.html'))).toMatch(/^\d{2} : <span>PARTNERS<\/span>$/);
+    expect(badge(page('partners.html'))).toBe('PARTNERS');
   });
 
   it('draws the Strategy photo chosen in Studio and counts it as used media', () => {
@@ -70,12 +70,12 @@ describe('overview badges', () => {
     expect(() => parseContent('team', SITE.team)).not.toThrow();   // records saved before the badge existed still load
   });
 
-  it('translates the badge word while the partner count stays as it is', () => {
+  it('translates the badge word', () => {
     const seen: string[] = [];
-    const html = '<div class="plx-hero-top"><span class="plx-big abx-big" aria-hidden="true">18 : <span>PARTNERSHIP</span></span><div class="plx-hero-meta"></div></div>';
+    const html = '<div class="plx-hero-top"><span class="plx-big abx-big" aria-hidden="true">PARTNERSHIP</span><div class="plx-hero-meta"></div></div>';
     const out = mapText(html, (k: string) => { seen.push(k); return ({ PARTNERSHIP: 'شراكة' } as Record<string, string>)[k] ?? null; });
-    expect(seen).toContain('PARTNERSHIP'); expect(seen.some((k) => /18/.test(k))).toBe(false);
-    expect(out).toContain('18 : <span>شراكة</span>');
+    expect(seen).toContain('PARTNERSHIP');
+    expect(out).toContain('aria-hidden="true">شراكة</span>');
     for (const l of ['fr', 'ar']) {
       const s = JSON.parse(readFileSync(join(REPO, 'src/i18n', `${l}.json`), 'utf8')).strings;
       for (const k of ['OUR PEOPLE', 'ORGANISATIONAL APPROACH', 'PARTNERSHIP']) expect(s[k], `${l}: ${k}`).toBeTruthy();

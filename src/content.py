@@ -427,7 +427,7 @@ ABOUT_TEXTS = {
                      'share': {'label': 'Share this page'}},
         'next': {'title': 'Strategy & Objectives', 'text': f'{len(OBJECTIVES)} objectives, the people we serve and where we work.', 'href': 'strategy.html'},
     },
-    # the black badge at the top of each overview (Partners: the live number of partners comes first, e.g. "18 : PARTNERSHIP")
+    # the black badge at the top of each overview
     'strategy': {'overview': {'big': 'ORGANISATIONAL APPROACH'}},
     'team': {'overview': {'big': 'OUR PEOPLE'}},
     'partners': {'overview': {'big': 'PARTNERSHIP'}},
@@ -2617,7 +2617,7 @@ def partners():
     secs, tabs = abx_build('partners', pc, blocks)
     body = page_header([('Partners', 'partners.html')], 'Our Partners', _title(pc['hero']), '') + f'''
 <div class="plx abx"{_rev(pc)}>
-{abx_overview('partners.html', f'{total:02d} : <span>{about_badge("partners", pc)}</span>', _esc(pc['hero'].get('lead') or ''), facts,
+{abx_overview('partners.html', about_badge('partners', pc), _esc(pc['hero'].get('lead') or ''), facts,
               [('Browse partners <span aria-hidden="true">↓</span>', '#directory'), ('Partner with us <span aria-hidden="true">↗</span>', 'contact.html?topic=Partnership#message')], '', 'Our Partners')}
 {abx_tabs(tabs) if tabs else ''}
 {secs}

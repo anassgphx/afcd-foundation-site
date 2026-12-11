@@ -19,6 +19,7 @@ import { articleFile, articleSource, bodyMediaIds, listingEntry, newsCtx, type A
 import { loadArticle, toArticleSnapshot } from '../news/service.ts';
 import { partners, partnerProjects, partnerRevisions, events, eventRevisions, opportunities, opportunityRevisions, seoOverrides, seoRevisions } from '../../db/schema.ts';
 import type { OverrideSnapshot } from '../seo/service.ts';
+import * as SHARE from '../seo/share.ts';
 import { pageContents, pageContentRevisions } from '../../db/schema.ts';
 import { HOME, TEXT_PAGES, valueMediaIds } from '../home/service.ts';
 import { exportLayout, resolveFieldValues } from '../home/render.ts';
@@ -454,7 +455,7 @@ export class Publisher {
     return ids;
   }
 
-  private async writeSite(o: { project?: { projectId: string; revisionId: string | null }; page?: { pageId: string; revisionId: string | null }; article?: { articleId: string; revisionId: string | null }; partner?: { partnerId: string; revisionId: string | null }; pillar?: { pillarId: string; revisionId: string | null }; about?: { pageId: string; revisionId: string | null }; event?: { eventId: string; revisionId: string | null }; opportunity?: { opportunityId: string; revisionId: string | null }; publication?: { publicationId: string; revisionId: string | null }; seo?: { overrideId: string; revisionId: string | null }; home?: { file?: string; revisionId: string | null }; redirects?: 'pending'; schema?: { settings: SchemaSettings; revision: string } | null; translations?: { lang: TR.Lang; data: TR.LangData; revision: string }; menus?: { menu: MENU.Menu; revision: string }; settings?: { values: SET.Values; revision: string }; team?: { member?: TeamOverride; layout?: { id: string; snapshot: LayoutSnapshot } } } = {}) {
+  private async writeSite(o: { share?: SHARE.Choices; project?: { projectId: string; revisionId: string | null }; page?: { pageId: string; revisionId: string | null }; article?: { articleId: string; revisionId: string | null }; partner?: { partnerId: string; revisionId: string | null }; pillar?: { pillarId: string; revisionId: string | null }; about?: { pageId: string; revisionId: string | null }; event?: { eventId: string; revisionId: string | null }; opportunity?: { opportunityId: string; revisionId: string | null }; publication?: { publicationId: string; revisionId: string | null }; seo?: { overrideId: string; revisionId: string | null }; home?: { file?: string; revisionId: string | null }; redirects?: 'pending'; schema?: { settings: SchemaSettings; revision: string } | null; translations?: { lang: TR.Lang; data: TR.LangData; revision: string }; menus?: { menu: MENU.Menu; revision: string }; settings?: { values: SET.Values; revision: string }; team?: { member?: TeamOverride; layout?: { id: string; snapshot: LayoutSnapshot } } } = {}) {
     const entries = await this.liveEntries(o.project, o.publication, o.partner);
     await this.writeRedirects(o.redirects === 'pending');
     this.writeData(this.dataFile, entries);
@@ -464,6 +465,7 @@ export class Publisher {
     const teamMedia = await this.writeTeam(this.teamFile, o.team);
     const eventMedia = await this.writeEvents(this.eventsFile, o.event, o.project);
     const seoMedia = await this.writeSeo(o.seo);
+    await SHARE.writeShare(this.db, this.cfg, o.share ?? await SHARE.savedChoices(this.db));
     await this.writeSchema(o.schema, o.article, o.event);
     await this.writeTranslations(o.translations);
     await this.writeMenus(o.menus);
@@ -1657,6 +1659,51 @@ export class Publisher {
         await audit(tx, actor, 'redirect.publish', { type: 'redirect' }, `Published redirects: ${want.length} live, ${gone.length} removed`, { jobId: job.id });
       });
       return { jobId: job.id, live: want.length, removed: gone.length };
+    });
+  }
+
+  // ---------------------------------------------------------------- Share images (share.json, read by build.mjs)
+  /** Published records whose photos Studio can suggest, and the pages whose picture is set in Page settings. */
+  private async shareContext() {
+    const [arts, evs, projs, pubs, opps, seo] = [await this.liveArticles(), await this.liveEvents(), await this.liveEntries(), await this.livePublications(), await this.liveOpportunities(), await this.liveSeo()];
+    return { live: { articles: arts, events: evs, projects: projs, publications: pubs, opportunities: opps } as SHARE.LiveContent, overridden: new Set(seo.filter((x) => x.snap.imageMediaId).map((x) => x.snap.file)) };
+  }
+  async shareView() {
+    const { live, overridden } = await this.shareContext();
+    return SHARE.shareView(this.db, this.cfg, live, overridden);
+  }
+  /** Every page that changed must show its new picture (or no longer show its old one). */
+  private verifyShare(files: string[], pages: Record<string, { src: string }>) {
+    for (const file of files) {
+      const html = readFileSync(resolve(this.cfg.siteRoot, file), 'utf8');
+      const want = pages[file]?.src;
+      if (!SHARE.showsShare(html, want)) throw new Error(`${file} does not carry its share image (build.mjs must apply src/data/share.json).`);
+      if (want && !existsSync(resolve(this.cfg.siteRoot, want))) throw new Error(`The share image of ${file} was not copied to the website.`);
+    }
+  }
+  /** Approves share images for these pages and puts them on the website in one go. */
+  async publishShare(actor: NonNullable<Actor>, pages: Record<string, { mediaId: string | null }>) {
+    return this.locked(async () => {
+      const { live, overridden } = await this.shareContext();
+      const { next, changed } = await SHARE.mergeChoices(this.db, this.cfg, live, overridden, actor.id, pages);
+      const n = Object.keys(pages).length;
+      const summary = `Approved share images for ${n} page${n === 1 ? '' : 's'}`;
+      if (!changed.length) {   // only confirms what visitors already see
+        await SHARE.saveChoices(this.db, actor.id, next);
+        await audit(this.db, actor, 'seo.share_publish', { type: 'seo' }, `${summary} (no change on the website)`, { pages: Object.keys(pages) });
+        return { jobId: null, pages: n, changed: 0 };
+      }
+      const { job, log } = await this.deliver('publish_seo_share', actor, null, null, async (log) => {
+        await this.writeSite({ share: next });
+        log.push(await this.runner(this.cfg, { kind: 'live' }));
+        this.verifyShare(changed, (await SHARE.shareEntries(this.db, this.cfg, next)).pages);
+      }, 'Publishing share images failed');
+      await this.db.transaction(async (tx) => {
+        await SHARE.saveChoices(tx, actor.id, next);
+        await tx.update(publishJobs).set({ status: 'succeeded', log: log.join('\n').slice(-20000), finishedAt: new Date() }).where(eq(publishJobs.id, job.id));
+        await audit(tx, actor, 'seo.share_publish', { type: 'seo' }, summary, { pages: Object.keys(pages), changed, jobId: job.id });
+      });
+      return { jobId: job.id, pages: n, changed: changed.length };
     });
   }
 

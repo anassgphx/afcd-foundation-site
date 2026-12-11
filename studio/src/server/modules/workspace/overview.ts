@@ -20,7 +20,7 @@ const JOB_LABEL: Record<string, string> = {
   publish_partner: 'Published a partner', publish_pillar: 'Published a pillar', unpublish_partner: 'Removed a partner', publish_event: 'Published an event', unpublish_event: 'Removed an event',
   publish_opportunity: 'Published an opportunity', unpublish_opportunity: 'Removed an opportunity', publish_publication: 'Published a publication', unpublish_publication: 'Removed a publication', publish_seo: 'Published SEO settings', unpublish_seo: 'Restored a page’s own SEO',
   publish_home: 'Published the homepage', unpublish_home: 'Restored the original homepage', rebuild: 'Rebuilt the website',
-  publish_redirects: 'Published redirects', publish_seo_schema: 'Published structured data', unpublish_seo_schema: 'Removed structured data',
+  publish_redirects: 'Published redirects', publish_seo_share: 'Published share images', publish_seo_schema: 'Published structured data', unpublish_seo_schema: 'Removed structured data',
   publish_translations: 'Published translations',
   publish_team: 'Published a team member', unpublish_team: 'Removed a team member', hide_team: 'Hid a team member', show_team: 'Showed a team member', publish_team_layout: 'Published the team order and groups',
 };

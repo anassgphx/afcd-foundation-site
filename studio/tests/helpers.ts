@@ -91,6 +91,12 @@ export function fakeRunner(opts: { fail?: () => boolean } = {}): BuildRunner {
       const seo = JSON.parse(readFileSync(seoFile, 'utf8')).pages as Record<string, { title?: string; revision: string }>;
       for (const [f, o] of Object.entries(seo)) if (existsSync(join(out, f))) writeFileSync(join(out, f), `<title>${o.title ?? ''}</title><meta name="studio-seo-rev" content="${o.revision}">` + readFileSync(join(out, f), 'utf8'));
     }
+    // Stand-in for build.mjs's share images (src/data/share.json): the page's og:image, else the general one.
+    const shareFile = join(cfg.siteRoot, 'src/data/share.json');
+    if (mode.kind === 'live' && existsSync(shareFile)) {
+      const share = JSON.parse(readFileSync(shareFile, 'utf8')).pages as Record<string, { src: string }>;
+      for (const [f, o] of Object.entries(share)) if (existsSync(join(out, f))) writeFileSync(join(out, f), `<meta property="og:image" content="https://afcdfoundation.org/${o.src}">` + readFileSync(join(out, f), 'utf8'));
+    }
     // Stand-in for build.mjs's structured data (src/data/schema.json): revision marker on index.html, JSON-LD per page.
     const schemaFile = join(cfg.siteRoot, 'src/data/schema.json');
     if (mode.kind === 'live' && existsSync(schemaFile)) {

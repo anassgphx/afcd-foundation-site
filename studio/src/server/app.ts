@@ -30,6 +30,7 @@ import * as FM from './modules/forms/service.ts';
 import * as SEO from './modules/seo/service.ts';
 import * as RD from './modules/seo/redirects.ts';
 import * as SCH from './modules/seo/schema.ts';
+import * as SHARE from './modules/seo/share.ts';
 import * as GSC from './modules/google/gsc.ts';
 import * as GA from './modules/google/ga4.ts';
 import * as GOOGLE from './modules/google/settings.ts';
@@ -544,6 +545,23 @@ export function createApp(db: DB, cfg: Config, opts: { runner?: BuildRunner; goo
   api.post('/seo/redirects/:id/enable', perm('seo.update'), async (c) => { await RD.setRedirectStatus(db, actor(c), c.req.param('id'), 'draft'); return c.json({ ok: true }); });
   api.delete('/seo/redirects/:id', perm('seo.update'), async (c) => { await RD.deleteRedirect(db, actor(c), c.req.param('id')); return c.json({ ok: true }); });
   api.post('/seo/redirects/publish', perm('seo.publish'), async (c) => c.json(await publisher.publishRedirects(actor(c), requireUser(c).role)));
+  // share images: suggested by Studio, approved and published by administrators (seo.publish)
+  api.get('/seo/share', perm('seo.read'), async (c) => c.json(await publisher.shareView()));
+  api.post('/seo/share/publish', perm('seo.publish'), async (c) => {
+    const body = SHARE.publishSchema.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) throw new AppError(422, body.error.issues[0]?.message ?? 'Choose at least one page.');
+    return c.json(await publisher.publishShare(actor(c), body.data.pages));
+  });
+  api.get('/seo/share/image/:id', perm('seo.read'), async (c) => {
+    const id = c.req.param('id'); let path: string | null;
+    if (id === 'general') path = await SHARE.generalImage(db, cfg);
+    else {
+      const [m] = /^[0-9a-f-]{36}$/.test(id) ? await db.select().from(t.media).where(eq(t.media.id, id)) : [];
+      path = m ? await SHARE.ensureShareImage(cfg, m).catch(() => null) : null;
+    }
+    if (!path) throw new AppError(404, 'Image not found.');
+    return new Response(new Uint8Array(readFileSync(path)), { headers: { 'Content-Type': 'image/jpeg', 'Cache-Control': c.req.query('v') ? 'private, max-age=604800' : 'private, max-age=60', 'X-Content-Type-Options': 'nosniff' } });
+  });
   // structured data: drafted (seo.update), reviewed by someone else (seo.approve), published (seo.publish)
   api.get('/seo/schema', perm('seo.read'), async (c) => c.json(await SCH.settingsView(db, cfg, await publisher.schemaLive())));
   api.put('/seo/schema', perm('seo.update'), async (c) => { await SCH.saveSettings(db, actor(c), await c.req.json()); return c.json(await SCH.settingsView(db, cfg, await publisher.schemaLive())); });

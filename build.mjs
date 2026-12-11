@@ -237,7 +237,12 @@ function breadcrumbs(file, meta) {
 // and share image of template pages. Values are plain text; they are escaped here.
 const SEO_FILE = process.env.SEO_JSON || join(SRC, 'data', 'seo.json');
 const SEO = existsSync(SEO_FILE) ? JSON.parse(readFileSync(SEO_FILE, 'utf8')).pages ?? {} : {};
+// Share images approved in Studio (SEO → Share images): src/data/share.json, or env SHARE_JSON. Without it, or for pages
+// it does not list, the general picture stays. A picture set in Page settings (seo.json) wins.
+const SHARE_FILE = process.env.SHARE_JSON || join(SRC, 'data', 'share.json');
+const SHARE = existsSync(SHARE_FILE) ? JSON.parse(readFileSync(SHARE_FILE, 'utf8')).pages ?? {} : {};
 function applySeo(file, meta) {
+  if (SHARE[file]) meta.ogImage = SHARE[file];
   const o = SEO[file]; if (!o) return meta;
   if (o.title) meta.title = escapeText(o.title);
   if (o.description) meta.description = o.description;

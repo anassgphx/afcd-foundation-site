@@ -42,11 +42,14 @@ export async function templateFiles(db: DB, cfg: Config) {
   return readdirSync(resolve(cfg.siteRoot, 'src/pages')).filter((f) => FILE.test(f) && !own.has(f)).sort();
 }
 
+/** Pages that keep the general share picture on purpose (Share images): the audit leaves them alone. */
+async function generalOk(db: DB) { const { savedChoices, generalOnPurpose } = await import('./share.ts'); return generalOnPurpose(await savedChoices(db)); }
+
 /** Runs a build audit, records it, and updates issue tracking: new findings open, findings no longer detected are
  *  resolved (verified by this audit), reviewed ones stay reviewed while still detected. Critical issues cannot be
  *  marked reviewed, and no status changes a score: scores come only from what the audit finds. */
 export async function runAudit(db: DB, cfg: Config, actor: Actor) {
-  const a = runBuildAudit(cfg.siteRoot, new Date(), await siteUrl(db));
+  const a = runBuildAudit(cfg.siteRoot, new Date(), await siteUrl(db), await generalOk(db));
   const own = await owners(db, cfg);
   const now = new Date(a.at);
   const existing = await db.select().from(seoIssues);

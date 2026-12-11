@@ -251,7 +251,7 @@ export function SimpleEditor({ d, change, locked, kept, reserved, onLocked, sel,
           const jumping = !!jumps && (jumps.size > 0 || jumpOn.has(f.id));
           const jump = jumping ? { map: jumps!, targets, set: (value: string, to: string | null) => change((x) => setJump(x, f.id, value, to)) } : undefined;
           const probs = problems('field', f.id);
-          return <div key={f.id} className={`sf-card sf-q apo-t-${f.type === 'calculated' ? 'teal' : toneOfKind(k)}${on ? ' on' : ''}${over === `field:${f.id}` ? ' over' : ''}${probs.some((i) => i.level === 'error') ? ' bad' : ''}`}
+          return <div key={f.id} id={`sf-q-${f.id}`} className={`sf-card sf-q apo-t-${f.type === 'calculated' ? 'teal' : toneOfKind(k)}${on ? ' on' : ''}${over === `field:${f.id}` ? ' over' : ''}${probs.some((i) => i.level === 'error') ? ' bad' : ''}`}
             onMouseDown={() => { if (!on) setSel({ kind: 'field', id: f.id }); }} {...dropProps(`field:${f.id}`, { field: f.id })}>
             <div className="sf-grip" draggable aria-hidden="true" onDragStart={(e) => { drag.current = f.id; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', f.id); }} onDragEnd={() => { drag.current = null; setOver(''); }} title="Drag to move (or Alt+↑/↓)"><G n="grip" size={18} /></div>
             {!on ? <div className="sf-preview">

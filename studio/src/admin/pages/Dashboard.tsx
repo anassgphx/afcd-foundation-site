@@ -2,7 +2,7 @@
 // nothing is invented. Each thing is said once: what did not reach the website, what waits for you, content, what is next.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, post } from '../api.ts';
-import { Badge, Icon, Link, LiveBadge, ago, navigate, useCan, useMe, useToast } from '../ui.tsx';
+import { Badge, Icon, Link, LiveBadge, ago, navigate, useCan, useMe, useToast, siteLink } from '../ui.tsx';
 import '../dashboard.css';
 
 type Mod = { key: string; label: string; href: string; icon: string; live: number; drafts: number; review: number; ready?: number; edits?: number; note?: string; scheduled?: number };
@@ -131,7 +131,7 @@ export function Dashboard() {
         </p>
       </div>
       <div className="dsh-head-actions">
-        {me.siteUrl && <a className="btn" href={me.siteUrl} target="_blank" rel="noreferrer"><Icon n="ext" />View website<span className="sr-only"> (opens in a new tab)</span></a>}
+        {me.siteUrl && <a className="btn" href={siteLink(me.siteUrl)} target="_blank" rel="noreferrer"><Icon n="ext" />View website<span className="sr-only"> (opens in a new tab)</span></a>}
         {actions.length > 0 && <NewMenu actions={actions} busy={actions.some((x) => x.key === busy)} />}
       </div>
     </header>

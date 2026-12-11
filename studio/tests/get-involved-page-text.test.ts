@@ -95,12 +95,12 @@ describe('Get Involved page: review and publishing', () => {
     writeFileSync(join(h.siteRoot, 'src/pages', FILE), SOURCE);
   });
 
-  it('opens in the visual editor with its sections and fields, but no section library', async () => {
+  it('opens in the visual editor with its sections, fields and the section library', async () => {
     const ed = await client(h.app, 'ed@afcd.test');
     const { status, body } = await ed.get(API);
     expect(status).toBe(200);
-    expect(body.page).toMatchObject({ file: FILE, label: 'Get Involved page', layout: true, blocks: false, href: '/studio/get-involved' });
-    expect(body.catalog).toEqual([]);
+    expect(body.page).toMatchObject({ file: FILE, label: 'Get Involved page', layout: true, blocks: true, href: '/studio/get-involved' });
+    expect(body.catalog.length).toBeGreaterThan(10);
     expect(body.layout).toEqual(['header', 'calls', 'contact'].map((id) => ({ kind: 'section', id, hidden: false })));
     expect(body.fields.some((f: any) => f.key === 'calls.button')).toBe(true);
     const canvas = await ed.post(`${API}/canvas`, { values: { 'head.lead': 'Hello there' }, layout: body.layout.map((e: any) => (e.id === 'contact' ? { ...e, hidden: true } : e)) });
@@ -110,7 +110,7 @@ describe('Get Involved page: review and publishing', () => {
     expect(canvas.body.html).toContain('Hello there');
   });
 
-  it('refuses markup, bad links, other pages’ fields and library sections', async () => {
+  it('refuses markup, bad links, other pages’ fields and unknown section types; takes a library section', async () => {
     const ed = await client(h.app, 'ed@afcd.test');
     expect((await ed.put(API, { 'contact.title': '<b>Hi</b>' })).status).toBe(422);
     expect((await ed.put(API, { 'contact.link': { label: 'Write', href: 'javascript:alert(1)' } })).status).toBe(422);
@@ -121,7 +121,9 @@ describe('Get Involved page: review and publishing', () => {
     const block = { kind: 'block', id: 'abc123def', type: 'cta_band', v: 1, hidden: false, props: {} };
     const r = await ed.put(API, { values: {}, layout: [{ kind: 'section', id: 'header', hidden: false }, block] });
     expect(r.status).toBe(422);
-    expect(r.body.error ?? r.body.message).toMatch(/new sections cannot be added/);
+    expect(r.body.error ?? r.body.message).toMatch(/Unknown section type/);
+    const added = { kind: 'block', id: 'btn123abc', type: 'buttons', v: 1, hidden: false, props: { items: [{ text: 'Volunteer', url: 'get-involved.html#volunteer', style: 'dark' }] } };
+    expect((await ed.put(API, { values: {}, layout: [{ kind: 'section', id: 'header', hidden: false }, added] })).status).toBe(200);
   });
 
   it('an edit and a reordered layout go through review into page-fields.json and the built page', async () => {

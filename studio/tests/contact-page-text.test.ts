@@ -68,12 +68,13 @@ describe('contact page: review and publishing', () => {
     writeFileSync(join(h.siteRoot, 'src/pages/index.html'), readFileSync(join(SITE, 'src/pages/index.html'), 'utf8'));
   });
 
-  it('offers the contact fields and its own sections, without a section library', async () => {
+  it('offers the contact fields, its own sections and the section library', async () => {
     const ed = await client(h.app, 'ed@afcd.test');
     const { status, body } = await ed.get(API);
     expect(status).toBe(200);
-    expect(body.page).toMatchObject({ file: 'contact.html', label: 'Contact page', layout: true, blocks: false });
-    expect(body.catalog).toEqual([]);
+    expect(body.page).toMatchObject({ file: 'contact.html', label: 'Contact page', layout: true, blocks: true });
+    expect(body.catalog.map((b: any) => b.type)).toEqual(expect.arrayContaining(['quote', 'columns', 'timeline']));
+    expect(body.catalog.some((b: any) => b.type === 'page_header')).toBe(false);
     expect(body.layout).toEqual(['header', 'reach', 'message', 'faq', 'policy'].map((id) => ({ kind: 'section', id, hidden: false })));
     expect(body.fields.some((f: any) => f.key === 'reach.phone')).toBe(true);
     expect(body.fields.some((f: any) => f.key.startsWith('hero.'))).toBe(false);
@@ -82,7 +83,7 @@ describe('contact page: review and publishing', () => {
     expect(canvas.body.html).toContain('Hello there');
   });
 
-  it('refuses a bad phone number, a bad address, markup and library sections; keeps a new section order', async () => {
+  it('refuses a bad phone number, a bad address, markup and unknown section types; keeps a new section order with an added section', async () => {
     const ed = await client(h.app, 'ed@afcd.test');
     expect((await ed.put(API, { 'reach.phone': 'call me' })).status).toBe(422);
     expect((await ed.put(API, { 'reach.email1': 'not-an-address' })).status).toBe(422);
@@ -91,6 +92,10 @@ describe('contact page: review and publishing', () => {
     expect((await ed.put(API, { 'hero.1.kicker': 'Homepage text' })).status).toBe(422);   // not a contact page field
     const block = { kind: 'block', id: 'abc123def', type: 'cta_band', v: 1, hidden: false, props: {} };
     expect((await ed.put(API, { values: {}, layout: [{ kind: 'section', id: 'header', hidden: false }, block] })).status).toBe(422);
+    const added = { kind: 'block', id: 'qte123abc', type: 'quote', v: 1, hidden: false, props: { text: 'We answer within a week.', name: 'AFCD team' } };
+    const withBlock = await ed.put(API, { values: {}, layout: [{ kind: 'section', id: 'header', hidden: false }, added] });
+    expect(withBlock.status).toBe(200);
+    expect(withBlock.body.layout.find((e: any) => e.id === 'qte123abc')?.props.text).toBe('We answer within a week.');
     const order = ['header', 'faq', 'reach', 'message', 'policy'].map((id) => ({ kind: 'section', id, hidden: id === 'policy' }));
     const r = await ed.put(API, { values: { 'head.lead': 'Hi' }, layout: order });
     expect(r.status).toBe(200);

@@ -2,7 +2,7 @@ import { describe, it, expect, afterEach, beforeEach } from 'vitest';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { makeApp, addUser, client, projectInput } from './helpers.ts';
-import { renderBlocks, richText, validateDoc, BLOCKS } from '../src/server/modules/pages/blocks.ts';
+import { renderBlocks, richText, validateDoc, applyDesign, BLOCKS } from '../src/server/modules/pages/blocks.ts';
 
 let h: Awaited<ReturnType<typeof makeApp>>;
 afterEach(async () => { await h?.close(); });
@@ -137,5 +137,29 @@ describe('pages API and publishing', () => {
     const r = await ed.post(`/pages/${page.id}/transition`, { action: 'submit' });
     expect(r.status).toBe(422);
     expect(JSON.stringify(r.body.details)).toMatch(/Add a title|description/);
+  });
+});
+
+describe('more ready-made sections and style choices', () => {
+  beforeEach(() => { h = undefined as never; });   // no app here; the file's afterEach closes only a fresh one
+  const one = (type: string, props: Record<string, unknown>, design?: Record<string, unknown>) => validateDoc({ version: 1, blocks: [{ id: 'abcdef', type, v: 1, hidden: false, props, ...(design ? { design } : {}) }] });
+  it('a gallery or people row without a photo yet is valid and shows a placeholder', () => {
+    const { doc, problems } = one('gallery', { items: [{ mediaId: '', caption: 'Field day' }, { mediaId: '', caption: '' }] });
+    expect(problems).toEqual([]);
+    const html = renderBlocks(doc, ctx);
+    expect(html).toContain('Field day'); expect(html).toContain('class="ph ');
+    expect(one('people', { items: [{ mediaId: '', name: '' }] }).problems[0].message).toMatch(/name/);
+  });
+  it('columns, timeline and buttons escape text and keep only safe links', () => {
+    const cols = renderBlocks(one('columns', { items: [{ title: '<b>One</b>', body: 'x', linkText: 'More', linkUrl: 'about.html' }, { title: 'Two', body: '', linkText: 'Bad', linkUrl: '' }] }).doc, ctx);
+    expect(cols).toContain('&lt;b&gt;One'); expect(cols).toContain('href="about.html"'); expect(cols).not.toContain('>Bad');
+    expect(one('buttons', { items: [{ text: 'Go', url: 'javascript:alert(1)' }] }).problems.length).toBeGreaterThan(0);
+    expect(renderBlocks(one('timeline', { items: [{ when: '2007', title: 'Founded' }, { when: '2020', title: 'Grew' }] }).doc, ctx)).toContain('<ol');
+  });
+  it('new backgrounds and centred text are preset classes; older saved styles still work', () => {
+    expect(applyDesign('<p>x</p>', { bg: 'faint', align: 'center', show: 'all', anchor: '' })).toBe('<div class="bg-ink-off text-center"><p>x</p></div>');
+    expect(applyDesign('<p>x</p>', { bg: 'lines' })).toContain('border-y');
+    expect(one('quote', { text: 'Hi' }, { bg: 'soft', show: 'all', anchor: '' }).problems).toEqual([]);
+    expect(one('quote', { text: 'Hi' }, { bg: 'red' }).problems.length).toBeGreaterThan(0);
   });
 });

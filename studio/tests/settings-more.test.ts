@@ -151,8 +151,35 @@ describe('backups', () => {
     expect(server[0].parts).toEqual({ 'db.dump': 1505549, 'data.tgz': 1210096632, 'site-content.tgz': 195185583 });
     expect(list.covers).toMatch(/^Every night at 03:30 \(server time\), the server saves the whole database/);
     expect((await u.admin.raw('DELETE', '/settings/backups/20261209-033001')).status).toBe(404);   // server backups are not deleted from Studio
+    expect(server.every((b: { download: boolean }) => b.download === false)).toBe(true);   // no backups folder mounted: no download
     writeFileSync(join(h.cfg.dataDir, 'server-backups.json'), '{not json');
     expect((await u.admin.get('/settings/backups')).body.server).toBeNull();
+  });
+});
+
+describe('backup downloads', () => {
+  it('gives administrators a backup’s database only, records it, and refuses anything else', async () => {
+    const dir = join(h.cfg.dataDir, 'srv-backups'); h.cfg.serverBackupsDir = dir;
+    mkdirSync(join(dir, '20261211-033001'), { recursive: true });
+    writeFileSync(join(dir, '20261211-033001', 'db.dump'), 'PGDMP-test');
+    writeFileSync(join(dir, '20261211-033001', 'data.tgz'), 'secret keys');
+    writeFileSync(join(h.cfg.dataDir, 'server-backups.json'), JSON.stringify({ backups: [
+      { name: '20261211-033001', createdAt: '2026-12-11T03:30:20Z', bytes: 21, parts: { 'db.dump': 10, 'data.tgz': 11 } },
+      { name: '20261210-033001', createdAt: '2026-12-10T03:30:20Z', bytes: 5, parts: { 'db.dump': 5 } }] }));
+    const list = (await u.admin.get('/settings/backups')).body.backups;
+    expect(list.map((b: { name: string; download: boolean }) => [b.name, b.download])).toEqual([['20261211-033001', true], ['20261210-033001', false]]);
+    const r = await h.app.request('/studio/api/settings/backups/20261211-033001/download', { headers: { Cookie: u.admin.cookie } });
+    expect(r.status).toBe(200);
+    expect(r.headers.get('content-disposition')).toBe('attachment; filename="afcd-studio-database-20261211-033001.dump"');
+    expect(r.headers.get('cache-control')).toBe('private, no-store');
+    expect(await r.text()).toBe('PGDMP-test');
+    for (const bad of ['20261210-033001', '..%2F..%2Fetc', '20261211-033001%2Fdata.tgz', 'data.tgz', 'pg-before-x'])
+      expect((await u.admin.raw('GET', `/settings/backups/${bad}/download`)).status).toBe(404);
+    expect((await u.seo.raw('GET', '/settings/backups/20261211-033001/download')).status).toBe(403);
+    const made = (await u.admin.post('/settings/backups')).body.name;
+    expect((await u.admin.raw('GET', `/settings/backups/${made}/download`)).status).toBe(200);
+    const rows = (await h.db.select().from(auditLog)).filter((a) => a.action === 'settings.backup_downloaded');
+    expect(rows.map((a) => a.entityId).sort()).toEqual([made, '20261211-033001'].sort());
   });
 });
 

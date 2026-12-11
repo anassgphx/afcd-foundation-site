@@ -31,6 +31,8 @@ export type Config = {
   googleClientSecret: string;
   googleRedirectUri: string;
   encryptionKey: string;   // base64 of 32 random bytes; encrypts stored OAuth tokens
+  // The server's nightly backups, mounted read-only (deploy/studio/docker-compose.yml). Only each backup's db.dump is served.
+  serverBackupsDir: string | null;
 };
 
 export function loadConfig(overrides: Partial<Config> = {}): Config {
@@ -53,6 +55,7 @@ export function loadConfig(overrides: Partial<Config> = {}): Config {
     googleClientSecret: process.env.GOOGLE_CLIENT_SECRET || '',
     googleRedirectUri: process.env.GOOGLE_REDIRECT_URI || `${origin}/studio/api/seo/google/callback`,
     encryptionKey: process.env.STUDIO_ENCRYPTION_KEY || '',
+    serverBackupsDir: process.env.STUDIO_SERVER_BACKUPS_DIR || null,
     ...overrides,
   };
 }

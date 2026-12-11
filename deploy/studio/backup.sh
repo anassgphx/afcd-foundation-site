@@ -10,7 +10,7 @@ docker compose exec -T studio-pg pg_dump -U studio -d afcd_studio -Fc > "$D/db.d
 tar -czf "$D/data.tgz" data $([ -d mailer-dkim ] && echo mailer-dkim)
 tar -czf "$D/site-content.tgz" site/src/data site/assets/media 2>/dev/null || true
 find backups -mindepth 1 -maxdepth 1 -type d -mtime +14 -exec rm -r {} +
-# The list Studio shows under System → Backups (names, dates and sizes only; Studio never reads the backups themselves)
+# The list Studio shows under System → Backups (names, dates and sizes). Studio can download only each backup's db.dump.
 python3 -I - > data/server-backups.json.tmp <<'PY'
 import json, os, re, datetime
 B, out = 'backups', []

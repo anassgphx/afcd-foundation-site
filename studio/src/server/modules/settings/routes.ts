@@ -126,6 +126,12 @@ export function registerSettingsRoutes(api: Hono<Env>) {
   // ---------------------------------------------------------------- Backups (embedded database)
   api.get('/settings/backups', perm('settings.admin'), (c) => c.json(OPS.listBackups(c.var.cfg)));
   api.post('/settings/backups', perm('settings.admin'), async (c) => c.json(await OPS.createBackup(c.var.db, c.var.cfg, me(c))));
+  api.get('/settings/backups/:name/download', perm('settings.admin'), async (c) => {
+    const f = await OPS.backupDownload(c.var.db, c.var.cfg, me(c), c.req.param('name'));
+    c.header('Content-Type', 'application/octet-stream'); c.header('Cache-Control', 'private, no-store'); c.header('X-Content-Type-Options', 'nosniff');
+    c.header('Content-Disposition', `attachment; filename="${f.filename.replace(/[^\w.-]/g, '_')}"`);
+    return c.body(f.bytes);
+  });
   api.delete('/settings/backups/:name', perm('settings.admin'), async (c) => c.json(await OPS.deleteBackup(c.var.db, c.var.cfg, me(c), c.req.param('name'))));
 
   // ---------------------------------------------------------------- Domain & DNS (real lookups on request)

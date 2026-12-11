@@ -141,6 +141,12 @@ const backupDir = (cfg: Config) => resolve(cfg.dataDir, 'backups');
 // The server's nightly backups (deploy/studio/backup.sh): it writes data/server-backups.json, names, dates and sizes only
 const SERVER_NAME = /^\d{8}-\d{6}$/;
 const PARTS = ['db.dump', 'data.tgz', 'site-content.tgz'] as const;
+// A server backup's database file, when Studio can read it (the backups folder is mounted read-only). Never the other parts.
+function serverDump(cfg: Config, name: string) {
+  if (!cfg.serverBackupsDir || !SERVER_NAME.test(name)) return null;
+  const f = join(cfg.serverBackupsDir, name, 'db.dump');
+  return existsSync(f) && statSync(f).isFile() ? f : null;
+}
 function serverBackups(cfg: Config) {
   let j: { updatedAt?: unknown; keepDays?: unknown; schedule?: unknown; backups?: unknown };
   try { j = JSON.parse(readFileSync(resolve(cfg.dataDir, 'server-backups.json'), 'utf8')); } catch { return null; }
@@ -150,23 +156,23 @@ function serverBackups(cfg: Config) {
     keepDays: Number.isInteger(j.keepDays) ? (j.keepDays as number) : 14,
     schedule: typeof j.schedule === 'string' ? j.schedule.slice(0, 80) : 'Every night',
     updatedAt: typeof j.updatedAt === 'string' && !Number.isNaN(Date.parse(j.updatedAt)) ? j.updatedAt : null,
-    backups: list.slice(0, 60).map((b) => ({ name: b.name, bytes: b.bytes, createdAt: new Date(b.createdAt), kind: 'server' as const,
+    backups: list.slice(0, 60).map((b) => ({ name: b.name, bytes: b.bytes, createdAt: new Date(b.createdAt), kind: 'server' as const, download: !!serverDump(cfg, b.name),
       parts: Object.fromEntries(PARTS.filter((p) => Number.isFinite(b.parts?.[p])).map((p) => [p, b.parts![p] as number])) })),
   };
 }
 export function listBackups(cfg: Config) {
   const server = serverBackups(cfg);
   const dir = backupDir(cfg);
-  const files = existsSync(dir) ? readdirSync(dir).filter((f) => BACKUP.test(f)).map((f) => ({ name: f, bytes: statSync(join(dir, f)).size, createdAt: statSync(join(dir, f)).mtime, kind: 'studio' as const })) : [];
+  const files = existsSync(dir) ? readdirSync(dir).filter((f) => BACKUP.test(f)).map((f) => ({ name: f, bytes: statSync(join(dir, f)).size, createdAt: statSync(join(dir, f)).mtime, kind: 'studio' as const, download: true })) : [];
   // copies of the database folder made by hand before migrations (studio/.data/pg-before-…)
-  const manual = existsSync(cfg.dataDir) ? readdirSync(cfg.dataDir).filter((f) => /^pg-before-[\w-]+$/.test(f)).map((f) => ({ name: f, bytes: sizeOf(join(cfg.dataDir, f)).bytes, createdAt: statSync(join(cfg.dataDir, f)).mtime, kind: 'manual' as const })) : [];
+  const manual = existsSync(cfg.dataDir) ? readdirSync(cfg.dataDir).filter((f) => /^pg-before-[\w-]+$/.test(f)).map((f) => ({ name: f, bytes: sizeOf(join(cfg.dataDir, f)).bytes, createdAt: statSync(join(cfg.dataDir, f)).mtime, kind: 'manual' as const, download: false })) : [];
   const backups = [...files, ...manual, ...(server?.backups ?? [])].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   if (server) return {
     supported: !cfg.databaseUrl, backups,
     server: { keepDays: server.keepDays, schedule: server.schedule, updatedAt: server.updatedAt },
     folder: '/srv/afcd-studio/backups on the server (readable by the server administrator only)',
     covers: `${server.schedule}, the server saves the whole database (content, users, settings, history), Studio’s data folder (uploaded images, keys, the email password file) and the published website content. The last ${server.keepDays} days are kept.`,
-    restore: 'Restoring is done on the server by its administrator: the database from db.dump (pg_restore), the files from data.tgz and site-content.tgz.',
+    restore: 'Restoring is done on the server by its administrator: the database from db.dump (pg_restore), the files from data.tgz and site-content.tgz. Download saves a backup’s database (db.dump) to your computer; the files and keys stay on the server.',
   };
   return {
     supported: !cfg.databaseUrl, backups, server: null,
@@ -190,6 +196,18 @@ export async function createBackup(db: DB, cfg: Config, me: Me) {
   await audit(db, me, 'settings.backup_created', { type: 'backup', id: name }, `Database backup ${name} (${Math.round(buf.length / 1024)} KB)`);
   return { name, bytes: buf.length };
 }
+/** The database file of one backup, for an administrator to keep a copy elsewhere. Only names Studio lists are accepted,
+ *  and a server backup gives only its db.dump (never the data folder with its keys). Each download is recorded. */
+export async function backupDownload(db: DB, cfg: Config, me: Me, name: string) {
+  const studio = BACKUP.test(name) && existsSync(join(backupDir(cfg), name)) ? join(backupDir(cfg), name) : null;
+  const file = studio ?? serverDump(cfg, name);
+  if (!file) throw new AppError(404, 'Backup not found, or it cannot be downloaded from Studio.');
+  const bytes = readFileSync(file);
+  const filename = studio ? name : `afcd-studio-database-${name}.dump`;
+  await audit(db, me, 'settings.backup_downloaded', { type: 'backup', id: name }, `Downloaded the database of backup ${name} (${Math.round(bytes.length / 1024)} KB)`);
+  return { bytes, filename };
+}
+
 export async function deleteBackup(db: DB, cfg: Config, me: Me, name: string) {
   if (!BACKUP.test(name)) throw new AppError(404, 'Backup not found. Only backups made by Studio can be deleted here.');
   const f = join(backupDir(cfg), name);

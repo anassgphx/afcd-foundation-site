@@ -27,6 +27,9 @@ services:
     volumes:
       - ./site:/app            # the website checkout Studio publishes into
       - ./data:/data           # Studio data folder: media originals, keys, salts
+      - ./backups:/server-backups:ro   # nightly backups, read-only: Studio serves only each one's db.dump (Settings → Backups → Download)
+    environment:
+      STUDIO_SERVER_BACKUPS_DIR: /server-backups
     networks: [internal, web]
     # GET /studio/api/health: 200 when Studio and its database answer (nothing else is revealed). Docker marks the
     # container unhealthy after 3 failed checks; details for staff are at /studio/api/health/details.

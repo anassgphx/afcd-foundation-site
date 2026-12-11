@@ -1,10 +1,20 @@
 // AES-256-GCM for secrets at rest (OAuth tokens). Format: v1.<iv>.<tag>.<ciphertext>, base64url parts.
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 export function keyFrom(b64: string) {
   const k = Buffer.from(b64, 'base64');
   if (k.length !== 32) throw new Error('STUDIO_ENCRYPTION_KEY must be 32 random bytes, base64-encoded.');
   return k;
+}
+/** The key for secrets Studio stores: STUDIO_ENCRYPTION_KEY, or, when that is not set, a random key made once and kept in
+ *  <dataDir>/mail-key (mode 600; named after its first use, the mail password). */
+export function storedKey(cfg: { encryptionKey: string; dataDir: string }) {
+  if (cfg.encryptionKey) return keyFrom(cfg.encryptionKey);
+  const f = resolve(cfg.dataDir, 'mail-key');
+  if (!existsSync(f)) { mkdirSync(cfg.dataDir, { recursive: true }); writeFileSync(f, randomBytes(32).toString('base64'), { mode: 0o600 }); }
+  return keyFrom(readFileSync(f, 'utf8').trim());
 }
 export function encrypt(key: Buffer, plain: string) {
   const iv = randomBytes(12); const c = createCipheriv('aes-256-gcm', key, iv);

@@ -26,7 +26,7 @@ export function SheetPanel({ callId }: { callId: string }) {
   };
   return <div className="rs-sheet">
     <b>Google Sheets</b>
-    {!s.setup.configured ? <p className="rs-hint">Not set up on this Studio yet: an administrator adds the Google keys to the server ({s.setup.missing.join(', ') || s.setup.keyError}).</p>
+    {!s.setup.configured ? <p className="rs-hint">Not set up on this Studio yet: an administrator adds the Google client in SEO → Integrations.</p>
       : !s.connection || s.connection.status !== 'connected' ? <>
         <p className="rs-hint">{s.connection?.lastError ?? 'Connect a Google account once. Studio can then create sheets in its Drive and only ever touches the sheets it created.'}</p>
         {can('apply.call.manage') && <button type="button" className="rs-exp-btn" disabled={!!busy} onClick={connect}><b>Connect Google</b><small>Opens Google to allow access</small></button>}</>

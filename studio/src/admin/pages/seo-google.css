@@ -1,0 +1,31 @@
+/* SEO → Integrations and Analytics */
+.sp-int .card-h h2 { margin: 0; }
+.sp-int .card-h small { display: block; }
+.sg-b { padding: 16px 18px; display: grid; gap: 14px; min-width: 0; }
+.sg-p { margin: 0; max-width: 62ch; font-size: 13.5px; line-height: 1.55; }
+.sg-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.sg-row > .sg-p { flex: 1 1 280px; }
+.sg-acc { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.sg-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; align-items: start; }
+.sg-two .input, .sg-two .select { width: 100%; }
+.sg-val { font-weight: 500; }
+.sg-form { display: grid; gap: 14px; justify-items: start; }
+.sg-form > .sg-two, .sg-form > details, .sg-form > .notice { width: 100%; }
+.sg-id { width: min(100%, 420px); }
+.sg-id .input { width: 100%; }
+.sg-sync { padding-top: 12px; border-top: 1px solid var(--line); }
+.sg-how summary { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; font-size: 13px; font-weight: 500; cursor: pointer; list-style: none; }
+.sg-how summary::-webkit-details-marker { display: none; }
+.sg-how[open] > summary svg { transform: rotate(90deg); }
+.sg-how ol { margin: 8px 0 0; padding-left: 20px; display: grid; gap: 10px; max-width: 72ch; font-size: 13.5px; line-height: 1.55; overflow-wrap: anywhere; }
+.sg-how ol small { display: block; color: var(--muted); }
+.sg-how a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.sg-how .sp-int-set { padding: 12px 0 0; border: 0; }
+.sg-jobs { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; font-size: 13px; }
+.sg-jobs li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.sg-bars { list-style: none; margin: 0; padding: 14px 18px 18px; display: grid; gap: 12px; font-size: 13px; }
+.sg-bars li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; }
+.sg-bars span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sg-bars b { font-variant-numeric: tabular-nums; font-weight: 600; }
+.sg-bars i { grid-column: 1 / -1; height: 8px; width: max(2px, var(--w)); border-radius: 0 4px 4px 0; background: #1c1917; }
+@media (max-width: 700px) { .sg-two { grid-template-columns: minmax(0, 1fr); } .sp-int .card-h { flex-wrap: wrap; } }

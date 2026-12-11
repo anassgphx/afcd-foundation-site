@@ -36,7 +36,11 @@ export async function seo(db: DB, cfg: Config) {
     // what the built site says right now, read from robots.txt (not from settings)
     indexing: robots === null ? 'unknown' : /Disallow:\s*\/\s*$/m.test(robots) ? 'blocked' : 'open',
     environment: env, sitemapUrls, openIssues, activeRedirects,
-    analytics: { connected: false, note: 'Google Analytics 4 is not connected. Adding its tracking tag to the site also needs a cookie consent banner, which the site does not have.' },
+    analytics: ((g) => {
+      const id = g?.tagMode === 'gtm' ? g.gtmId : g?.analyticsId;
+      return id ? { connected: true, note: `The website uses ${g!.tagMode === 'gtm' ? 'Tag Manager' : 'Google Analytics'} (${id}), only for visitors who accept the cookie banner.` }
+        : { connected: false, note: 'Visits are not counted yet. Add the Analytics ID in SEO → Integrations.' };
+    })(rows.general.published),
   };
 }
 

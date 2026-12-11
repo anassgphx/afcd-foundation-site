@@ -14,7 +14,8 @@ import { OnPageCard } from './SeoOnPage.tsx';
 type Conn = { status: string; accountEmail: string | null; scopes: string[]; property: string | null; permissionLevel: string | null; connectedAt: string; lastSyncAt: string | null; lastSyncedDate: string | null; lastError: string | null };
 type Job = { id: string; kind: string; status: string; progress: number; message: string; attempts: number; maxAttempts: number; error: string | null; createdAt: string; startedAt: string | null; finishedAt: string | null; runAfter: string; result: Record<string, unknown> | null };
 type Coverage = { property: string; from: string | null; to: string | null; days: number; importedAt: string | null } | null;
-type GStatus = { setup: { configured: boolean; missing: string[]; keyError: string | null; redirectUri: string }; settings: { backfillDays: number; retentionDays: number; autoSync: boolean };
+export type GStatus = { setup: { configured: boolean; source: 'server' | 'studio' | null; clientId: string; missing: string[]; keyError: string | null; redirectUri: string };
+  services: { searchConsole: boolean; analytics: boolean }; analytics: { property: string; name: string; measurementIds: string[] } | null; settings: { backfillDays: number; retentionDays: number; autoSync: boolean };
   connection: Conn | null; usage: Record<string, { used: number; limit: number }>; coverage: Coverage; jobs: Job[] };
 type Point = { date: string; clicks: number; impressions: number; position: number };
 type Totals = { clicks: number; impressions: number; ctr: number | null; position: number | null };
@@ -26,7 +27,7 @@ type Inspection = { id: string; url: string; verdict: string | null; coverageSta
 
 // ---------------------------------------------------------------- formatting
 const nf = new Intl.NumberFormat('en-GB'); const cf = new Intl.NumberFormat('en-GB', { notation: 'compact', maximumFractionDigits: 1 });
-const num = (n: number) => (n >= 10000 ? cf.format(n) : nf.format(n));
+export const num = (n: number) => (n >= 10000 ? cf.format(n) : nf.format(n));
 const pct = (n: number | null) => (n === null ? '—' : `${(n * 100).toFixed(n < 0.1 ? 1 : 0)}%`);
 const posf = (n: number | null) => (n === null ? '—' : n.toFixed(1));
 const day = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
@@ -35,7 +36,7 @@ const short = (u: string) => u.replace(/^https?:\/\/(www\.)?[^/]+/, '') || '/';
 const DEVICES = [['', 'All devices'], ['MOBILE', 'Mobile'], ['DESKTOP', 'Desktop'], ['TABLET', 'Tablet']] as const;
 
 /** Change against the previous period, coloured by whether the change is good (lower position is better). */
-function Delta({ cur, prev, kind }: { cur: number | null; prev: number | null | undefined; kind: 'count' | 'ratio' | 'position' }) {
+export function Delta({ cur, prev, kind }: { cur: number | null; prev: number | null | undefined; kind: 'count' | 'ratio' | 'position' }) {
   if (cur === null || prev === null || prev === undefined) return null;
   const d = cur - prev; if (Math.abs(d) < (kind === 'count' ? 1 : kind === 'ratio' ? 0.0005 : 0.05)) return <span className="sp-delta">no change</span>;
   const good = kind === 'position' ? d < 0 : d > 0;
@@ -77,11 +78,11 @@ export function LineChart({ series, fmt, height = 180, label, invert = false, xL
 }
 
 // ---------------------------------------------------------------- shared state: Google status + the date range
-function useGoogle() {
-  const [s, setS] = useState<GStatus | null>(null);
+export function useGoogle() {
+  const [s, setS] = useState<GStatus | null>(null); const [error, setError] = useState('');
   const load = useCallback(() => api<GStatus>('/seo/google/status').then(setS), []);
-  useEffect(() => { load().catch(() => setS(null)); }, [load]);
-  return { s, load };
+  useEffect(() => { load().catch((e) => { setS(null); setError((e as Error).message); }); }, [load]);
+  return { s, load, error };
 }
 type RangeState = { days: number; device: string; country: string; compare: boolean };
 function useRange(cov: Coverage) {
@@ -142,7 +143,7 @@ export function MasterOverview({ a, issues, history }: { a: AuditV2; issues: Iss
   const verdicts = (insp ?? []).reduce((m, i) => m.set(i.verdict ?? 'UNKNOWN', (m.get(i.verdict ?? 'UNKNOWN') ?? 0) + 1), new Map<string, number>());
   const gscState = !s ? 'loading' : !s.setup.configured ? 'setup' : !s.connection ? 'off' : s.connection.status !== 'connected' ? 'error' : !s.connection.property ? 'property' : !hasData ? 'syncing' : 'ok';
   const gscMsg: Record<string, [string, string]> = {
-    setup: ['Google is not set up on this Studio', 'A Google OAuth client has to be added to studio/.env once. Open Integrations for the steps.'],
+    setup: ['Google is not set up yet', 'An administrator sets it up once in Integrations.'],
     off: ['Search Console is not connected', 'Connect it in Integrations to see clicks, impressions and positions from Google.'],
     error: ['Search Console needs to be reconnected', 'Google stopped accepting Studio’s access. Reconnect it in Integrations.'],
     property: ['Choose a Search Console property', `The Google account is connected; pick the ${site.host} property in Integrations.`],
@@ -224,7 +225,7 @@ export function MasterOverview({ a, issues, history }: { a: AuditV2; issues: Iss
     </div>
   </div>;
 }
-function Kpi({ label, value, hint, color, delta, to }: { label: string; value: string; hint?: string; color?: string; delta?: React.ReactNode; to?: string }) {
+export function Kpi({ label, value, hint, color, delta, to }: { label: string; value: string; hint?: string; color?: string; delta?: React.ReactNode; to?: string }) {
   const body = <><small>{label}</small><b style={color ? { color } : undefined}>{value}</b>{delta}{hint && <span className="sp-hint">{hint}</span>}</>;
   return to ? <Link to={to} className="sp-kpi is-link">{body}</Link> : <div className="sp-kpi">{body}</div>;
 }
@@ -250,9 +251,9 @@ export function SearchConsoleView() {
     if (view === 'movers') api<{ pages: Movers; queries: Movers }>(`/seo/gsc/movers?from=${rs.from}&to=${rs.to}&min=${minImp}`).then(setMv);
   }, [hasData, view, rs.qs, rs.r.compare, minImp]);
   if (!s) return <Loading />;
-  if (!hasData) return <section className="card"><div className="dt-empty"><Icon n="globe" /><b>{!s.setup.configured ? 'Google is not set up on this Studio' : !s.connection ? 'Search Console is not connected' : !s.connection.property ? 'Choose a Search Console property' : 'No Search Console data imported yet'}</b>
+  if (!hasData) return <section className="card"><div className="dt-empty"><Icon n="globe" /><b>{!s.setup.configured ? 'Google is not set up yet' : !s.connection ? 'Search Console is not connected' : !s.connection.property ? 'Choose a Search Console property' : 'No Search Console data imported yet'}</b>
     <small>Clicks, impressions, CTR and average position come only from Google’s API. {s.connection?.property ? 'The first import runs in the background; check its progress in Integrations.' : ''}</small>
-    <Link to="/studio/seo/integrations" className="btn btn-sm" style={{ marginTop: 8 }}>{!s.setup.configured ? 'See the setup steps' : 'Open Integrations'}</Link></div></section>;
+    <Link to="/studio/seo/integrations" className="btn btn-sm" style={{ marginTop: 8 }}>{!s.setup.configured ? 'Set up Google' : 'Open Integrations'}</Link></div></section>;
   const VIEWS: [string, string][] = [['performance', 'Performance'], ['queries', 'Queries'], ['pages', 'Pages'], ['breakdown', 'Countries & devices'], ['movers', 'Winners & losers'], ['index', 'Index status']];
   const filtered = (rows ?? []).filter((r) => !q || r.key.toLowerCase().includes(q.toLowerCase()));
   const cols = (kind: 'query' | 'page') => [
@@ -275,6 +276,9 @@ export function SearchConsoleView() {
       {(['clicks', 'impressions'] as const).map((k) => <section key={k} className="card"><div className="card-h"><h2>{k === 'clicks' ? 'Clicks' : 'Impressions'} per day</h2></div><div className="sp-body">
         <LineChart label={`${k} per day`} fmt={(v) => num(Math.round(v))} height={160}
           series={[{ name: 'This period', values: ov.current!.series.map((x) => ({ x: x.date, y: x[k] })) }, ...(rs.r.compare && ov.previous?.series.length ? [{ name: 'Previous period', dashed: true, values: ov.current!.series.map((x, i) => ({ x: x.date, y: ov.previous!.series[i]?.[k] ?? null })) }] : [])]} /></div></section>)}
+      <section className="card"><div className="card-h"><h2>Click rate (CTR) per day</h2></div><div className="sp-body">
+        <LineChart label="Click rate per day" fmt={(v) => pct(v)} height={140} series={[{ name: 'CTR', values: ov.current.series.map((x) => ({ x: x.date, y: x.impressions ? x.clicks / x.impressions : null })) }]} />
+        <p className="muted sp-note">Out of everyone who saw AFCD in Google that day, how many clicked.</p></div></section>
       <section className="card"><div className="card-h"><h2>Average position per day</h2></div><div className="sp-body">
         <LineChart label="Average position per day" invert fmt={(v) => v.toFixed(1)} height={140} series={[{ name: 'Avg position', values: ov.current.series.map((x) => ({ x: x.date, y: x.position })) }]} />
         <p className="muted sp-note">Lower is better (axis reversed). Google’s average position for the impressions of each day; it is not a live ranking.</p></div></section>
@@ -338,108 +342,4 @@ function IndexStatus({ usage }: { usage?: { used: number; limit: number } }) {
       { key: 'l', header: '', render: (r) => r.link ? <a className="btn btn-sm btn-ghost" href={r.link} target="_blank" rel="noopener">In Search Console</a> : null },
     ]} />}
   </section>;
-}
-
-// ---------------------------------------------------------------- Google setup guide (shown until studio/.env has the OAuth client)
-/** One-time server setup, step by step. Only someone with access to AFCD's Google account and the Studio server can do
- *  it; Studio shows no Google numbers until a real connection exists. */
-export function GoogleSetup({ setup, host }: { setup: GStatus['setup']; host: string }) {
-  const toast = useToast();
-  const copy = (t: string) => navigator.clipboard?.writeText(t).then(() => toast('Copied'), () => toast('Copy it by hand', true));
-  const keyCmd = `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`;
-  const Code = ({ t }: { t: string }) => <span className="sp-code"><code className="mono">{t}</code><button type="button" className="btn btn-sm btn-ghost" onClick={() => copy(t)}>Copy</button></span>;
-  return <div className="stack sp-setup" style={{ gap: 10 }}>
-    <p style={{ margin: 0 }}>Google is set up once, by someone with access to AFCD’s Google account and to the server Studio runs on. Until then nothing is connected, and Studio never shows Google numbers it does not have.</p>
-    {setup.missing.length > 0 && <p className="muted" style={{ margin: 0 }}>Missing in <span className="mono">studio/.env</span>: <span className="mono">{setup.missing.join(', ')}</span></p>}
-    {setup.keyError && <div className="notice n-bad"><div>{setup.keyError}</div></div>}
-    <ol className="seo-steps">
-      <li><b>Open Google Cloud.</b> Go to <span className="mono">console.cloud.google.com</span> with AFCD’s Google account and create a project (for example “AFCD Studio”), or choose AFCD’s existing one.</li>
-      <li><b>Turn on the API.</b> APIs &amp; Services → Library → <b>Google Search Console API</b> → Enable.</li>
-      <li><b>Set up the consent screen</b> (Google Auth Platform → Branding, Audience, Data access). App name “AFCD Studio”, support email <span className="mono">contact@afcdteam.com</span>.
-        Audience: <b>Internal</b> if afcdteam.com is a Google Workspace domain (only AFCD accounts can connect, no Google review); otherwise <b>External</b>, and add the Google account that will connect as a test user.
-        Scopes: <span className="mono">openid</span>, <span className="mono">email</span> and <span className="mono">…/auth/webmasters.readonly</span> (view Search Console data).
-        <small className="muted sp-setup-note">With External in “Testing”, Google ends the connection after 7 days and it has to be reconnected; publishing the app avoids that, and Google may ask to verify it first.</small></li>
-      <li><b>Create the OAuth client.</b> Clients (or Credentials) → Create client → type <b>Web application</b>, name “AFCD Studio”. Under <b>Authorized redirect URIs</b> add exactly:
-        <Code t={setup.redirectUri} />
-        <small className="muted sp-setup-note">This is this Studio’s address. When Studio runs at another address (for example on the server), add that address’s <span className="mono">/studio/api/seo/google/callback</span> too and set <span className="mono">STUDIO_ORIGIN</span>.</small></li>
-      <li><b>Make an encryption key</b> on the server (it encrypts Google’s access tokens; keep it secret and unchanged):
-        <Code t={keyCmd} /></li>
-      <li><b>Add three lines to <span className="mono">studio/.env</span></b> (never commit this file), then restart Studio:
-        <pre className="sp-pre mono">{'GOOGLE_CLIENT_ID=…apps.googleusercontent.com\nGOOGLE_CLIENT_SECRET=…\nSTUDIO_ENCRYPTION_KEY=…'}</pre></li>
-      <li><b>Check Search Console access.</b> The Google account that connects must be an owner or full user of the {host} property in <span className="mono">search.google.com/search-console</span> (a Domain property, or the URL-prefix property <span className="mono">https://{host}/</span>). Add and verify the property there first if it does not exist.</li>
-      <li><b>Connect.</b> Come back here: an administrator clicks “Connect with Google”, then chooses the {host} property. The first import starts on its own.</li>
-    </ol>
-  </div>;
-}
-
-// ---------------------------------------------------------------- Integrations (Google connection center)
-export function Integrations() {
-  const site = useSite();
-  const can = useCan(); const toast = useToast(); const { s, load } = useGoogle();
-  const [props, setProps] = useState<{ siteUrl: string; permissionLevel: string; usable: boolean }[] | null>(null); const [busy, setBusy] = useState(''); const [confirm, setConfirm] = useState(false);
-  const [form, setForm] = useState<GStatus['settings'] | null>(null);
-  const params = new URLSearchParams(location.search); const [flash] = useState<{ ok?: boolean; err?: string }>({ ok: params.get('gsc') === 'connected', err: params.get('gsc_error') ?? undefined });
-  useEffect(() => { if (flash.ok || flash.err) history.replaceState(null, '', '/studio/seo/integrations'); }, []);
-  useEffect(() => { if (s) setForm(s.settings); }, [s?.settings.backfillDays, s?.settings.retentionDays, s?.settings.autoSync]);
-  const c = s?.connection; const running = s?.jobs.some((j) => j.status === 'running' || j.status === 'queued');
-  useEffect(() => { if (c?.status === 'connected' && can('seo.publish')) api<typeof props>('/seo/google/properties').then(setProps).catch(() => setProps(null)); }, [c?.status, c?.accountEmail]);
-  useEffect(() => { if (!running) return; const t = setInterval(load, 3000); return () => clearInterval(t); }, [running, load]);
-  async function act(label: string, fn: () => Promise<unknown>, ok?: string) { setBusy(label); try { await fn(); await load(); if (ok) toast(ok); } catch (e) { toast((e as Error).message, true); } finally { setBusy(''); } }
-  if (!s) return <Loading />;
-  const st = !s.setup.configured ? ['Not set up', '#a8a29e'] : !c ? ['Not connected', '#a8a29e'] : c.status !== 'connected' ? ['Needs reconnecting', '#dc2626'] : !c.property ? ['Choose a property', '#d97706'] : ['Connected', '#16a34a'];
-  return <div className="stack sp" style={{ gap: 16 }}>
-    {flash.ok && <div className="notice n-ok"><div>Search Console is connected. {can('seo.publish') ? 'Choose the property below.' : ''}</div></div>}
-    {flash.err && <div className="notice n-bad"><div>{flash.err}</div></div>}
-    <section className="card sp-int">
-      <div className="card-h"><div className="sp-int-h"><span className="sp-logo">G</span><div><h2 style={{ margin: 0, fontSize: 15 }}>Google Search Console</h2><small className="muted">Clicks, impressions, CTR, average position and URL Inspection · read-only access</small></div></div>
-        <span className="dt-state"><span className="dot" style={{ ['--c' as string]: st[1] }} />{st[0]}</span></div>
-      <div className="sp-int-b">
-        {!s.setup.configured ? <GoogleSetup setup={s.setup} host={site.host} /> : !c ? <div className="between" style={{ gap: 12, flexWrap: 'wrap' }}>
-          <p style={{ margin: 0, maxWidth: 620 }}>Connect with a Google account that has access to the {site.host} property. Studio asks only for read-only Search Console access and your email address; it stores the access encrypted on the server.</p>
-          {can('seo.publish') ? <button className="btn btn-primary" disabled={!!busy} onClick={() => act('connect', async () => { const r = await post<{ url: string }>('/seo/google/connect'); location.href = r.url; })}><Icon n="globe" />Connect with Google</button>
-            : <span className="muted">An administrator connects Google.</span>}
-        </div> : <>
-          {c.status !== 'connected' && <div className="notice n-bad"><div><b>{c.lastError ?? 'Access stopped working.'}</b></div>{can('seo.publish') && <button className="btn btn-sm" onClick={() => act('connect', async () => { const r = await post<{ url: string }>('/seo/google/connect'); location.href = r.url; })}>Reconnect</button>}</div>}
-          <dl className="kv sp-kv">
-            <dt>Account</dt><dd>{c.accountEmail ?? '—'}</dd>
-            <dt>Access</dt><dd>{c.scopes.includes('https://www.googleapis.com/auth/webmasters.readonly') ? 'Search Console, read-only' : c.scopes.join(', ')}</dd>
-            <dt>Property</dt><dd>{can('seo.publish') && props ? <select className="select" value={c.property ?? ''} disabled={!!busy} onChange={(e) => act('prop', () => put('/seo/google/property', { siteUrl: e.target.value }), 'Property saved. The first import has started.')}>
-              <option value="" disabled>Choose a property</option>{props.map((p) => <option key={p.siteUrl} value={p.siteUrl} disabled={!p.usable}>{p.siteUrl}{p.usable ? ` · ${p.permissionLevel.replace('site', '').toLowerCase()}` : ' · not verified for this account'}</option>)}</select>
-              : c.property ?? 'Not chosen'}{c.permissionLevel && <small className="muted"> · {c.permissionLevel}</small>}</dd>
-            <dt>Connected</dt><dd>{fmtDate(c.connectedAt)}</dd>
-            <dt>Last sync</dt><dd>{c.lastSyncAt ? `${fmtDate(c.lastSyncAt)} · data up to ${c.lastSyncedDate}` : 'Not yet'}</dd>
-            <dt>Next sync</dt><dd>{!c.property ? '—' : s.settings.autoSync ? (c.lastSyncAt ? `Automatically, about ${fmtDate(new Date(new Date(c.lastSyncAt).getTime() + 20 * 3600_000))}` : 'Soon (first import)') : 'Automatic sync is off'}</dd>
-            <dt>Today’s requests</dt><dd>{Object.entries(s.usage).map(([k, u]) => `${k === 'urlInspection' ? 'URL inspections' : 'Search Analytics'} ${u.used} / ${u.limit}`).join(' · ')}</dd>
-          </dl>
-          <div className="pills" style={{ marginTop: 12 }}>
-            {can('seo.update') && c.property && c.status === 'connected' && <button className="btn" disabled={!!busy || running} onClick={() => act('sync', () => post('/seo/google/sync'), 'Sync queued')}><Icon n="undo" style={{ transform: 'scaleX(-1)' }} />{running ? 'Sync in progress' : 'Sync now'}</button>}
-            {can('seo.publish') && <button className="btn btn-ghost btn-danger" disabled={!!busy} onClick={() => setConfirm(true)}>Disconnect</button>}
-          </div>
-        </>}
-      </div>
-      {c && form && can('seo.publish') && <form className="sp-int-set" onSubmit={(e) => { e.preventDefault(); act('settings', () => put('/seo/google/settings', form), 'Sync settings saved'); }}>
-        <label>Import the last <input className="input" type="number" min={7} max={486} value={form.backfillDays} onChange={(e) => setForm({ ...form, backfillDays: Number(e.target.value) })} /> days</label>
-        <label>Keep data for <input className="input" type="number" min={30} max={486} value={form.retentionDays} onChange={(e) => setForm({ ...form, retentionDays: Number(e.target.value) })} /> days</label>
-        <label className="check"><input type="checkbox" checked={form.autoSync} onChange={(e) => setForm({ ...form, autoSync: e.target.checked })} /> Sync every day</label>
-        <button className="btn btn-sm" disabled={!!busy || JSON.stringify(form) === JSON.stringify(s.settings)}>Save</button>
-        <small className="muted">Google keeps about 16 months (486 days). Days become final after 2–3 days; Studio imports final days only.</small>
-      </form>}
-      {!!s.jobs.length && <div className="sp-jobs"><b>Sync history</b><ul>{s.jobs.map((j) => <li key={j.id}>
-        <span className={`sp-job is-${j.status}`}>{j.status}</span>
-        <span className="min-w-0"><span>{j.status === 'running' ? j.message || 'Starting…' : j.status === 'succeeded' ? (j.result?.days !== undefined ? `${j.result.days} day${j.result.days === 1 ? '' : 's'} · ${num(Number(j.result.rows ?? 0))} rows${j.result.from ? ` · ${j.result.from} – ${j.result.to}` : ''}` : String(j.result?.note ?? 'Done')) : j.error ?? j.message}</span>
-          <small className="muted">{ago(j.createdAt)} · attempt {j.attempts} of {j.maxAttempts}{j.status === 'queued' && new Date(j.runAfter) > new Date() ? ` · next try ${fmtDate(j.runAfter)}` : ''}</small></span>
-        {j.status === 'running' && <span className="sp-prog"><i style={{ width: `${j.progress}%` }} /></span>}
-        {(j.status === 'running' || j.status === 'queued') && can('seo.update') && <button className="btn btn-sm btn-ghost" onClick={() => act('cancel', () => post(`/seo/jobs/${j.id}/cancel`), 'Cancelled')}>Cancel</button>}
-      </li>)}</ul></div>}
-    </section>
-    <section className="card"><div className="card-h"><h2>Other sources</h2></div>
-      <ul className="sp-others">
-        {[['Google Analytics 4', 'Sessions, engagement and key events from the GA4 Data API. Kept apart from Search Console clicks.'],
-          ['PageSpeed Insights / CrUX', 'Core Web Vitals per page: field data and lab tests, labelled separately.'],
-          ['Google Trends', 'Only through an authorized API; otherwise topics are researched by hand.'],
-          ['Rank data provider', 'Optional licensed provider for tracked keywords. Studio never scrapes Google.']].map(([t, d]) => <li key={t}><b>{t}</b><small>{d}</small><span className="muted">Not available yet</span></li>)}
-      </ul></section>
-    {confirm && <Modal size="sm" title="Disconnect Search Console?" onClose={() => setConfirm(false)} footer={<><button className="btn" onClick={() => setConfirm(false)}>Cancel</button><button className="btn btn-primary" disabled={busy === 'disc'} onClick={() => act('disc', async () => { const r = await post<{ revoked: boolean }>('/seo/google/disconnect'); setConfirm(false); if (!r.revoked) toast('Disconnected here. Google could not be reached to revoke access; remove AFCD Studio in your Google account.', true); }, 'Disconnected and access revoked at Google')}>Disconnect</button></>}>
-      <div className="modal-b"><p style={{ margin: 0 }}>Studio revokes its access at Google and deletes the stored tokens. Imported data stays for reports until it reaches the retention limit.</p></div></Modal>}
-  </div>;
 }

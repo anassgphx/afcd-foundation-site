@@ -2,11 +2,13 @@
 // `http` is injectable so tests can stand in for Google; production uses the global fetch.
 // Docs: OAuth 2.0 for web server apps (PKCE), Search Console API v1/v3 (sites, searchAnalytics.query, urlInspection).
 import type { Config } from '../../config.ts';
+import { googleClient } from './settings.ts';
 
 export type Http = typeof fetch;
 export const GSC_SCOPE = 'https://www.googleapis.com/auth/webmasters.readonly';
-// read-only Search Console access, plus the account email shown on the connection card
-export const GSC_SCOPES = ['openid', 'email', GSC_SCOPE];
+export const GA_SCOPE = 'https://www.googleapis.com/auth/analytics.readonly';
+// read-only Search Console and Analytics access, plus the account email shown on the connection card
+export const GSC_SCOPES = ['openid', 'email', GSC_SCOPE, GA_SCOPE];
 // Google Sheets for AFCD Apply: only the files Studio itself creates (drive.file), never the rest of the Drive
 export const SHEETS_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 export const SHEETS_SCOPES = ['openid', 'email', SHEETS_SCOPE];
@@ -38,7 +40,7 @@ async function call<T>(http: Http, url: string, init: RequestInit): Promise<T> {
 
 export function authUrl(cfg: Config, state: string, challenge: string, scopes: string[] = GSC_SCOPES) {
   const q = new URLSearchParams({
-    client_id: cfg.googleClientId, redirect_uri: cfg.googleRedirectUri, response_type: 'code', scope: scopes.join(' '),
+    client_id: googleClient(cfg).clientId, redirect_uri: cfg.googleRedirectUri, response_type: 'code', scope: scopes.join(' '),
     state, code_challenge: challenge, code_challenge_method: 'S256', access_type: 'offline', prompt: 'consent', include_granted_scopes: 'true',
   });
   return `${AUTH}?${q}`;
@@ -47,10 +49,11 @@ export function authUrl(cfg: Config, state: string, challenge: string, scopes: s
 export type TokenSet = { access_token: string; expires_in: number; refresh_token?: string; scope?: string; id_token?: string; token_type: string };
 const form = (o: Record<string, string>) => ({ method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(o).toString() });
 
+const clientFields = (cfg: Config) => { const c = googleClient(cfg); return { client_id: c.clientId, client_secret: c.clientSecret }; };
 export const exchangeCode = (http: Http, cfg: Config, code: string, verifier: string) =>
-  call<TokenSet>(http, TOKEN, form({ code, code_verifier: verifier, client_id: cfg.googleClientId, client_secret: cfg.googleClientSecret, redirect_uri: cfg.googleRedirectUri, grant_type: 'authorization_code' }));
+  call<TokenSet>(http, TOKEN, form({ code, code_verifier: verifier, ...clientFields(cfg), redirect_uri: cfg.googleRedirectUri, grant_type: 'authorization_code' }));
 export const refreshAccess = (http: Http, cfg: Config, refreshToken: string) =>
-  call<TokenSet>(http, TOKEN, form({ refresh_token: refreshToken, client_id: cfg.googleClientId, client_secret: cfg.googleClientSecret, grant_type: 'refresh_token' }));
+  call<TokenSet>(http, TOKEN, form({ refresh_token: refreshToken, ...clientFields(cfg), grant_type: 'refresh_token' }));
 export const revoke = (http: Http, token: string) => call<unknown>(http, REVOKE, form({ token }));
 
 /** Email from the ID token Google returned directly to us over TLS (not used for any authorization decision). */
@@ -71,6 +74,29 @@ export const searchAnalytics = async (http: Http, token: string, site: string, b
 export type InspectResult = { inspectionResult?: { inspectionResultLink?: string; indexStatusResult?: Record<string, any> } };
 export const inspectUrl = (http: Http, token: string, site: string, url: string) =>
   call<InspectResult>(http, INSPECT, { method: 'POST', headers: auth(token), body: JSON.stringify({ inspectionUrl: url, siteUrl: site, languageCode: 'en' }) });
+
+// ---------------------------------------------------------------- Google Analytics 4 (Admin API: which properties; Data API: numbers)
+const GA_ADMIN = 'https://analyticsadmin.googleapis.com/v1beta';
+const GA_DATA = 'https://analyticsdata.googleapis.com/v1beta';
+async function pages<T extends { nextPageToken?: string }>(http: Http, token: string, url: string) {
+  const out: T[] = [];
+  for (let pageToken = ''; out.length < 20;) {
+    const r = await call<T>(http, `${url}?pageSize=200${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ''}`, { headers: auth(token) });
+    out.push(r); pageToken = r?.nextPageToken ?? ''; if (!pageToken) break;
+  }
+  return out;
+}
+type GaAccounts = { accountSummaries?: { displayName?: string; propertySummaries?: { property: string; displayName?: string }[] }[]; nextPageToken?: string };
+export const gaProperties = async (http: Http, token: string) => (await pages<GaAccounts>(http, token, `${GA_ADMIN}/accountSummaries`))
+  .flatMap((p) => p.accountSummaries ?? []).flatMap((a) => (a.propertySummaries ?? []).map((p) => ({ property: p.property, name: p.displayName ?? p.property, account: a.displayName ?? '' })));
+type GaStreams = { dataStreams?: { webStreamData?: { measurementId?: string } }[]; nextPageToken?: string };
+/** The G-… IDs of a property's website streams. */
+export const gaMeasurementIds = async (http: Http, token: string, property: string) => (await pages<GaStreams>(http, token, `${GA_ADMIN}/${property}/dataStreams`))
+  .flatMap((p) => p.dataStreams ?? []).flatMap((s) => s.webStreamData?.measurementId ?? []);
+export type GaRow = { dimensionValues?: { value: string }[]; metricValues?: { value: string }[] };
+export type GaReport = { rows?: GaRow[]; metadata?: { subjectToThresholding?: boolean } };
+export const gaReports = async (http: Http, token: string, property: string, requests: unknown[]) =>
+  (await call<{ reports?: GaReport[] }>(http, `${GA_DATA}/${property}:batchRunReports`, { method: 'POST', headers: auth(token), body: JSON.stringify({ requests }) })).reports ?? [];
 
 // ---------------------------------------------------------------- Google Sheets (AFCD Apply)
 const SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets';

@@ -13,7 +13,7 @@ import { sectionHeads } from './lib/section-heads.mjs';
 import { activeLangs, decorateEnglish, buildLanguages } from './lib/i18n.mjs';
 import { renderMenus } from './lib/menu.mjs';
 import { legalLinks, legalPage } from './lib/legal-links.mjs';
-import { loadSiteSettings, applyHead, applyPage, applyOrg, PUBLIC_EMAILS } from './lib/site-settings.mjs';
+import { tagMeta, loadSiteSettings, applyHead, applyPage, applyOrg, PUBLIC_EMAILS } from './lib/site-settings.mjs';
 import { pillarStems, prettifyHtml, prettifyAbsolute } from './lib/urls.mjs';
 import { fillTopbar, topbarValues } from './lib/topbar.mjs';
 import { execSync } from 'node:child_process';
@@ -307,8 +307,8 @@ function seoTags(file, meta) {
     ...(FIELDS[file]?.revision ? [`<meta name="studio-fields-rev" content="${FIELDS[file].revision}">`] : []),
     ...(MENU?.revision && /^[\w-]{1,64}$/.test(MENU.revision) ? [`<meta name="studio-menu-rev" content="${MENU.revision}">`] : []),
     ...(SETTINGS?.revision ? [`<meta name="studio-settings-rev" content="${SETTINGS.revision}">`] : []),
-    // Google Analytics (Studio → Settings → General): assets/main.js asks for consent first and loads nothing before "Accept"
-    ...(SETTINGS?.analyticsId ? [`<meta name="afcd-ga" content="${SETTINGS.analyticsId}">`] : []),
+    // Google Analytics or Tag Manager (Studio → SEO → Integrations)
+    ...tagMeta(SETTINGS),
     `<meta name="twitter:card" content="summary_large_image">`,
   ];
   // Website forms → AFCD Studio: only when FORMS_ENDPOINT is set (e.g. http://localhost:4400/forms/v1).

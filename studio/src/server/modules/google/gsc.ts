@@ -13,7 +13,9 @@ import type { Config } from '../../config.ts';
 import { apiUsage, googleConnections, gscMetrics, oauthStates, seoSettings, urlInspections } from '../../db/schema.ts';
 import { AppError } from '../../http.ts';
 import { audit, type Actor } from '../../audit.ts';
-import { decrypt, encrypt, keyFrom, pkce } from './crypto.ts';
+import { decrypt, encrypt, pkce, storedKey } from './crypto.ts';
+import { need, setup, sharedGrant } from './settings.ts';
+export { setup } from './settings.ts';
 import * as G from './client.ts';
 import { PermanentError, type JobCtx } from '../jobs/service.ts';
 
@@ -24,14 +26,7 @@ export const QUOTA = { searchAnalytics: 2000, urlInspection: 1800 } as const;
 export type GscSettings = { backfillDays: number; retentionDays: number; autoSync: boolean };
 export const DEFAULT_SETTINGS: GscSettings = { backfillDays: 90, retentionDays: 486, autoSync: true };
 
-export function setup(cfg: Config) {
-  const missing = [!cfg.googleClientId && 'GOOGLE_CLIENT_ID', !cfg.googleClientSecret && 'GOOGLE_CLIENT_SECRET', !cfg.encryptionKey && 'STUDIO_ENCRYPTION_KEY'].filter(Boolean) as string[];
-  let keyError: string | null = null;
-  if (cfg.encryptionKey) try { keyFrom(cfg.encryptionKey); } catch (e) { keyError = (e as Error).message; }
-  return { configured: !missing.length && !keyError, missing, keyError, redirectUri: cfg.googleRedirectUri };
-}
-const key = (cfg: Config) => keyFrom(cfg.encryptionKey);
-const need = (cfg: Config) => { const s = setup(cfg); if (!s.configured) throw new AppError(409, s.keyError ?? `Google is not set up on this Studio: add ${s.missing.join(', ')} to studio/.env and restart.`); };
+const key = storedKey;
 
 export async function connection(db: DB) { return (await db.select().from(googleConnections).where(eq(googleConnections.provider, P)))[0] ?? null; }
 export async function settings(db: DB): Promise<GscSettings> {
@@ -48,8 +43,9 @@ export async function saveSettings(db: DB, actor: NonNullable<Actor>, s: GscSett
 /** What the UI may know about the connection. Tokens never leave the server. */
 export async function status(db: DB, cfg: Config) {
   const c = await connection(db);
+  const has = (scope: string) => !!c?.scopes.split(' ').includes(scope);
   return {
-    setup: setup(cfg), settings: await settings(db),
+    setup: setup(cfg), settings: await settings(db), services: { searchConsole: has(G.GSC_SCOPE), analytics: has(G.GA_SCOPE) },
     connection: c && { status: c.status, accountEmail: c.accountEmail, scopes: c.scopes.split(' ').filter(Boolean), property: c.property, permissionLevel: c.permissionLevel,
       connectedAt: c.connectedAt, lastSyncAt: c.lastSyncAt, lastSyncedDate: c.lastSyncedDate, lastError: c.lastError },
     usage: await usageToday(db),
@@ -74,21 +70,26 @@ export async function finishConnect(db: DB, cfg: Config, http: G.Http, actor: No
   if (!q.code) throw new AppError(400, 'Google did not return an authorization code.');
   const tok = await G.exchangeCode(http, cfg, q.code, decrypt(key(cfg), st.codeVerifierEnc)).catch((e: G.GoogleError) => { throw new AppError(400, `Google did not accept the sign-in: ${e.message}`); });
   if (!tok.refresh_token) throw new AppError(400, 'Google did not return offline access. Remove AFCD Studio from your Google account’s third-party access, then connect again.');
-  if (!(tok.scope ?? '').split(' ').includes(G.GSC_SCOPE)) throw new AppError(400, 'Search Console access was not granted. Connect again and allow “View Search Console data”.');
+  // Google lets people untick either one; Studio works with what it was given and says which is missing
+  const scopes = (tok.scope ?? '').split(' ');
+  if (!scopes.includes(G.GSC_SCOPE) && !scopes.includes(G.GA_SCOPE)) throw new AppError(400, 'Google did not give access to Search Console or Analytics. Connect again and tick both boxes.');
   const k = key(cfg); const now = new Date();
   const row = { status: 'connected', accountEmail: G.idTokenEmail(tok.id_token), scopes: tok.scope ?? '', refreshTokenEnc: encrypt(k, tok.refresh_token),
     accessTokenEnc: encrypt(k, tok.access_token), accessExpiresAt: new Date(now.getTime() + (tok.expires_in - 60) * 1000), connectedBy: actor.id, connectedAt: now, lastError: null, updatedAt: now };
   const cur = await connection(db);
-  if (cur) await db.update(googleConnections).set({ ...row, property: null, permissionLevel: null }).where(eq(googleConnections.id, cur.id));
+  // another account may not have the properties chosen before; the same one keeps them
+  const same = !!cur?.accountEmail && cur.accountEmail === row.accountEmail;
+  if (!same) await db.delete(seoSettings).where(eq(seoSettings.key, 'ga4:property'));
+  if (cur) await db.update(googleConnections).set({ ...row, ...(same ? {} : { property: null, permissionLevel: null, lastSyncAt: null, lastSyncedDate: null }) }).where(eq(googleConnections.id, cur.id));
   else await db.insert(googleConnections).values({ provider: P, ...row });
-  await audit(db, actor, 'gsc.connect', { type: 'google', id: P }, `Connected Google Search Console${row.accountEmail ? ` as ${row.accountEmail}` : ''}`);
+  await audit(db, actor, 'gsc.connect', { type: 'google', id: P }, `Connected Google${row.accountEmail ? ` as ${row.accountEmail}` : ''}`);
 }
 
 /** A valid access token, refreshed when needed. A revoked grant marks the connection as needing reconnection. */
 export async function accessToken(db: DB, cfg: Config, http: G.Http) {
   need(cfg); const c = await connection(db);
-  if (!c) throw new PermanentError('Search Console is not connected.');
-  if (c.status !== 'connected') throw new PermanentError('Search Console access stopped working. Reconnect it in SEO → Integrations.');
+  if (!c) throw new PermanentError('Google is not connected.');
+  if (c.status !== 'connected') throw new PermanentError('Google access stopped working. Reconnect it in SEO → Integrations.');
   const k = key(cfg);
   if (c.accessTokenEnc && c.accessExpiresAt && c.accessExpiresAt.getTime() > Date.now()) return decrypt(k, c.accessTokenEnc);
   try {
@@ -97,15 +98,19 @@ export async function accessToken(db: DB, cfg: Config, http: G.Http) {
     return t.access_token;
   } catch (e) {
     const g = e as G.GoogleError;
-    if (g.reauth || g.status === 400 || g.status === 401) {
-      await db.update(googleConnections).set({ status: 'error', lastError: 'Google refused the stored access (revoked or expired). Reconnect Search Console.', accessTokenEnc: null, updatedAt: new Date() }).where(eq(googleConnections.id, c.id));
-      throw new PermanentError('Google refused the stored access. Reconnect Search Console.');
+    // the client ID or secret is wrong: the sign-in itself is fine, so it is kept for when they are corrected
+    if (!g.reauth && (g.status === 400 || g.status === 401)) throw new PermanentError('Google did not accept the client ID or client secret. An administrator checks them in SEO → Integrations.');
+    if (g.reauth) {
+      await db.update(googleConnections).set({ status: 'error', lastError: 'Google refused the stored access (revoked or expired). Reconnect Google.', accessTokenEnc: null, updatedAt: new Date() }).where(eq(googleConnections.id, c.id));
+      throw new PermanentError('Google refused the stored access. Reconnect Google.');
     }
     throw e;
   }
 }
 
 export async function listProperties(db: DB, cfg: Config, http: G.Http) {
+  const c = await connection(db);
+  if (c && !c.scopes.split(' ').includes(G.GSC_SCOPE)) throw new AppError(409, 'Search Console access was not given. Connect again and allow it.');
   const sites = await G.listSites(http, await accessToken(db, cfg, http));
   return sites.map((s) => ({ ...s, usable: s.permissionLevel !== 'siteUnverifiedUser' })).sort((a, b) => a.siteUrl.localeCompare(b.siteUrl));
 }
@@ -123,11 +128,12 @@ export async function chooseProperty(db: DB, cfg: Config, http: G.Http, actor: N
 /** Revokes the grant at Google (best effort) and deletes the stored tokens. Imported data stays until removed. */
 export async function disconnect(db: DB, cfg: Config, http: G.Http, actor: NonNullable<Actor>) {
   const c = await connection(db); if (!c) throw new AppError(409, 'Search Console is not connected.');
-  let revoked = false;
-  if (setup(cfg).configured) try { await G.revoke(http, decrypt(key(cfg), c.refreshTokenEnc)); revoked = true; } catch { /* still removed locally */ }
+  let revoked = false; const shared = await sharedGrant(db, c);
+  if (!shared && setup(cfg).configured) try { await G.revoke(http, decrypt(key(cfg), c.refreshTokenEnc)); revoked = true; } catch { /* still removed locally */ }
   await db.delete(googleConnections).where(eq(googleConnections.id, c.id));
-  await audit(db, actor, 'gsc.disconnect', { type: 'google', id: P }, `Disconnected Google Search Console${revoked ? ' (access revoked at Google)' : ' (Google could not be reached to revoke; remove access in the Google account)'}`);
-  return { revoked };
+  await db.delete(seoSettings).where(eq(seoSettings.key, 'ga4:property'));
+  await audit(db, actor, 'gsc.disconnect', { type: 'google', id: P }, `Disconnected Google${revoked ? ' (access revoked at Google)' : shared ? ' (Google Sheets still uses the account, so access stays at Google)' : ' (Google could not be reached to revoke; remove access in the Google account)'}`);
+  return shared ? { revoked, shared: true } : { revoked };
 }
 
 // ---------------------------------------------------------------- quotas

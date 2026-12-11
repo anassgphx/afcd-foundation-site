@@ -31,6 +31,9 @@ import * as SEO from './modules/seo/service.ts';
 import * as RD from './modules/seo/redirects.ts';
 import * as SCH from './modules/seo/schema.ts';
 import * as GSC from './modules/google/gsc.ts';
+import * as GA from './modules/google/ga4.ts';
+import * as GOOGLE from './modules/google/settings.ts';
+import * as TAGS from './modules/settings/tags.ts';
 import * as SHEETS from './modules/apply/sheets.ts';
 import { scopeOf } from './modules/apply/access.ts';
 import * as SITE from './modules/seo/site.ts';
@@ -562,7 +565,25 @@ export function createApp(db: DB, cfg: Config, opts: { runner?: BuildRunner; goo
   const http = opts.googleHttp ?? fetch;
   // the public website's canonical address (Settings → General, else afcdfoundation.org), for previews in any editor
   api.get('/seo/site', async (c) => { requireUser(c); const url = await SITE.siteUrl(db); return c.json({ url, host: SITE.siteHost(url) }); });
-  api.get('/seo/google/status', perm('seo.read'), async (c) => c.json({ ...(await GSC.status(db, cfg)), coverage: await GSC.coverage(db), jobs: await JOBS.listJobs(db, ['gsc_sync'], 8) }));
+  const googleStatus = async () => ({ ...(await GSC.status(db, cfg)), analytics: await GA.choice(db), coverage: await GSC.coverage(db), jobs: await JOBS.listJobs(db, ['gsc_sync'], 8) });
+  api.get('/seo/google/status', perm('seo.read'), async (c) => c.json(await googleStatus()));
+  // the Google client (ID + secret): administrators only; the secret goes in and never comes back
+  api.put('/seo/google/client', perm('settings.admin'), async (c) => { await GOOGLE.save(db, cfg, actor(c), await c.req.json().catch(() => null)); return c.json(await googleStatus()); });
+  api.delete('/seo/google/client', perm('settings.admin'), async (c) => { await GOOGLE.remove(db, cfg, actor(c)); return c.json(await googleStatus()); });
+  // Google Analytics: same sign-in, its own property
+  api.get('/seo/ga/properties', perm('seo.publish'), async (c) => c.json(await GA.listProperties(db, cfg, http)));
+  api.put('/seo/ga/property', perm('seo.publish'), async (c) => {
+    const b = z.object({ property: z.string().regex(/^properties\/\d{1,20}$/) }).safeParse(await c.req.json().catch(() => null)); if (!b.success) throw new AppError(422, 'Choose a property.');
+    await GA.chooseProperty(db, cfg, http, actor(c), b.data.property); return c.json(await googleStatus());
+  });
+  api.get('/seo/ga/report', perm('seo.read'), async (c) => {
+    const days = Number(c.req.query('days') ?? 28); if (!GA.DAYS.includes(days as never)) throw new AppError(422, 'Choose 7, 28 or 90 days.');
+    return c.json(await GA.report(db, cfg, http, days));
+  });
+  // website tags (G-… / GTM-…): saved here, live after "Publish settings"
+  api.get('/seo/tags', perm('seo.read'), async (c) => c.json(await TAGS.view(db)));
+  api.post('/seo/tags/publish', perm('settings.publish'), async (c) => { await TAGS.checkPublish(db, await c.req.json().catch(() => null)); return c.json(await publisher.publishSiteSettings(actor(c))); });
+  api.put('/seo/tags', perm('settings.admin'), async (c) => { await TAGS.save(db, actor(c), c.var.user!.role, await c.req.json().catch(() => null)); return c.json(await TAGS.view(db)); });
   api.post('/seo/google/connect', perm('seo.publish'), async (c) => c.json(await GSC.startConnect(db, cfg, actor(c))));
   api.get('/seo/google/callback', async (c) => {
     // Google redirects the browser here (top-level GET, so the session cookie is sent). Errors are shown in Studio.

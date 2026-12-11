@@ -9,9 +9,9 @@ import type { Config } from '../../config.ts';
 import { applyCalls, applyFormVersions, applySheets, applySubmissions, googleConnections, oauthStates } from '../../db/schema.ts';
 import { AppError } from '../../http.ts';
 import { audit, type Actor } from '../../audit.ts';
-import { decrypt, encrypt, keyFrom, pkce } from '../google/crypto.ts';
+import { decrypt, encrypt, pkce, storedKey } from '../google/crypto.ts';
 import * as G from '../google/client.ts';
-import { setup } from '../google/gsc.ts';
+import { need, setup, sharedGrant } from '../google/settings.ts';
 import { PermanentError } from '../jobs/service.ts';
 import type { Field, FormDef } from './engine.ts';
 import { answer } from './export.ts';
@@ -22,8 +22,7 @@ type Me = NonNullable<Actor>;
 const P = 'sheets';
 const TAB = 'Applications';
 const MAX_ROWS = 20000;
-const key = (cfg: Config) => keyFrom(cfg.encryptionKey);
-const need = (cfg: Config) => { const s = setup(cfg); if (!s.configured) throw new AppError(409, s.keyError ?? `Google is not set up on this Studio yet: add ${s.missing.join(', ')} to the server, then restart.`); };
+const key = storedKey;
 
 export async function connection(db: DB) { return (await db.select().from(googleConnections).where(eq(googleConnections.provider, P)))[0] ?? null; }
 
@@ -71,7 +70,8 @@ export async function finishConnect(db: DB, cfg: Config, http: G.Http, me: Me, q
 export async function disconnect(db: DB, cfg: Config, http: G.Http, me: Me) {
   const c = await connection(db);
   if (!c) return { ok: true };
-  try { await G.revoke(http, decrypt(key(cfg), c.refreshTokenEnc)); } catch { /* already revoked on Google's side */ }
+  // SEO may use the same Google account: revoking at Google would cut that connection too
+  if (!(await sharedGrant(db, c))) try { await G.revoke(http, decrypt(key(cfg), c.refreshTokenEnc)); } catch { /* already revoked on Google's side */ }
   await db.delete(googleConnections).where(eq(googleConnections.id, c.id));
   await audit(db, me, 'apply.sheets.disconnect', { type: 'google', id: P }, 'Disconnected Google Sheets (linked spreadsheets stay in Drive and stop updating)');
   return { ok: true };
@@ -89,7 +89,9 @@ async function accessToken(db: DB, cfg: Config, http: G.Http) {
     return t.access_token;
   } catch (e) {
     const g = e as G.GoogleError;
-    if (g.reauth || g.status === 400 || g.status === 401) {
+    // the client ID or secret is wrong: the sign-in itself is fine, so it is kept for when they are corrected
+    if (!g.reauth && (g.status === 400 || g.status === 401)) throw new PermanentError('Google did not accept the client ID or client secret. An administrator checks them in SEO → Integrations.');
+    if (g.reauth) {
       await db.update(googleConnections).set({ status: 'error', lastError: 'Google refused the stored access (revoked or expired). Connect Google Sheets again.', accessTokenEnc: null, updatedAt: new Date() }).where(eq(googleConnections.id, c.id));
       throw new PermanentError('Google refused the stored access. Connect Google Sheets again.');
     }

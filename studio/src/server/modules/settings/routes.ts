@@ -5,6 +5,7 @@
 //   settings.publish publish the saved website settings (rebuilds the site)
 // Email templates: read with settings.read, edit with settings.update; the Inbox composer fills them in with forms.manage.
 // Domain checks run with settings.update. Security, backups, maintenance and notifications need settings.admin.
+import { setup as googleSetup } from '../google/settings.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { Hono } from 'hono';
@@ -179,7 +180,7 @@ export function registerSettingsRoutes(api: Hono<Env>) {
       migrations: { applied, known: journal.entries.length, latest: journal.entries.at(-1)?.tag ?? null },
       encryptionKey: cfg.encryptionKey ? 'STUDIO_ENCRYPTION_KEY (environment)' : 'Random key in the data folder (set STUDIO_ENCRYPTION_KEY for production)',
       origin: cfg.origin, publicSiteUrl: cfg.publicSiteUrl, maxUploadMb: Math.round(cfg.maxUploadBytes / 1024 / 1024),
-      google: cfg.googleClientId ? 'Configured' : 'Not configured',
+      google: googleSetup(cfg).configured ? 'Configured' : 'Not configured',
       uptimeSeconds: Math.round(process.uptime()),
     });
   });

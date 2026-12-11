@@ -7,7 +7,8 @@ import { Badge, Icon, Link, LiveBadge, Modal, ago, fmtDate, navigate, useCan, us
 import { MediaPicker, type MediaItem } from './Media.tsx';
 import { Loading } from './Dashboard.tsx';
 import { DataTable, EmptyState, FilterTabs, ListToolbar, type Column } from '../DataTable.tsx';
-import { Integrations, MasterOverview, SearchConsoleView } from './SeoPro.tsx';
+import { MasterOverview, SearchConsoleView } from './SeoPro.tsx';
+import { AnalyticsView, Integrations } from './SeoGoogle.tsx';
 import { OnPageList, OnPagePage } from './SeoOnPage.tsx';
 
 type Owner = { kind: string; id?: string; label: string };
@@ -28,16 +29,16 @@ export function SeoPage() {
 }
 
 // ---------------------------------------------------------------- SEO Intelligence workspace
-type Tab = 'overview' | 'audit' | 'onpage' | 'issues' | 'indexability' | 'links' | 'schema' | 'redirects' | 'pages' | 'search-console' | 'integrations';
+type Tab = 'overview' | 'audit' | 'onpage' | 'issues' | 'indexability' | 'links' | 'schema' | 'redirects' | 'pages' | 'search-console' | 'analytics' | 'integrations';
 // workspaces grouped by job: diagnose (Studio's checks), measure (Google), optimize (what Studio publishes), settings
 const GROUPS: [string, [Tab, string][]][] = [
   ['', [['overview', 'Overview']]],
   ['Diagnose', [['audit', 'Site audit'], ['onpage', 'On-page'], ['issues', 'Issues'], ['indexability', 'Indexability'], ['links', 'Links']]],
   ['Optimize', [['schema', 'Structured data'], ['redirects', 'Redirects'], ['pages', 'Page settings']]],
-  ['Google', [['search-console', 'Search Console'], ['integrations', 'Integrations']]],
+  ['Google', [['search-console', 'Search Console'], ['analytics', 'Analytics'], ['integrations', 'Integrations']]],
 ];
 const TABS: [Tab, string][] = GROUPS.flatMap(([, t]) => t);
-const NO_AUDIT: Tab[] = ['search-console', 'integrations', 'redirects', 'onpage'];
+const NO_AUDIT: Tab[] = ['search-console', 'analytics', 'integrations', 'redirects', 'onpage'];
 export type Sev = 'critical' | 'high' | 'medium' | 'low' | 'info';
 type Rule = { code: string; severity: Sev; category: string; kind: 'standard' | 'heuristic'; title: string; why: string; fix: string };
 export type Issue = { id: string; code: string; file: string; severity: Sev; category: string; evidence: string[]; status: 'open' | 'reviewed' | 'resolved'; firstSeen: string; lastSeen: string; resolvedAt: string | null; note: string; reviewer: string | null; rule: Rule | null; owner: Owner };
@@ -69,6 +70,7 @@ function SeoHome({ tab, page }: { tab: Tab; page?: string }) {
     {tab === 'onpage' ? (page ? <OnPagePage key={page} file={page} /> : <OnPageList />)
       : tab === 'redirects' ? <Redirects />
       : tab === 'search-console' ? <SearchConsoleView />
+      : tab === 'analytics' ? <AnalyticsView />
       : tab === 'integrations' ? <Integrations />
       : !data || !issues ? <Loading /> : !a ? <section className="card"><div className="dt-empty"><Icon n="search" /><b>No audit yet</b><small>Run a build audit to check every page.</small></div></section>
       : !v2 ? <section className="card"><div className="dt-empty"><Icon n="search" /><b>Your last audit used the previous engine</b><small>Run a build audit to see the new detailed findings.</small></div></section>

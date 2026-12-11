@@ -192,10 +192,7 @@ function GeneralPanel({ data, onSaved }: { data: Data; onSaved: () => void }) {
             {(['preview', 'production'] as const).map((e) => <button key={e} type="button" role="radio" aria-checked={f.v.environment === e} className={f.v.environment === e ? 'on' : ''} disabled={!p.admin} onClick={() => f.setV({ ...f.v, environment: e })}>{e === 'preview' ? 'Preview' : 'Production'}</button>)}
           </div>
         </F>
-        <F id="analyticsId" label="Google Analytics Measurement ID" effect="publish" admin locked={!p.admin} error={f.errs.analyticsId}
-          hint="From Google Analytics → Admin → Data streams → your web stream, e.g. G-AB12CD34EF. Visitors see a cookie banner; Analytics loads only for those who accept. Leave empty to turn Analytics and the banner off.">
-          <input id="set-analyticsId" className="input mono" placeholder="G-XXXXXXXXXX" value={f.v.analyticsId ?? ''} disabled={!p.admin} onChange={(e) => f.setV({ ...f.v, analyticsId: e.target.value.trim().toUpperCase() })} aria-invalid={!!f.errs.analyticsId} />
-        </F>
+        <div className="set-ro"><b>Counting visits</b><p className="muted" style={{ margin: 0 }}>Google Analytics and Tag Manager are set in <Link to="/studio/seo/integrations">SEO → Integrations</Link>.</p></div>
         <div className="set-ro">
           <b>Studio addresses</b>
           <dl className="set-dl"><dt>Studio</dt><dd className="mono">{data.studio.origin}</dd><dt>Website preview</dt><dd className="mono">{data.studio.publicSiteUrl}</dd></dl>

@@ -69,17 +69,17 @@ Studio talks to Google through one OAuth client that you own. Until it is set up
 Export menu (and SEO → Integrations) says what is missing. Nothing is sent to Google before an administrator connects.
 
 1. In the Google Cloud console (console.cloud.google.com), create a project, for example "AFCD Studio".
-2. APIs & Services → Library: enable **Google Sheets API** (and **Google Search Console API** if you use SEO).
+2. APIs & Services → Library: enable **Google Sheets API** (and **Google Search Console API**, **Google Analytics Data API** and **Google Analytics Admin API** for SEO).
 3. APIs & Services → OAuth consent screen: user type *Internal* if afcdteam.com is a Google Workspace, otherwise
    *External*; app name "AFCD Studio", your support email. Scopes: `openid`, `email`, `…/auth/drive.file`
-   (and `…/auth/webmasters.readonly` for SEO). While the app is in *Testing*, add the Google account you will connect
+   (and `…/auth/webmasters.readonly`, `…/auth/analytics.readonly` for SEO). While the app is in *Testing*, add the Google account you will connect
    as a test user, or publish the app.
 4. APIs & Services → Credentials → Create credentials → OAuth client ID → *Web application*. Authorized redirect URI:
    `https://studio.afcdfoundation.com/studio/api/seo/google/callback` (Studio uses this one address for both).
-5. On the server, add three lines to `/srv/afcd-studio/.env` (never commit them):
-   `GOOGLE_CLIENT_ID=…` and `GOOGLE_CLIENT_SECRET=…` from step 4, and `STUDIO_ENCRYPTION_KEY=` followed by the output
-   of `openssl rand -base64 32` (it encrypts the stored Google tokens; keep it, or the connection must be made again).
-   Then `docker compose up -d studio-app` so the new settings are read.
+5. In Studio, SEO → Integrations: an administrator pastes the client ID and secret. The secret is encrypted in the data
+   folder (`google-settings.json`) and never shown again. `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in the server's
+   environment, when both are set, win over the saved ones. Encryption uses `STUDIO_ENCRYPTION_KEY`, or a key Studio makes
+   in its data folder; adding that variable later makes secrets saved before unreadable (paste them again).
 6. In Studio: open a call → Applicants → Table → Export → Google Sheets → **Connect Google**, and allow access.
    Then **Create a linked Google Sheet**. Studio creates the spreadsheet in that account's Drive, fills it, and updates
    it every 5 minutes when applications change. With the `drive.file` scope Studio can only see and change the files

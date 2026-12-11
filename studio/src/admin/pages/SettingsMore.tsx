@@ -244,9 +244,9 @@ export function SeoPanel({ c }: { c: Cat }) {
         ]} /></div>
         <div className="set-card">
           <h3>Google Search Console</h3>
-          <p className="set-line"><Dot on={sc?.status === 'connected'} />{!sc?.configured ? 'Not set up on this Studio (Google keys missing in studio/.env).' : sc.status === 'connected' ? <>Connected to <span className="mono">{sc.property ?? 'no property chosen'}</span>{sc.lastSyncAt ? ` · synced ${ago(sc.lastSyncAt)}` : ' · not synced yet'}</> : sc.status === 'error' ? `Needs reconnecting: ${sc.lastError ?? 'access was lost'}` : 'Not connected.'}</p>
+          <p className="set-line"><Dot on={sc?.status === 'connected'} />{!sc?.configured ? 'Not set up on this Studio (an administrator does it in SEO → Integrations).' : sc.status === 'connected' ? <>Connected to <span className="mono">{sc.property ?? 'no property chosen'}</span>{sc.lastSyncAt ? ` · synced ${ago(sc.lastSyncAt)}` : ' · not synced yet'}</> : sc.status === 'error' ? `Needs reconnecting: ${sc.lastError ?? 'access was lost'}` : 'Not connected.'}</p>
           <h3>Google Analytics 4</h3>
-          <p className="set-line"><Dot on={false} />{d.analytics.note}</p>
+          <p className="set-line"><Dot on={d.analytics.connected} />{d.analytics.note}</p>
           <h3>Build environment</h3>
           <p className="set-line muted">Saved: {d.environment.saved}{d.environment.published ? ` · on the website: ${d.environment.published}` : ' · settings not published yet'}. Change it in <Link className="ix-link" to="/studio/settings/general">General</Link>.</p>
         </div>

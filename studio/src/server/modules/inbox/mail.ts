@@ -15,7 +15,7 @@ import type { Config } from '../../config.ts';
 import { formSubmissions, submissionEvents, users } from '../../db/schema.ts';
 import { AppError } from '../../http.ts';
 import { audit, type Actor } from '../../audit.ts';
-import { decrypt, encrypt, keyFrom } from '../google/crypto.ts';
+import { decrypt, encrypt, storedKey } from '../google/crypto.ts';
 import { compose } from '../settings/email-layout.ts';
 import { senderVars } from '../settings/templates.ts';
 
@@ -27,12 +27,7 @@ const EMPTY: Stored = { enabled: false, host: '', port: 587, security: 'starttls
 const EMAIL = /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[a-z]{2,}$/i;
 
 const file = (cfg: Config) => resolve(cfg.dataDir, 'mail-settings.json');
-function key(cfg: Config) {
-  if (cfg.encryptionKey) return keyFrom(cfg.encryptionKey);
-  const f = resolve(cfg.dataDir, 'mail-key');
-  if (!existsSync(f)) { mkdirSync(cfg.dataDir, { recursive: true }); writeFileSync(f, randomBytes(32).toString('base64'), { mode: 0o600 }); }
-  return keyFrom(readFileSync(f, 'utf8').trim());
-}
+const key = storedKey;
 function read(cfg: Config): Stored {
   try { return { ...EMPTY, ...JSON.parse(readFileSync(file(cfg), 'utf8')) }; } catch { return { ...EMPTY }; }
 }

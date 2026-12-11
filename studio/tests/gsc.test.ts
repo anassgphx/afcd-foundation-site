@@ -3,7 +3,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import { makeApp, addUser, client, ORIGIN } from './helpers.ts';
 import { googleConnections, gscMetrics, seoJobs } from '../src/server/db/schema.ts';
-import { GSC_SCOPE } from '../src/server/modules/google/client.ts';
+import { GA_SCOPE, GSC_SCOPE } from '../src/server/modules/google/client.ts';
 
 let h: Awaited<ReturnType<typeof makeApp>>;
 afterEach(async () => { await h?.close(); });
@@ -69,7 +69,7 @@ describe('Search Console when Google is not set up', () => {
     await addUser(h.db, 'admin@afcd.test', 'website_admin');
     const admin = await client(h.app, 'admin@afcd.test');
     const s = await admin.get('/seo/google/status');
-    expect(s.body.setup).toMatchObject({ configured: false, missing: ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'STUDIO_ENCRYPTION_KEY'] });
+    expect(s.body.setup).toMatchObject({ configured: false, missing: ['Client ID', 'Client secret'] });
     expect(s.body.connection).toBeNull();
     expect((await admin.post('/seo/google/connect')).status).toBe(409);
     expect((await admin.get('/seo/gsc/overview?from=2026-11-01&to=2026-11-19')).body.current).toBeNull();   // no data, not zeroes
@@ -100,7 +100,7 @@ describe('Search Console connection and sync', () => {
     const { body } = await admin.post('/seo/google/connect');
     const u = new URL(body.url);
     expect(u.origin + u.pathname).toBe('https://accounts.google.com/o/oauth2/v2/auth');
-    expect(Object.fromEntries(u.searchParams)).toMatchObject({ client_id: GOOGLE.googleClientId, redirect_uri: GOOGLE.googleRedirectUri, response_type: 'code', code_challenge_method: 'S256', access_type: 'offline', scope: `openid email ${GSC_SCOPE}` });
+    expect(Object.fromEntries(u.searchParams)).toMatchObject({ client_id: GOOGLE.googleClientId, redirect_uri: GOOGLE.googleRedirectUri, response_type: 'code', code_challenge_method: 'S256', access_type: 'offline', scope: `openid email ${GSC_SCOPE} ${GA_SCOPE}` });
     expect(u.searchParams.get('state')!.length).toBeGreaterThan(20);
 
     // a forged state, a state started by someone else, and a reused state are all refused

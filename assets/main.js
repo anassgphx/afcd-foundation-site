@@ -1065,12 +1065,13 @@
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && menu.open) { menu.open = false; menu.querySelector('summary').focus(); } });
 })();
 
-/* ---------- Google Analytics, only with consent (Studio → Settings → General → Measurement ID) ----------
-   Nothing runs unless the page carries <meta name="afcd-ga">. Analytics loads only after "Accept"; the choice is kept in
+/* ---------- Google Analytics or Tag Manager, only with consent (Studio → SEO → Integrations) ----------
+   Nothing runs unless the page carries <meta name="afcd-ga"> or "afcd-gtm" (never both). It loads only after "Accept"; the choice is kept in
    this browser and can be changed with "Cookie settings" in the footer. Declining removes Google Analytics cookies. */
 (function () {
-  var meta = document.querySelector('meta[name="afcd-ga"]'); if (!meta) return;
-  var id = meta.content; if (!/^G-[A-Z0-9]{4,16}$/.test(id)) return;
+  var ga = document.querySelector('meta[name="afcd-ga"]'), gtm = ga ? null : document.querySelector('meta[name="afcd-gtm"]');
+  var id = ga ? ga.content : gtm ? gtm.content : '';
+  if (!(ga ? /^G-[A-Z0-9]{4,16}$/ : /^GTM-[A-Z0-9]{4,12}$/).test(id)) return;
   var KEY = 'afcd.consent', bar = null;
   function get() { try { return localStorage.getItem(KEY); } catch (e) { return null; } }
   function set(v) { try { localStorage.setItem(KEY, v); } catch (e) { /* storage off: ask again next time */ } }
@@ -1078,9 +1079,13 @@
     if (window.__afcdGa) return; window.__afcdGa = true;
     window.dataLayer = window.dataLayer || [];
     window.gtag = function () { window.dataLayer.push(arguments); };
-    window.gtag('js', new Date());
-    window.gtag('config', id, { anonymize_ip: true });
-    var s = document.createElement('script'); s.async = true; s.src = 'https://www.googletagmanager.com/gtag/js?id=' + encodeURIComponent(id);
+    // "Accept" is for statistics only: advertising storage stays off, whatever a tag asks for
+    window.gtag('consent', 'default', { ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied', analytics_storage: 'granted' });
+    if (ga) {
+      window.gtag('js', new Date());
+      window.gtag('config', id, { anonymize_ip: true });
+    } else window.dataLayer.push({ 'gtm.start': Date.now(), event: 'gtm.js' });
+    var s = document.createElement('script'); s.async = true; s.src = 'https://www.googletagmanager.com/' + (ga ? 'gtag/js' : 'gtm.js') + '?id=' + encodeURIComponent(id);
     document.head.appendChild(s);
   }
   function clearCookies() {

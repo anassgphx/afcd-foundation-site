@@ -99,3 +99,12 @@
 
 /* analytics: the stat cards replace .an-kpis (bar colours live in analytics.css) */
 .an-kpis-w .apk-stats-w { margin-bottom: 0; }
+
+/* the one thing to do next */
+.cw-next { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; padding: 16px 18px; margin: 0 0 16px; border-radius: 14px; background: var(--cb); }
+.cw-next-i { flex: none; width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; background: var(--surface); color: var(--c); }
+.cw-next-i svg { width: 18px; height: 18px; }
+.cw-next-t { flex: 1; min-width: 240px; display: flex; flex-direction: column; gap: 2px; }
+.cw-next-t b { font-size: 14.5px; font-weight: 600; color: var(--ink); }
+.cw-next-t span { font-size: 13px; color: var(--ink-2); }
+.cw-next .btn { min-height: 40px; border-radius: 10px; }

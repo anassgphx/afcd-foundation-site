@@ -7,6 +7,7 @@ import { api, post, postDownload, ApiError } from '../api.ts';
 import { Icon, Link, Modal, useCan, useToast } from '../ui.tsx';
 import { Loading } from '../pages/Dashboard.tsx';
 import { StatusBadge } from './badges.tsx';
+import { STAGES, stageCount } from './Applicants.tsx';
 import './participants.css';
 
 type Col = { key: string; label: string; type?: string; page?: string; removed: boolean };
@@ -86,9 +87,7 @@ export function CallParticipants({ callId }: { callId: string }) {
         <label className="ap-check"><input type="checkbox" checked={sheet.sign} onChange={(e) => setSheet({ ...sheet, sign: e.target.checked })} />A signature column</label></div>}
     </section>}
 
-    {people.length === 0 ? <section className="card pt-empty"><Icon n="users" /><div><b>No participants yet</b>
-      <p>People appear here as soon as a “Selected” decision is approved for them. Nothing needs to be typed again.</p></div>
-      <Link className="btn btn-sm" to={`/studio/apply/calls/${callId}/applicants?stage=decision`}>Go to decisions</Link></section>
+    {people.length === 0 ? <ParticipantsEmpty callId={callId} places={places} />
       : <section className="card pt-list"><div className="pt-scroll"><table className="pt-t">
         <thead><tr><th className="pt-n">#</th><th>Name</th><th>Reference</th><th>Email</th>{wait && <th>List</th>}{cols.map((c) => <th key={c.key}>{c.label}</th>)}</tr></thead>
         <tbody>{people.map((p, i) => <tr key={p.id}><td className="pt-n">{i + 1}</td>
@@ -177,4 +176,29 @@ function printSheet(d: Data, people: Person[], cols: Col[], sheet: { sign: boole
   doc.body.append(table, el('footer', 'Personal data: keep this sheet private and destroy it when it is no longer needed.'));
   w.addEventListener('afterprint', () => setTimeout(() => frame.remove(), 500));
   setTimeout(() => { w.focus(); w.print(); }, 100);
+}
+
+/** Before anyone is selected: what this tab will hold, and where the people come from. */
+function ParticipantsEmpty({ callId, places }: { callId: string; places: number | null }) {
+  const [counts, setCounts] = useState<{ status: Record<string, number>; total: number; drafts: number } | null>(null);
+  useEffect(() => { api(`/apply/submissions/counts?call=${callId}`).then(setCounts).catch(() => {}); }, [callId]);
+  const short = stageCount(counts, STAGES.find((s) => s.key === 'shortlist')!.statuses) ?? 0;
+  const steps: [string, string][] = [
+    ['Results are approved', 'One person proposes “Selected” or “Waiting list”, another approves it. Applicants are told only then.'],
+    ['People appear here', 'Each selected person is listed with their reference and email; nothing is typed again. Add the waiting list with one tick.'],
+    ['Lists for the sessions', 'Choose up to a few answers as columns (a phone number, a city), then print a sign-in sheet or export to Excel.'],
+    ['Stay in touch', 'Add participants to a mailing list. Personal data follows the call’s retention rules.'],
+  ];
+  return <>
+    <section className="card pt-empty">
+      <span className="apo-ico apo-t-ok"><Icon n="users" /></span>
+      <div><b>No participants yet</b>
+        <p>People appear here once results are approved for them.{places ? ` This call has ${places} places.` : ''}</p></div>
+      <Link className="btn btn-sm" to={`/studio/apply/calls/${callId}/applicants?stage=${short ? 'shortlist' : 'decision'}`}>{short ? `See the shortlist (${short})` : 'Go to decisions'}</Link>
+    </section>
+    <section className="card pt-how" aria-labelledby="pt-how-h">
+      <h2 id="pt-how-h">What happens on this tab</h2>
+      <ol>{steps.map(([b, s], i) => <li key={b}><span aria-hidden="true">{i + 1}</span><b>{b}</b><small>{s}</small></li>)}</ol>
+    </section>
+  </>;
 }

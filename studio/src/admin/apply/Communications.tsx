@@ -4,12 +4,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, del, post, put, ApiError } from '../api.ts';
 import { radioKeys, radioTab } from '../focus.ts';
-import { Link, Modal, fmtDate, navigate, useToast } from '../ui.tsx';
+import { Link, Modal, fmtDate, navigate, useCan, useToast } from '../ui.tsx';
 import { Loading } from '../pages/Dashboard.tsx';
 import { APP_STATUS } from './Submissions.tsx';
 import './evaluation.css';
 import { OUTCOMES } from '../../server/modules/apply/stages.ts';
-import { Stats } from './kit.tsx';
+import { Attention, Stats } from './kit.tsx';
 
 const errText = (e: unknown) => (e instanceof ApiError && e.details?.length ? `${e.message} ${e.details.map((d) => d.message).join(' ')}` : (e as Error).message);
 type Msg = { id: string; kind: string; toEmail: string; subject: string; status: string; attempts: number; lastError: string | null; sentAt: string | null; createdAt: string; nextAttemptAt: string; reference: string; submissionId: string };
@@ -24,6 +24,20 @@ function NotReady() {
   const [ready, setReady] = useState<boolean | null>(null);
   useEffect(() => { api('/apply/overview').then((o) => setReady(o.outbox?.ready ?? null)).catch(() => {}); }, []);
   return ready === false ? <div className="notice n-warn"><div>Email sending isn’t set up, so emails wait in the outbox. An administrator can set it up in Settings → Email.</div></div> : null;
+}
+
+/** The Emails tab's one line on sending: how many of this call's emails wait, and why. Nothing when all is well. */
+function CallOutboxState({ callId }: { callId: string }) {
+  const can = useCan();
+  const [o, setO] = useState<{ queued: number; failed: number; ready: boolean } | null>(null);
+  useEffect(() => { api(`/apply/calls/${callId}/outbox`).then(setO).catch(() => {}); }, [callId]);
+  if (!o) return null;
+  const n = (k: number, w: string) => `${k} email${k === 1 ? '' : 's'} for this call ${k === 1 ? 'is' : 'are'} ${w}.`;
+  const setup = can('settings.admin') ? <Link to="/studio/settings/email" className="btn">Set up email</Link> : undefined;
+  if (!o.ready) return <Attention tone="warn" icon="alert" title={o.queued ? n(o.queued, 'waiting') : 'Email sending isn’t set up yet'} action={setup}>
+    {o.queued ? 'They go out by themselves once an administrator connects email in Settings → Email.' : 'Emails to applicants will wait in the outbox until an administrator connects email in Settings → Email.'}</Attention>;
+  if (o.failed) return <Attention tone="bad" icon="alert" title={n(o.failed, 'not delivered')}>Open the outbox below to see why and send them again.</Attention>;
+  return null;
 }
 
 /** Messages: every email to applicants, across calls, and the default texts each call starts from. Writing to applicants happens in a call. */
@@ -47,7 +61,7 @@ export function MessagesPage() {
 export function CallEmails({ callId }: { callId: string }) {
   const [tab, setTab] = useState(() => { const t = new URLSearchParams(location.search).get('tab'); return t === 'send' || t === 'templates' ? t : 'outbox'; });
   return <>
-    <NotReady />
+    <CallOutboxState callId={callId} />
     <ReceiptSetting callId={callId} onEditText={() => setTab('templates')} />
     <AutoStageSetting callId={callId} onEditText={() => setTab('templates')} />
     <section className="card">

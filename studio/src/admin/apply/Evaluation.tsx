@@ -11,7 +11,7 @@ import { FIELD_TYPES, evaluate, optionLabel, t } from '../../server/modules/appl
 import { APP_STATUS, EligBadge } from './Submissions.tsx';
 import './evaluation.css';
 import { StatusBadge } from './badges.tsx';
-import { ChipTitle, Empty, Stats, type Tone } from './kit.tsx';
+import { Attention, ChipTitle, Empty, Stats, type Tone } from './kit.tsx';
 
 type Criterion = { id: string; label: string; description?: string; weight: number; min: number; max: number; commentRequired?: boolean };
 type Settings = { mode: 'single' | 'double' | 'committee' | 'panel' | 'consensus'; reviewersPerApplication: number; blind: boolean; disagreementPoints: number };
@@ -28,10 +28,21 @@ export function CallPicker({ value, onChange, withSubmissions = true }: { value:
 /** A call's Reviews tab: who reviews what and how far they are, and the scoring rubric. */
 export function CallReviews({ callId }: { callId: string }) {
   const [tab, setTab] = useState(() => { const q = new URLSearchParams(location.search).get('tab'); return q === 'rubric' || q === 'ranking' ? q : 'progress'; });
-  return <section className="card ev-card">
+  // whether reviewers can score yet: the rubric must be published; how many applications already wait for it
+  const [state, setState] = useState<{ published: boolean; waiting: number } | null>(null);
+  const check = useCallback(() => Promise.all([api(`/apply/calls/${callId}/rubric`), api<Prog>(`/apply/calls/${callId}/evaluation`).catch(() => null)])
+    .then(([r, p]) => setState({ published: !!r.publishedVersionId, waiting: p ? p.applications.filter((a) => a.reviews.length > 0).length : 0 })).catch(() => {}), [callId]);
+  useEffect(() => { void check(); }, [check]);
+  return <>
+  {state && !state.published && <Attention tone="violet" icon="eye"
+    title={state.waiting ? 'Reviewers are waiting: the scoring rubric isn’t published' : 'Publish the scoring rubric before reviews start'}
+    action={tab !== 'rubric' ? <button type="button" className="btn btn-primary" onClick={() => setTab('rubric')}>Open the rubric</button> : undefined}>
+    {state.waiting ? `${state.waiting} application${state.waiting === 1 ? ' is' : 's are'} assigned, but nobody can score until you publish the criteria.` : 'Reviewers score each application on these criteria. Set them and their weights, then publish.'}
+  </Attention>}
+  <section className="card ev-card">
     <div className="ev-bar"><div className="in-tabs ev-tabs" role="tablist">{[['progress', 'Reviewers & progress'], ['ranking', 'Ranking'], ['rubric', 'Scoring rubric']].map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div></div>
-    {tab === 'rubric' ? <RubricEditor key={callId} callId={callId} /> : tab === 'ranking' ? <Ranking key={callId} callId={callId} /> : <Progress key={callId} callId={callId} />}
-  </section>;
+    {tab === 'rubric' ? <RubricEditor key={callId} callId={callId} onPublished={check} /> : tab === 'ranking' ? <Ranking key={callId} callId={callId} /> : <Progress key={callId} callId={callId} />}
+  </section></>;
 }
 
 type Mine = { id: string; status: string; reference: string; callTitle: string; createdAt: string; reviewStatus: string | null };
@@ -60,7 +71,8 @@ export function MyReviewsPage() {
 }
 
 // ---------------------------------------------------------------- Rubric
-function RubricEditor({ callId }: { callId: string }) {
+const WEIGHT_TONES = ['#5B7FB8', '#9C88D6', '#6FAF8A', '#C9A24B', '#D98C8C', '#6AA9A3'];
+function RubricEditor({ callId, onPublished }: { callId: string; onPublished?: () => void }) {
   const toast = useToast();
   const [r, setR] = useState<{ criteria: Criterion[]; settings: Settings; rev: number; versions: { number: number; createdAt: string }[]; publishedVersionId: string | null } | null>(null);
   const [dirty, setDirty] = useState(false); const [busy, setBusy] = useState(false);
@@ -70,7 +82,7 @@ function RubricEditor({ callId }: { callId: string }) {
   const set = (fn: (x: NonNullable<typeof r>) => void) => { setR((x) => { const n = JSON.parse(JSON.stringify(x)); fn(n); return n; }); setDirty(true); };
   const W = r.criteria.reduce((s, c) => s + (c.weight || 0), 0);
   async function save() { setBusy(true); try { const x = await put<{ rev: number }>(`/apply/calls/${callId}/rubric`, { criteria: r!.criteria, settings: r!.settings, rev: r!.rev }); setR({ ...r!, rev: x.rev }); setDirty(false); toast('Rubric saved. Publish it to use it for new assignments.'); } catch (e) { toast(errText(e), true); } finally { setBusy(false); } }
-  async function publish() { setBusy(true); try { if (dirty) await save(); const x = await post<{ version: number }>(`/apply/calls/${callId}/rubric/publish`); toast(`Rubric version ${x.version} published. New assignments use it.`); await load(); } catch (e) { toast(errText(e), true); } finally { setBusy(false); } }
+  async function publish() { setBusy(true); try { if (dirty) await save(); const x = await post<{ version: number }>(`/apply/calls/${callId}/rubric/publish`); toast(`Rubric version ${x.version} published. New assignments use it.`); await load(); onPublished?.(); } catch (e) { toast(errText(e), true); } finally { setBusy(false); } }
   return <div className="ev-pad stack">
     <div className="ev-settings">
       <label className="field"><span>Mode</span><select className="select" value={r.settings.mode} onChange={(e) => set((x) => { x.settings.mode = e.target.value as Settings['mode']; x.settings.reviewersPerApplication = e.target.value === 'single' ? 1 : e.target.value === 'double' ? 2 : Math.max(3, x.settings.reviewersPerApplication); })}>{MODES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
@@ -86,6 +98,12 @@ function RubricEditor({ callId }: { callId: string }) {
         <td><label className="ap-check"><input type="checkbox" checked={!!c.commentRequired} onChange={(e) => set((x) => { x.criteria[i].commentRequired = e.target.checked || undefined; })} />Required</label></td>
         <td><button className="btn btn-ghost icon-btn btn-sm" aria-label="Remove criterion" disabled={r.criteria.length < 2} onClick={() => set((x) => { x.criteria.splice(i, 1); })}><Icon n="x" /></button></td></tr>)}
     </tbody></table>
+    {W > 0 && <div className="ev-weights">
+      <div className="ev-wbar" role="img" aria-label={`Weights: ${r.criteria.map((c) => `${c.label} ${Math.round((c.weight / W) * 100)}%`).join(', ')}`}>
+        {r.criteria.map((c, i) => <i key={i} style={{ width: `${(c.weight / W) * 100}%`, background: WEIGHT_TONES[i % WEIGHT_TONES.length] }} />)}</div>
+      <ul className="ev-wkey">{r.criteria.map((c, i) => <li key={i}><span style={{ background: WEIGHT_TONES[i % WEIGHT_TONES.length] }} />{c.label || 'Untitled'} <b>{Math.round((c.weight / W) * 100)}%</b></li>)}</ul>
+      <small className="muted">Weights are shares of the total, so they always add up to 100%.</small>
+    </div>}
     <div className="ap-row"><button className="btn btn-sm" onClick={() => set((x) => { let n = x.criteria.length + 1; while (x.criteria.some((c) => c.id === `criterion_${n}`)) n++; x.criteria.push({ id: `criterion_${n}`, label: 'New criterion', weight: 10, min: 1, max: 5 }); })}><Icon n="plus" />Add criterion</button>
       <span style={{ flex: 1 }} /><button className="btn" disabled={!dirty || busy} onClick={save}>Save</button><button className="btn btn-primary" disabled={busy} onClick={publish}>Publish version {(r.versions[0]?.number ?? 0) + 1}</button></div>
     <small className="muted">{r.versions.length ? `Published: ${r.versions.map((v) => `v${v.number} (${fmtDate(v.createdAt)})`).join(', ')}. Existing assignments keep the version they started with.` : 'Not published yet: reviewers can be assigned once a version is published.'}</small>

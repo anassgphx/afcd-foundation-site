@@ -33,3 +33,13 @@
 
 /* add to the mailing list */
 .pt-mail-l { margin: 0; padding-left: 18px; display: grid; gap: 6px; }
+
+/* before anyone is selected: four steps of what this tab will hold */
+.pt-how { padding: 18px 20px; border-radius: 16px; }
+.pt-how h2 { margin: 0 0 12px; font-size: 15px; font-weight: 600; }
+.pt-how ol { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+.pt-how li { display: flex; flex-direction: column; gap: 4px; padding: 14px; border-radius: 12px; background: #F8F8F7; }
+.pt-how li > span { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; margin-bottom: 4px; background: #EAF6EF; color: #1F6B43; font-size: 12px; font-weight: 600; }
+.pt-how b { font-size: 13.5px; font-weight: 600; }
+.pt-how small { font-size: 12.5px; line-height: 1.45; color: var(--ink-2); }
+.pt-empty .apo-ico svg { width: 17px; height: 17px; color: inherit; }

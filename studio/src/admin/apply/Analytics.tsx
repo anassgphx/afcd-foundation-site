@@ -14,6 +14,7 @@ import { IntakeSettings, type IntakeData } from './Monitoring.tsx';
 import { AnswersPanel, CardMenu, CrossView, type CardQ, type ChartType, type Filter } from './CardExtras.tsx';
 import './cardextras.css';
 import { relative } from './shared.tsx';
+import { Attention } from './kit.tsx';
 
 type Leaf = { key: string; op: string; value?: string | number | string[]; value2?: string | number };
 type Group = { all: Leaf[] };
@@ -211,7 +212,9 @@ export function CallAnalytics({ call }: { call: Call }) {
   const canTarget = !!intake?.people;
   const stageNotes = [d.score.n ? `Average score ${d.score.mean!.toFixed(1)} from ${many(d.score.n, 'review')}` : '', d.acceptance === null ? '' : `${Math.round(d.acceptance * 100)}% of ${num(d.decided)} decided were selected`].filter(Boolean).join('. ');
 
+  const pace = intakeNote(intake);
   return <div className="cax" aria-busy={busy}>
+    {pace && <Attention tone={pace.tone} icon={pace.icon} title={pace.title} action={canTarget ? <button type="button" className="btn" onClick={() => setDialog('target')}>Target &amp; alerts</button> : undefined}>{pace.text}</Attention>}
     <div className="cax-bar">
       <p className="cax-count" aria-live="polite">{filtered ? `${cut ? num(cut.data.total) : '…'} of ${many(base.everyone, 'application')}` : 'All applications'}{busy && <i className="an-spin" aria-hidden="true" />}</p>
       {filtered && <div className="cax-chips">
@@ -320,6 +323,15 @@ function PerDay({ all, now, call, tz, picked, pick }: { all: { day: string; n: n
 }
 
 // ---------------------------------------------------------------- the call as a whole: not affected by the filter
+/** The line at the top of Analytics while a call is open with a target: behind it, or on track. */
+export function intakeNote(x: Pick<IntakeData, 'intake'> | null): { tone: 'warn' | 'ok'; icon: string; title: string; text: string } | null {
+  const it = x?.intake;
+  if (!it || !it.open || !it.target || it.forecast === null) return null;
+  const days = it.daysLeft === null ? '' : ` with ${it.daysLeft} day${it.daysLeft === 1 ? '' : 's'} left`;
+  if (it.forecast < it.target) return { tone: 'warn', icon: 'alert', title: `Behind target: about ${num(it.forecast)} applications by the deadline, target ${num(it.target)}`,
+    text: `${num(it.total)} received so far at about ${num(it.pace)} a day${days}. Sharing the call again or reminding unfinished drafts can close the gap.` };
+  return { tone: 'ok', icon: 'checkcircle', title: `On track: about ${num(it.forecast)} applications by the deadline, target ${num(it.target)}`, text: `${num(it.total)} received so far at about ${num(it.pace)} a day${days}.` };
+}
 function Cell({ label, value, sub }: { label: string; value: string; sub: string }) { return <div><dt>{label}</dt><dd>{value}</dd><small>{sub}</small></div>; }
 function Intake({ call, d, it: { intake: it, settings: s }, funnel }: { call: Call; d: Data; it: IntakeData; funnel: Funnel | null }) {
   const at = new Date(call.serverTime).getTime();

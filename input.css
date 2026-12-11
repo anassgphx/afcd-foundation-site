@@ -242,6 +242,12 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 .ft-dot-p { width: 9px; height: 9px; margin-top: .35em; border-radius: 9999px; background: var(--c); flex-shrink: 0; box-shadow: 0 0 0 3px rgba(255,255,255,.04); }
 .ft-msg { margin-top: 20px; display: inline-flex; align-items: center; gap: 10px; min-height: 38px; padding: 0 16px; border-radius: 9999px; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.14); font-size: 13px; font-weight: 500; transition: background-color .2s ease, color .2s ease; }
 .ft-msg:hover { background: #fff; color: #000; }
+/* the two office addresses: one slim row across the whole panel, under the four columns */
+.ft-offices { grid-column: 1 / -1; display: grid; gap: 14px; padding: 18px 24px 20px; border-top: 1px solid rgba(255,255,255,.08); }
+.ft-office { display: flex; align-items: flex-start; gap: 10px; margin: 0; font-size: 13px; line-height: 1.5; color: rgba(255,255,255,.72); }
+.ft-office svg { margin-top: 2px; color: rgba(255,255,255,.5); }
+.ft-office-k { display: block; font-size: 10.5px; font-weight: 500; letter-spacing: .14em; text-transform: uppercase; color: rgba(255,255,255,.45); margin-bottom: 2px; }
+@media (min-width: 768px) { .ft-offices { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; } .ft-office + .ft-office { padding-inline-start: 24px; border-inline-start: 1px solid rgba(255,255,255,.08); } }
 @media (min-width: 640px) {
   .ft-panel { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ft-col { border-top: 0; }

@@ -2,15 +2,16 @@
 import { and, count, desc, eq, gte, inArray, isNotNull, isNull, lte, ne, sql } from 'drizzle-orm';
 import type { DB } from '../../db/client.ts';
 import type { Config } from '../../config.ts';
-import { articles, events, formSubmissions, media, opportunities, publications, pageContents, pages, partners, pillars, projects, publishJobs, seoAudits, teamMembers } from '../../db/schema.ts';
+import { applyCalls, applySubmissions, articles, events, formSubmissions, media, opportunities, publications, pageContents, pages, partners, pillars, projects, publishJobs, seoAudits, teamMembers } from '../../db/schema.ts';
 import { can, type Role } from '../../rbac.ts';
 import { TEXT_PAGES } from '../home/service.ts';
+import { callScope, within } from '../apply/access.ts';
 import { todayMorocco } from '../events/render.ts';
 import { notifications, openFailures } from './service.ts';
 import { recentPublicState, type PublicState } from '../publish/public-check.ts';
 import { details as healthDetails } from '../health/service.ts';
 
-type Mod = { key: string; label: string; href: string; icon: string; live: number; drafts: number; review: number; note?: string; scheduled?: number };
+type Mod = { key: string; label: string; href: string; icon: string; live: number; drafts: number; review: number; ready: number; edits: number; note?: string; scheduled?: number };
 type Recent = { kind: string; title: string; status: string; live: boolean; href: string; at: string };
 
 const JOB_LABEL: Record<string, string> = {
@@ -30,7 +31,8 @@ export async function overview(db: DB, user: { id: string; role: Role }, cfg?: C
     const t = table as typeof projects;
     const rows = await db.select({ status: t.status, live: sql<boolean>`${t.publishedRevisionId} is not null`, n: count() }).from(t).groupBy(t.status, sql`${t.publishedRevisionId} is not null`);
     const sum = (f: (r: typeof rows[number]) => boolean) => rows.filter(f).reduce((a, r) => a + r.n, 0);
-    return { live: sum((r) => r.live), drafts: sum((r) => ['draft', 'changes_requested'].includes(r.status) && !r.live), review: sum((r) => ['in_review', 'approved'].includes(r.status)) };
+    return { live: sum((r) => r.live), drafts: sum((r) => ['draft', 'changes_requested'].includes(r.status) && !r.live), review: sum((r) => ['in_review', 'approved'].includes(r.status)),
+      ready: sum((r) => r.status === 'approved'), edits: sum((r) => ['draft', 'changes_requested'].includes(r.status) && r.live) };
   };
   const modules: Mod[] = [];
   if (can(role, 'project.read')) modules.push({ key: 'projects', label: 'Projects', href: '/studio/projects', icon: 'folder', ...(await statusCounts(projects)) });
@@ -73,10 +75,19 @@ export async function overview(db: DB, user: { id: string; role: Role }, cfg?: C
   // coming up: scheduled stories, events in the next 45 days, deadlines in the next 30 days
   const soon = new Date(Date.parse(`${today}T12:00:00Z`) + 45 * 864e5).toISOString().slice(0, 10);
   const soon30 = new Date(Date.parse(`${today}T12:00:00Z`) + 30 * 864e5).toISOString().slice(0, 10);
-  const upcoming: { kind: string; title: string; date: string; href: string; label: string }[] = [];
+  const upcoming: { kind: string; title: string; date: string; href: string; label: string; apps?: number }[] = [];
   if (can(role, 'news.read')) for (const a of await db.select({ id: articles.id, title: articles.title, at: articles.scheduledAt }).from(articles).where(and(eq(articles.status, 'scheduled'), isNotNull(articles.scheduledAt))).limit(10)) upcoming.push({ kind: 'Story', title: a.title, date: a.at!.toISOString(), href: `/studio/news/${a.id}`, label: 'Publishes automatically' });
   if (can(role, 'event.read')) for (const e of await db.select({ id: events.id, title: events.title, d: events.startDate, live: sql<boolean>`${events.publishedRevisionId} is not null` }).from(events).where(and(ne(events.status, 'archived'), gte(events.startDate, today), lte(events.startDate, soon))).limit(10)) upcoming.push({ kind: 'Event', title: e.title, date: e.d, href: `/studio/events/${e.id}`, label: e.live ? 'Event day' : 'Event day · not published yet' });
   if (can(role, 'opportunity.read')) for (const o of await db.select({ id: opportunities.id, title: opportunities.title, d: opportunities.deadline }).from(opportunities).where(and(isNotNull(opportunities.publishedRevisionId), gte(opportunities.deadline, today), lte(opportunities.deadline, soon30))).limit(10)) upcoming.push({ kind: 'Opportunity', title: o.title, date: o.d!, href: `/studio/opportunities/${o.id}`, label: 'Applications close' });
+  // open calls for applications: the deadline, and how many applications came in (the programs this person may see)
+  if (can(role, 'apply.read')) {
+    const calls = (await callScope(db, user))?.calls ?? null;
+    for (const r of await db.select({ id: applyCalls.id, title: applyCalls.title, at: applyCalls.closesAt }).from(applyCalls)
+      .where(and(eq(applyCalls.status, 'open'), gte(applyCalls.closesAt, new Date()), lte(applyCalls.closesAt, new Date(Date.now() + 45 * 864e5)), within(applyCalls.id, calls))).limit(10)) {
+      const apps = can(role, 'apply.submission.read') ? (await db.select({ n: count() }).from(applySubmissions).where(and(eq(applySubmissions.callId, r.id), isNull(applySubmissions.deletedAt))))[0].n : undefined;
+      upcoming.push({ kind: 'Call', title: r.title, date: r.at!.toISOString(), href: `/studio/apply/calls/${r.id}`, label: 'Applications close', apps });
+    }
+  }
   upcoming.sort((a, b) => a.date.localeCompare(b.date));
 
   // website health
@@ -135,7 +146,8 @@ export async function overview(db: DB, user: { id: string; role: Role }, cfg?: C
 
   // website delivery, in plain words, with what it was about
   const jobs = can(role, 'dashboard.read') ? await db.select({ id: publishJobs.id, kind: publishJobs.kind, status: publishJobs.status, entityId: publishJobs.entityId, at: publishJobs.createdAt, error: publishJobs.error }).from(publishJobs).orderBy(desc(publishJobs.createdAt)).limit(6) : [];
-  const ids = jobs.map((j) => j.entityId).filter(Boolean) as string[];
+  const failures = can(role, 'dashboard.read') ? await openFailures(db, 3 * 864e5) : [];
+  const ids = [...jobs, ...failures].map((j) => j.entityId).filter(Boolean) as string[];
   const names = new Map<string, string>();
   if (ids.length) {
     for (const [t, col] of [[projects, projects.name], [articles, articles.title], [events, events.title], [opportunities, opportunities.title], [publications, publications.title], [partners, partners.name], [pillars, pillars.name], [pages, pages.title], [teamMembers, teamMembers.name]] as const) {
@@ -145,7 +157,30 @@ export async function overview(db: DB, user: { id: string; role: Role }, cfg?: C
   const delivery = jobs.map((j) => ({ id: j.id, label: JOB_LABEL[j.kind] ?? j.kind.replace(/_/g, ' '), what: (j.entityId && names.get(j.entityId)) || '', status: j.status, at: j.at.toISOString(), error: j.error }));
 
   const all = (await notifications(db, user)).filter((n) => n.kind !== 'forms');
+  const problems = problemsOf(failures, names, all);
   const decisionCounts = { review: 0, publish: 0, changes: 0, failed: 0 } as Record<string, number>;
   for (const n of all) decisionCounts[n.kind] = (decisionCounts[n.kind] ?? 0) + 1;
-  return { modules, recent: recent.slice(0, 8), upcoming: upcoming.slice(0, 8), health, delivery, decisions: all.slice(0, 8), decisionCounts, today };
+  return { modules, recent: recent.slice(0, 8), upcoming: upcoming.slice(0, 8), health, delivery, problems, decisions: all.slice(0, 8), decisionCounts, today };
+}
+
+// Where a failed item is published again, by what it is (the job kind without publish_/unpublish_).
+const PUBLISH_AT: Record<string, string> = { project: 'projects', article: 'news', article_scheduled: 'news', page: 'pages', partner: 'partners', pillar: 'pillars', event: 'events', opportunity: 'opportunities', publication: 'publications', team: 'team/members' };
+export type Problem = { key: string; what: string; title: string; removing: boolean; count: number; at: string; error: string; approvedAt: string | null; href: string | null; retry: string | null };
+type Failure = Awaited<ReturnType<typeof openFailures>>[number];
+
+/** Updates that did not reach the website, one entry per item: four failed tries of one publication are one problem.
+ *  An item this person may publish, and that still waits as approved, can be published again from here. */
+export function problemsOf(failures: Failure[], names: Map<string, string>, notes: { id: string; kind: string; href: string; at: string }[]): Problem[] {
+  const out = new Map<string, Problem>();
+  for (const f of failures) {   // newest first
+    const removing = f.kind.startsWith('unpublish_') || f.kind.startsWith('hide_');
+    const what = f.kind.replace(/^(un)?publish_/, '');
+    const key = f.entityId ? `${f.entityId}:${removing}` : f.kind;
+    const p = out.get(key);
+    if (p) { p.count++; continue; }
+    const ready = f.entityId && !removing ? notes.find((n) => n.kind === 'publish' && n.id.startsWith(`pub:${f.entityId}:`)) : undefined;
+    out.set(key, { key, what: what.replace(/_scheduled$/, '').replace(/_/g, ' '), title: (f.entityId && names.get(f.entityId)) || '', removing, count: 1, at: f.at.toISOString(), error: (f.error ?? '').slice(0, 300),
+      approvedAt: ready?.at ?? null, href: ready?.href ?? null, retry: ready && PUBLISH_AT[what] ? `/${PUBLISH_AT[what]}/${f.entityId}/publish` : null });
+  }
+  return [...out.values()];
 }

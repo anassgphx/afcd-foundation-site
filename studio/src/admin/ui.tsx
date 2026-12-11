@@ -3,6 +3,8 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { isTopDialog, useDialogFocus } from './focus.ts';
 
 // ---------------------------------------------------------------- Session
+/** A link to a page of the website that also switches on its "Edit this page" button in this browser (assets/main.js). */
+export const siteLink = (siteUrl: string, path = '') => `${siteUrl.replace(/\/$/, '')}/${path.replace(/^\//, '')}${path.includes('?') ? '&' : '?'}studio-edit=on`;
 export type Me = { user: { id: string; email: string; name: string; role: string; roleLabel: string; avatarUrl?: string | null }; permissions: string[]; csrf: string; siteUrl: string };
 export const MeCtx = createContext<Me | null>(null);
 export const useMe = () => useContext(MeCtx)!;

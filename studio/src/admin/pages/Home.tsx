@@ -4,7 +4,7 @@
 // Undo/redo cover every change; autosave keeps drafts; review and publishing are unchanged.
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, post, put, ApiError } from '../api.ts';
-import { Icon, Modal, fmtDate, useCan, useMe, useToast } from '../ui.tsx';
+import { Icon, Modal, fmtDate, useCan, useMe, useToast, siteLink } from '../ui.tsx';
 import { EditorBar } from '../PageShell.tsx';
 import { stateOf } from '../pageStatus.tsx';
 import { MediaPicker, type MediaItem } from './Media.tsx';
@@ -393,7 +393,7 @@ export function HomeEditor({ path = '/home' }: { path?: string }) {
         {status === 'approved' && can('page.publish') && <button className="btn btn-primary" onClick={() => setDialog({ kind: 'publish' })}><Icon n="rocket" />Publish</button>}
       </>}
       more={[
-        ...(me.siteUrl ? [{ label: 'View on the website', icon: 'ext', run: () => window.open(me.siteUrl.replace(/\/$/, '') + (P.route ?? '/'), '_blank', 'noopener') }] : []),
+        ...(me.siteUrl ? [{ label: 'View on the website', icon: 'ext', run: () => window.open(siteLink(me.siteUrl, P.route ?? '/'), '_blank', 'noopener') }] : []),
         { label: 'History', hint: 'Earlier versions and review notes.', icon: 'clock', run: () => setDialog({ kind: 'history' }) },
         ...(d.content && ['in_review', 'approved'].includes(status) && can('page.update') ? [{ label: 'Withdraw to draft', icon: 'undo', run: () => act('withdraw') }] : []),
         ...(live && can('page.publish') ? [{ label: `Show the original ${P.noun}`, hint: 'The website shows the text written in its source again; your changes stay here as a draft.', icon: 'eyeoff', danger: true, sep: true, run: () => setDialog({ kind: 'unpublish' }) }] : []),

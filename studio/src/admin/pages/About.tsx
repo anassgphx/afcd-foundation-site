@@ -5,7 +5,7 @@
 // (draft → in review → approved → published), like any other record.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, post, put, ApiError } from '../api.ts';
-import { Icon, Link, Modal, fmtDate, navigate, useCan, useMe, useToast } from '../ui.tsx';
+import { Icon, Link, Modal, fmtDate, navigate, useCan, useMe, useToast, siteLink } from '../ui.tsx';
 import { EditorBar } from '../PageShell.tsx';
 import { liveLine, stateOf } from '../pageStatus.tsx';
 import { Field } from '../Editor.tsx';
@@ -375,7 +375,7 @@ export function AboutEditor({ refKey }: { refKey: string; onChanged?: () => void
         {status === 'approved' && can('about.publish') && <button className="btn btn-primary" onClick={() => setDialog('publish')}><Icon n="rocket" />Publish</button>}
       </>}
       more={[
-        ...(me.siteUrl ? [{ label: 'View on the website', icon: 'ext', run: () => window.open(me.siteUrl.replace(/\/$/, '') + p.route, '_blank', 'noopener') }] : []),
+        ...(me.siteUrl ? [{ label: 'View on the website', icon: 'ext', run: () => window.open(siteLink(me.siteUrl, p.route), '_blank', 'noopener') }] : []),
         { label: 'History', hint: 'Earlier versions and review notes.', icon: 'history', run: () => setDialog('history') },
         ...(['in_review', 'approved'].includes(status) && can('about.update') ? [{ label: 'Withdraw to draft', icon: 'undo', run: () => act('withdraw') }] : []),
       ]} />
@@ -420,7 +420,7 @@ export function AboutEditor({ refKey }: { refKey: string; onChanged?: () => void
           <div className="le-bb">
             <button aria-pressed={!selItem} onClick={() => setSel(null)}><Icon n="layers" />Sections</button>
             <button aria-expanded={screens} onClick={() => setScreens(!screens)}><Icon n={device === 390 ? 'phone' : device === 820 ? 'tablet' : 'monitor'} />Screen</button>
-            {live && <button onClick={() => window.open(me.siteUrl + p.meta.file, '_blank', 'noopener')}><Icon n="ext" />Live page</button>}
+            {live && <button onClick={() => window.open(siteLink(me.siteUrl, p.route), '_blank', 'noopener')}><Icon n="ext" />Live page</button>}
             <button onClick={preview} disabled={busy === 'preview'}><Icon n="eye" />Preview</button>
           </div>
         </footer>

@@ -1,7 +1,7 @@
 // Visual page builder: block library + layers (left), live canvas with the real site styles (center), inspector (right).
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api, post, put, ApiError } from '../api.ts';
-import { Icon, Modal, ago, fmtDate, useCan, useMe, useToast } from '../ui.tsx';
+import { Icon, Modal, ago, fmtDate, useCan, useMe, useToast, siteLink } from '../ui.tsx';
 import { EditorBar } from '../PageShell.tsx';
 import { liveLine, stateOf } from '../pageStatus.tsx';
 import { MediaPicker, type MediaItem } from './Media.tsx';
@@ -165,7 +165,7 @@ export function Builder({ id }: { id: string }) {
           {status === 'approved' && can('page.publish') && <button className="btn btn-primary" onClick={() => setDialog('publish')}><Icon n="rocket" />Publish</button>}
         </>}
         more={[
-          ...(live && me.siteUrl ? [{ label: 'View on the website', icon: 'ext', run: () => window.open(me.siteUrl.replace(/\/$/, '') + route, '_blank', 'noopener') }] : []),
+          ...(live && me.siteUrl ? [{ label: 'View on the website', icon: 'ext', run: () => window.open(siteLink(me.siteUrl, route), '_blank', 'noopener') }] : []),
           ...(['in_review', 'approved'].includes(status) && can('page.update') ? [{ label: 'Withdraw to draft', icon: 'undo', run: () => act('withdraw') }] : []),
           ...(status === 'archived' && can('page.update') ? [{ label: 'Restore as draft', icon: 'undo', run: () => act('restore') }] : []),
           ...(live && can('page.publish') ? [{ label: 'Unpublish', hint: 'Takes the page off the website.', icon: 'eyeoff', danger: true, sep: true, run: () => setDialog('unpublish') }] : []),

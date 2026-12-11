@@ -708,8 +708,18 @@
       a.href = url; a.hidden = false;
       a.addEventListener('click', function () { try { localStorage.setItem('afcd.staff', '1'); } catch (e) { /* storage off */ } });
     });
-    /* Edit this page: in a browser where "Staff login" was used before, every page shows a small button that opens the
-       Studio editor for that page (Studio still asks to sign in). The x hides it for good in that browser. */
+    /* Edit this page: a browser that came to the website from Studio (its links add ?studio-edit=on), or used "Staff
+       login", shows a small button on every page that opens the Studio editor for that page (Studio still asks to sign
+       in, so the button gives nobody access). The x hides it until the website is opened from Studio again. The switch
+       is taken out of the address at once, so a copied link never carries it. */
+    try {
+      var q = new URLSearchParams(location.search), sw = q.get('studio-edit');
+      if (sw === 'on' || sw === 'off') {
+        localStorage.setItem('afcd.staff', sw === 'on' ? '1' : '0');
+        q.delete('studio-edit'); var rest = q.toString();
+        history.replaceState(history.state, '', location.pathname + (rest ? '?' + rest : '') + location.hash);
+      }
+    } catch (e) { /* storage or history off */ }
     var staff = false; try { staff = localStorage.getItem('afcd.staff') === '1'; } catch (e) { /* storage off */ }
     if (!staff) return;
     // the page's file: named in the page (category/page addresses have no .html), else the last part of the address
@@ -720,7 +730,7 @@
     box.className = 'studio-edit';
     box.innerHTML = '<a href="' + url + 'open?page=' + encodeURIComponent(file) + '" target="_blank" rel="noopener">'
       + '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.5 2.5l3 3L6 13H3v-3z"/><path d="M9 4l3 3"/></svg>'
-      + '<span>Edit this page</span></a><button type="button" aria-label="Hide the edit button">&times;</button>';
+      + '<span>Edit this page</span></a><button type="button" aria-label="Hide the edit button" title="Hide (open the website from Studio to bring it back)">&times;</button>';
     box.querySelector('button').addEventListener('click', function () { try { localStorage.setItem('afcd.staff', '0'); } catch (e) { /* storage off */ } box.parentNode.removeChild(box); });
     document.body.appendChild(box);
   })();

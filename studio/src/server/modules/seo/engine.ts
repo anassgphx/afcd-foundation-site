@@ -83,8 +83,8 @@ const GENERIC_TITLE = /^(home|page|untitled|new page|title|test|index|welcome|de
 const LISTING = new Set(['contact.html', 'team.html', 'news.html', 'events.html', 'projects.html', 'partners.html', 'opportunities.html', 'apply.html', 'publications.html', 'pillars.html', 'get-involved.html']);
 const WEIGHT: Record<Severity, number> = { critical: 40, high: 20, medium: 8, low: 3, info: 0 };
 
-function scanPage(root: string, file: string, pageUrl: (f: string) => string) {
-  const html = readFileSync(resolve(root, file), 'utf8');
+function scanPage(root: string, file: string, pageUrl: (f: string) => string, read = (f: string) => readFileSync(resolve(root, f), 'utf8')) {
+  const html = read(file);
   const head = html.match(/<head[\s\S]*?<\/head>/i)?.[0] ?? '';
   const main = html.match(/<main[\s\S]*?<\/main>/i)?.[0] ?? html;
   const headings = [...main.matchAll(/<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>/gi)].map((m) => ({ level: Number(m[1]), text: clip(text(m[2]), 120) }));
@@ -107,12 +107,15 @@ function scanPage(root: string, file: string, pageUrl: (f: string) => string) {
 
 /** Runs the build audit over every built page in `root`. */
 /** `site` is the canonical address pages should declare (Settings → General; afcdfoundation.org by default). */
-export function runBuildAudit(root: string, now = new Date(), site = DEFAULT_SITE, generalOk: Set<string> = new Set()): BuildAudit {
+/** A draft page checked in place of its built file (the editor's SEO tab): the rest of the site is the build. */
+export type DraftPage = { file: string; html: string };
+export function runBuildAudit(root: string, now = new Date(), site = DEFAULT_SITE, generalOk: Set<string> = new Set(), draft?: DraftPage): BuildAudit {
+  const read = (f: string) => (draft && f === draft.file ? draft.html : readFileSync(resolve(root, f), 'utf8'));
   const pageUrl = pageUrlFor(site);
   const all = readdirSync(root).filter((f) => /^[a-z0-9][a-z0-9-]*\.html$/.test(f)).sort();
   // redirect pages are not content: list them separately and leave them out of the page checks
   const redirectsOut: { file: string; to: string }[] = [];
-  const files = all.filter((f) => { const h = readFileSync(resolve(root, f), 'utf8'); if (!h.includes(STUB_MARK)) return true;
+  const files = all.filter((f) => { const h = read(f); if (!h.includes(STUB_MARK)) return true;
     redirectsOut.push({ file: f, to: decode(h.match(/http-equiv="refresh" content="0; url=([^"]+)"/i)?.[1] ?? '') }); return false; });
   const redirected = new Map(redirectsOut.map((r) => [r.file, r.to]));
   const robotsTxt = existsSync(resolve(root, 'robots.txt')) ? readFileSync(resolve(root, 'robots.txt'), 'utf8') : '';
@@ -120,7 +123,7 @@ export function runBuildAudit(root: string, now = new Date(), site = DEFAULT_SIT
   const production = robotsAccess(robotsTxt, ['*'])['*'];
   const sitemapXml = existsSync(resolve(root, 'sitemap.xml')) ? readFileSync(resolve(root, 'sitemap.xml'), 'utf8') : '';
   const sitemap = new Set([...sitemapXml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => { const u = m[1].replace(/^https?:\/\/[^/]+\//, ''); return u === '' ? 'index.html' : linkTarget(`/${u}`); }));
-  const scanned = files.map((f) => scanPage(root, f, pageUrl));
+  const scanned = files.map((f) => scanPage(root, f, pageUrl, read));
   // a production build names its pages by category/page address: that is then the page's own URL
   const pillars = pillarStems(root);
   for (const { scan } of scanned) { const pretty = site + prettyPath(scan.file, pillars).slice(1); if (scan.canonical === pretty) scan.url = pretty; }

@@ -17,25 +17,26 @@ import { generalOnPurpose, savedChoices } from './share.ts';
 import { seoSettings, users } from '../../db/schema.ts';
 import { AppError } from '../../http.ts';
 import { audit, type Actor } from '../../audit.ts';
-import { runBuildAudit, robotsAccess, decode, attr, meta, htmlText, type BuildAudit, type Finding, type PageScan } from './engine.ts';
+import { runBuildAudit, robotsAccess, decode, attr, meta, htmlText, type BuildAudit, type DraftPage, type Finding, type PageScan } from './engine.ts';
+import { writingChecks, sectionWords, langOf, LANG_NAME, type Lang } from './writing.ts';
 export { robotsAccess };
 import { siteUrl } from './site.ts';
 import { owners, type Owner } from './service.ts';
 
 // ---------------------------------------------------------------- Types
 export type OnStatus = 'pass' | 'warn' | 'fail' | 'info' | 'na' | 'todo' | 'done';
-export type OnGroup = 'keyword' | 'title' | 'h1' | 'meta' | 'url' | 'body' | 'quality' | 'structure' | 'links' | 'images' | 'schema' | 'crawl' | 'speed' | 'mobile' | 'social';
+export type OnGroup = 'keyword' | 'title' | 'h1' | 'meta' | 'url' | 'body' | 'quality' | 'writing' | 'structure' | 'versions' | 'links' | 'images' | 'schema' | 'crawl' | 'speed' | 'mobile' | 'social';
 export type OnCheck = {
   id: string; group: OnGroup; label: string; status: OnStatus; detail: string; fix: string;
   manual?: boolean; reviewedBy?: string | null; reviewedAt?: string | null; changed?: boolean; codes?: string[];
 };
 export const GROUPS: [OnGroup, string][] = [
   ['keyword', 'Target keyword'], ['title', 'Title tag'], ['h1', 'Main heading (H1)'], ['meta', 'Meta description'], ['url', 'URL'],
-  ['body', 'Keyword in the content'], ['quality', 'Content quality'], ['structure', 'Structure'], ['links', 'Links'], ['images', 'Images'],
+  ['body', 'Keyword in the content'], ['quality', 'Content quality'], ['writing', 'Readability'], ['structure', 'Structure'], ['versions', 'French and Arabic versions'], ['links', 'Links'], ['images', 'Images'],
   ['schema', 'Structured data'], ['crawl', 'Crawling and indexing'], ['speed', 'Page speed (build)'], ['mobile', 'Mobile'], ['social', 'Link previews'],
 ];
 /** The keyword and content half of the score; the rest is the technical half. */
-export const CONTENT_GROUPS: OnGroup[] = ['keyword', 'title', 'h1', 'meta', 'url', 'body', 'quality', 'structure'];
+export const CONTENT_GROUPS: OnGroup[] = ['keyword', 'title', 'h1', 'meta', 'url', 'body', 'quality', 'writing', 'structure', 'versions'];
 export const INTENTS = ['informational', 'navigational', 'commercial', 'transactional'] as const;
 export type Intent = typeof INTENTS[number];
 /** Reviews only a person can make. Each is recorded with who ticked it and the page text it was ticked against. */
@@ -46,15 +47,18 @@ export const MANUAL: { id: string; group: OnGroup; label: string; fix: string }[
   { id: 'manual.phone', group: 'mobile', label: 'Checked on a phone', fix: 'Open the page on a phone: text readable without zooming, buttons easy to tap, nothing cut off.' },
 ];
 
-export type PageState = { keyphrase: string; intent: Intent | ''; manual: Record<string, { by: string | null; at: string; hash: string }> };
-const EMPTY: PageState = { keyphrase: '', intent: '', manual: {} };
+/** `extra`: up to 4 more keyphrases or synonyms (as Rank Math allows); `langs`: the keyphrase of the French and
+ *  Arabic versions of the page, which are searched for in their own words. */
+export type PageState = { keyphrase: string; intent: Intent | ''; extra?: string[]; langs?: { fr: string; ar: string }; manual: Record<string, { by: string | null; at: string; hash: string }> };
+const EMPTY: PageState = { keyphrase: '', intent: '', extra: [], langs: { fr: '', ar: '' }, manual: {} };
+const withDefaults = (v: Partial<PageState> | null | undefined): PageState => ({ ...EMPTY, ...(v ?? {}), extra: v?.extra ?? [], langs: { fr: v?.langs?.fr ?? '', ar: v?.langs?.ar ?? '' } });
 const KEY = (file: string) => `onpage:${file}`;
 const FILE = /^[a-z0-9][a-z0-9-]*\.html$/;
 
 // ---------------------------------------------------------------- Text helpers
 const STOP = new Set(['a', 'an', 'the', 'and', 'or', 'of', 'to', 'for', 'in', 'on', 'with', 'at', 'by', 'from', 'is', 'are', 'your', 'our', 'de', 'la', 'le', 'les', 'et', 'du', 'des']);
 /** Lowercase, without accents or punctuation, “&” read as “and”: “Mission, Vision & Values” → “mission vision and values”. */
-export const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/&/g, ' and ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+export const norm = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').replace(/\u0640/g, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').toLowerCase().replace(/&/g, ' and ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const words = (s: string) => norm(s).split(' ').filter(Boolean);
 const sig = (s: string) => words(s).filter((w) => w.length > 2 && !STOP.has(w));
 /** 'full' when the phrase appears as written, 'partial' when every meaningful word appears, else 'none'. */
@@ -85,8 +89,8 @@ type Facts = {
   paragraphs: string[]; subheads: string[]; anchors: { href: string; text: string }[]; external: string[];
   images: { src: string; alt: string | null }[]; viewport: string; twitter: string; headScripts: string[]; size: number; lang: string;
 };
-function facts(root: string, file: string, host: string): Facts {
-  const html = readFileSync(resolve(root, file), 'utf8');
+function facts(root: string, file: string, host: string, given?: string): Facts {
+  const html = given ?? readFileSync(resolve(root, file), 'utf8');
   const head = html.match(/<head[\s\S]*?<\/head>/i)?.[0] ?? '';
   const main = html.match(/<main[\s\S]*?<\/main>/i)?.[0] ?? html;
   const h1at = main.search(/<h1\b/i);
@@ -121,12 +125,14 @@ const WEIGHT: Record<string, number> = {
   'url.filler': 1, 'url.date': 1, 'url.format': 1, 'url.kw': 1, 'title.kw-start': 1, 'twitter': 1, 'sp.html': 1, 'sp.blocking': 1,
   'l.anchors': 1, 'l.redirect': 1, 'i.format': 1, 'i.dims': 1, 'q.paragraphs': 1, 'h1.title': 1, 'm.lang': 1, 'c.sitemap': 2,
 };
+// extra keyphrases, readability and the other languages' checks are advice: they count, but less than the main keyphrase
+const weightOf = (id: string) => WEIGHT[id] ?? (/^(kw\.extra|w\.|v\.)/.test(id) ? 1 : 2);
 
-export type Ctx = { audit: BuildAudit; root: string; robots: string; focusOf: Map<string, string[]>; reviewers: Map<string, string> };
+export type Ctx = { audit: BuildAudit; root: string; robots: string; focusOf: Map<string, string[]>; reviewers: Map<string, string>; draft?: DraftPage };
 
 export function pageChecklist(ctx: Ctx, p: PageScan, st: PageState) {
   const host = new URL(ctx.audit.site).hostname;
-  const f = facts(ctx.root, p.file, host);
+  const f = facts(ctx.root, p.file, host, ctx.draft?.file === p.file ? ctx.draft.html : undefined);
   const found = ctx.audit.findings.filter((x) => x.file === p.file);
   const hit = (...codes: string[]) => found.filter((x) => codes.includes(x.code));
   const is404 = p.file === '404.html';
@@ -155,6 +161,16 @@ export function pageChecklist(ctx: Ctx, p: PageScan, st: PageState) {
     const others = (ctx.focusOf.get(norm(kp)) ?? []).filter((x) => x !== p.file);
     add({ id: 'kw.unique', group: 'keyword', label: 'Not the focus of another page', status: others.length ? 'warn' : 'pass', detail: others.length ? `Also the focus of ${others.join(', ')}: the pages compete with each other.` : 'No other page targets it.', fix: 'Give each page its own keyphrase. If two pages answer the same search, merge them or link one to the other.' });
   }
+
+  // 1b. Extra keyphrases (synonyms or related searches): each should appear in the text and in a title, heading or description
+  if (!is404) (st.extra ?? []).map((x) => x.trim()).filter(Boolean).slice(0, 4).forEach((x, i) => {
+    const inBody = match(f.bodyText, x); const places = [['title', p.title], ['H1', p.h1.join(' ')], ['subheading', f.subheads.join(' · ')], ['description', p.description]] as const;
+    const where = places.filter(([, h]) => match(h, x) !== 'none').map(([n]) => n);
+    const status: OnStatus = inBody === 'none' && !where.length ? 'fail' : inBody === 'full' && where.length ? 'pass' : 'warn';
+    add({ id: `kw.extra.${i + 1}`, group: 'keyword', label: `Extra keyphrase “${clip(x, 40)}” used`, status,
+      detail: status === 'fail' ? 'Not used anywhere on the page yet.' : `${inBody === 'full' ? 'In the text' : inBody === 'partial' ? 'Its words are in the text' : 'Not in the text'}${where.length ? `; also in the ${where.join(', ')}` : '; in no title, heading or description'}.`,
+      fix: 'Use it once or twice in the text, and in a subheading or the description where it reads naturally.' });
+  });
 
   // 2. Title tag
   fromAudit('title.present', 'title', 'Title tag present', ['tech.title-missing'], `“${clip(p.title, 70)}”`, 'Add a descriptive title in the page’s editor or SEO settings.');
@@ -213,6 +229,27 @@ export function pageChecklist(ctx: Ctx, p: PageScan, st: PageState) {
     add({ id: 'q.read', group: 'quality', label: 'Easy to read', status: fl === null ? 'na' : fl >= 50 ? 'pass' : 'warn', detail: fl === null ? (/^en/i.test(f.lang) ? 'Too little text to measure.' : 'Measured for English pages only.') : `Flesch reading ease ${fl} (${ease(fl)}).`, fix: 'Use shorter sentences and everyday words; explain terms the first time they appear.' });
     const long = f.paragraphs.map((x) => x.split(' ').length).filter((n) => n > 150);
     add({ id: 'q.paragraphs', group: 'quality', label: 'Short paragraphs', status: long.length ? 'warn' : 'pass', detail: long.length ? `${plural(long.length, 'paragraph')} over 150 words (longest ${Math.max(...long)}).` : `${plural(f.paragraphs.length, 'paragraph')}, none over 150 words.`, fix: 'Split long paragraphs; each should make one point.' });
+  }
+
+  // 7b. Readability (Yoast-style), in the page's own language
+  const lang = langOf(f.lang);
+  if (!is404 && lang) for (const w of writingChecks(lang, f.paragraphs, sectionWords(f.afterH1, htmlText))) add({ ...w, group: 'writing' });
+
+  // 7c. The French and Arabic versions of the page: their own keyphrase, and readability in their language
+  if (!is404) for (const l of ['fr', 'ar'] as const) {
+    const file = resolve(ctx.root, l, p.file); if (!existsSync(file)) continue;
+    const v = facts(resolve(ctx.root, l), p.file, host);
+    const vTitle = decode(v.html.match(/<title>([\s\S]*?)<\/title>/i)?.[1] ?? '').trim();
+    const vH1 = [...v.main.matchAll(/<h1\b[^>]*>([\s\S]*?)<\/h1>/gi)].map((m) => htmlText(m[1])).join(' ');
+    const name = LANG_NAME[l as Lang]; const k = (st.langs?.[l] ?? '').trim();
+    if (!k) add({ id: `v.${l}.kw`, group: 'versions', label: `${name} keyphrase chosen`, status: 'info', detail: `No ${name} keyphrase yet: people searching in ${name} use their own words.`, fix: `Enter the phrase people would search in ${name} (above, under “Other languages”).` });
+    else for (const [id, label, hay] of [['title', 'title', vTitle], ['h1', 'main heading', vH1], ['first', 'first 100 words', v.first100], ['body', 'text', v.bodyText]] as const) {
+      const m = match(hay, k);
+      add({ id: `v.${l}.kw-${id}`, group: 'versions', label: `${name}: keyphrase in the ${label}`, status: m === 'full' ? 'pass' : m === 'partial' || id === 'first' ? 'warn' : 'fail',
+        detail: m === 'full' ? `“${k}” is in the ${label}.` : m === 'partial' ? `Its words are in the ${label}, not as one phrase.` : `“${k}” is not in the ${label}.`,
+        fix: `Use the ${name} keyphrase in the ${label} of the ${name} page (Website → Translations).` });
+    }
+    for (const w of writingChecks(l, v.paragraphs, sectionWords(v.afterH1, htmlText), `v.${l}`, `${name}: `)) add({ ...w, group: 'versions' });
   }
 
   // 8. Structure
@@ -290,7 +327,7 @@ export function pageChecklist(ctx: Ctx, p: PageScan, st: PageState) {
   // n/a do not count). Keyword checks waiting for a keyphrase count as failed, because a page without one is a real gap.
   const auto = out.filter((c) => !c.manual && ['pass', 'warn', 'fail'].includes(c.status));
   const waiting = out.filter((c) => !c.manual && c.status === 'na' && c.detail.startsWith('Set a focus keyphrase'));
-  const w = (c: OnCheck) => WEIGHT[c.id] ?? 2;
+  const w = (c: OnCheck) => weightOf(c.id);
   // each group of the checklist counts the same (the article's items are equals), weighted checks inside a group
   const groupScore = (g: OnGroup) => {
     const scored = auto.filter((c) => c.group === g), wait = waiting.filter((c) => c.group === g);
@@ -317,17 +354,17 @@ export function pageChecklist(ctx: Ctx, p: PageScan, st: PageState) {
 // ---------------------------------------------------------------- Storage and the API's views
 async function states(db: DB) {
   const rows = await db.select({ key: seoSettings.key, p: seoSettings.published }).from(seoSettings).where(like(seoSettings.key, 'onpage:%'));
-  return new Map(rows.map((r) => [r.key.slice(7), { ...EMPTY, ...(r.p as Partial<PageState> ?? {}) } as PageState]));
+  return new Map(rows.map((r) => [r.key.slice(7), withDefaults(r.p as Partial<PageState>)]));
 }
-async function context(db: DB, cfg: Config, all: Map<string, PageState>): Promise<Ctx> {
-  const a = runBuildAudit(cfg.siteRoot, new Date(), await siteUrl(db), generalOnPurpose(await savedChoices(db)));
+async function context(db: DB, cfg: Config, all: Map<string, PageState>, draft?: DraftPage): Promise<Ctx> {
+  const a = runBuildAudit(cfg.siteRoot, new Date(), await siteUrl(db), generalOnPurpose(await savedChoices(db)), draft);
   const robots = existsSync(resolve(cfg.siteRoot, 'robots.txt')) ? readFileSync(resolve(cfg.siteRoot, 'robots.txt'), 'utf8') : '';
   const focusOf = new Map<string, string[]>();
   for (const [file, s] of all) if (s.keyphrase.trim()) { const k = norm(s.keyphrase); focusOf.set(k, [...(focusOf.get(k) ?? []), file]); }
   const ids = [...new Set([...all.values()].flatMap((s) => Object.values(s.manual).map((m) => m.by)).filter(Boolean))] as string[];
   const reviewers = new Map<string, string>();
   for (const id of ids) { const [u] = await db.select({ name: users.name }).from(users).where(eq(users.id, id)); if (u) reviewers.set(id, u.name); }
-  return { audit: a, root: cfg.siteRoot, robots, focusOf, reviewers };
+  return { audit: a, root: cfg.siteRoot, robots, focusOf, reviewers, draft };
 }
 const ownerOf = (own: Map<string, Owner>, file: string) => own.get(file) ?? { kind: 'template', label: 'Template page' };
 
@@ -335,7 +372,7 @@ const ownerOf = (own: Map<string, Owner>, file: string) => own.get(file) ?? { ki
 export async function listOnPage(db: DB, cfg: Config) {
   const all = await states(db); const ctx = await context(db, cfg, all); const own = await owners(db, cfg);
   const pages = ctx.audit.pages.map((p) => { const st = all.get(p.file) ?? EMPTY; const r = pageChecklist(ctx, p, st);
-    return { file: p.file, url: p.url, title: p.title, keyphrase: st.keyphrase, intent: st.intent, score: r.score, scores: r.scores, cap: r.cap, waiting: r.waiting, counts: r.counts, manual: r.manual, owner: ownerOf(own, p.file) }; });
+    return { file: p.file, url: p.url, title: p.title, keyphrase: st.keyphrase, intent: st.intent, extra: st.extra, langs: st.langs, score: r.score, scores: r.scores, cap: r.cap, waiting: r.waiting, counts: r.counts, manual: r.manual, owner: ownerOf(own, p.file) }; });
   const content = pages.filter((p) => p.file !== '404.html');
   return { at: ctx.audit.at, production: ctx.audit.production, pages,
     summary: { pages: content.length, average: content.length ? Math.round(content.reduce((n, p) => n + p.score, 0) / content.length) : 0,
@@ -343,18 +380,31 @@ export async function listOnPage(db: DB, cfg: Config) {
       reviewed: content.filter((p) => p.manual.total && p.manual.done === p.manual.total).length } };
 }
 
-export async function pageView(db: DB, cfg: Config, file: string) {
+export async function pageView(db: DB, cfg: Config, file: string, draft?: { main: string; title?: string; description?: string }) {
   if (!FILE.test(file)) throw new AppError(404, 'Unknown page.');
-  const all = await states(db); const ctx = await context(db, cfg, all);
+  const all = await states(db);
+  const ctx = await context(db, cfg, all, draft && existsSync(resolve(cfg.siteRoot, file)) ? { file, html: draftHtml(readFileSync(resolve(cfg.siteRoot, file), 'utf8'), draft) } : undefined);
   const p = ctx.audit.pages.find((x) => x.file === file);
   if (!p) throw new AppError(404, 'This page is not in the website build.');
   const st = all.get(file) ?? EMPTY; const r = pageChecklist(ctx, p, st); const own = await owners(db, cfg);
   return { file, url: p.url, title: p.title, h1: p.h1[0] ?? '', words: p.words, production: ctx.audit.production, builtAt: ctx.audit.at,
-    keyphrase: st.keyphrase, intent: st.intent, owner: ownerOf(own, file), groups: GROUPS, intents: INTENTS, ...r };
+    keyphrase: st.keyphrase, intent: st.intent, extra: st.extra, langs: st.langs, versions: (['fr', 'ar'] as const).filter((l) => existsSync(resolve(cfg.siteRoot, l, file))),
+    draft: !!draft, owner: ownerOf(own, file), groups: GROUPS, intents: INTENTS, ...r };
+}
+
+const escAttr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+/** The built page with the editor's draft content in its <main>, and the draft SEO title and description if given. */
+export function draftHtml(built: string, d: { main: string; title?: string; description?: string }) {
+  let h = built.replace(/<main\b([^>]*)>[\s\S]*?<\/main>/i, (_m, a: string) => `<main${a}>${d.main.replace(/\$/g, '$$$$')}</main>`);
+  if (d.title?.trim()) h = h.replace(/<title>[\s\S]*?<\/title>/i, `<title>${escAttr(d.title.trim())}</title>`);
+  if (d.description?.trim()) h = h.replace(/(<meta\s+name="description"\s+content=")[^"]*(")/i, `$1${escAttr(d.description.trim())}$2`);
+  return h;
 }
 
 const plain = (max: number) => z.string().trim().max(max).refine((v) => !/[<>]/.test(v), 'Use plain text without < or >.');
-export const focusSchema = z.object({ keyphrase: plain(80).default(''), intent: z.enum(['', ...INTENTS]).default('') }).strict();
+export const focusSchema = z.object({ keyphrase: plain(80).default(''), intent: z.enum(['', ...INTENTS]).default(''),
+  extra: z.array(plain(80)).max(4, 'Up to 4 extra keyphrases.').default([]).transform((a) => [...new Set(a.filter(Boolean))]),
+  langs: z.object({ fr: plain(80).default(''), ar: plain(80).default('') }).strict().default({ fr: '', ar: '' }) }).strict();
 
 async function save(db: DB, actor: NonNullable<Actor>, file: string, next: PageState) {
   const value = next as unknown as Record<string, unknown>;
@@ -363,7 +413,7 @@ async function save(db: DB, actor: NonNullable<Actor>, file: string, next: PageS
 }
 async function current(db: DB, file: string) {
   const [r] = await db.select({ p: seoSettings.published }).from(seoSettings).where(eq(seoSettings.key, KEY(file)));
-  return { ...EMPTY, ...((r?.p as Partial<PageState>) ?? {}) } as PageState;
+  return withDefaults(r?.p as Partial<PageState>);
 }
 
 /** Saves the page's focus keyphrase and search intent. */
@@ -372,7 +422,7 @@ export async function setFocus(db: DB, cfg: Config, actor: NonNullable<Actor>, f
   const r = focusSchema.safeParse(raw);
   if (!r.success) throw new AppError(422, 'Some fields need attention.', r.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })));
   const cur = await current(db, file);
-  await save(db, actor, file, { ...cur, keyphrase: r.data.keyphrase, intent: r.data.intent });
+  await save(db, actor, file, { ...cur, keyphrase: r.data.keyphrase, intent: r.data.intent, extra: r.data.extra, langs: r.data.langs });
   await audit(db, actor, 'seo.onpage_focus', { type: 'seo' }, r.data.keyphrase ? `${file}: focus “${r.data.keyphrase}”` : `${file}: focus keyphrase cleared`);
   return pageView(db, cfg, file);
 }

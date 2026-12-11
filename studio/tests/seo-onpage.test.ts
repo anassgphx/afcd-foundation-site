@@ -1,10 +1,13 @@
 // On-page SEO checklist (modules/seo/onpage.ts): keyphrase matching, robots.txt, readability, the checks on built
 // pages, the score and its cap, and the API (focus keyphrase, manual reviews that reopen when the page text changes).
 import { describe, it, expect, afterEach, beforeEach } from 'vitest';
-import { writeFileSync } from 'node:fs';
+import { writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { makeApp, addUser, client } from './helpers.ts';
-import { flesch, match, norm, robotsAccess, pageChecklist, MANUAL, GROUPS } from '../src/server/modules/seo/onpage.ts';
+import { flesch, match, norm, robotsAccess, pageChecklist, draftHtml, MANUAL, GROUPS } from '../src/server/modules/seo/onpage.ts';
+import { writingChecks, sectionWords } from '../src/server/modules/seo/writing.ts';
+import { htmlText } from '../src/server/modules/seo/engine.ts';
+import { mkdirSync } from 'node:fs';
 import { runBuildAudit, RULES } from '../src/server/modules/seo/engine.ts';
 
 let h: Awaited<ReturnType<typeof makeApp>>;
@@ -62,6 +65,7 @@ describe('on-page checklist of a built page', () => {
 
   it('covers every page-level audit rule and every group of the checklist', () => {
     const c = ctx(); const p = c.audit.pages.find((x) => x.file === 'youth.html')!;
+    mkdirSync(join(dir, 'fr'), { recursive: true }); writeFileSync(join(dir, 'fr', 'youth.html'), page('youth.html', { title: 'Programme de leadership des jeunes', desc: 'd', h1: 'Leadership des jeunes', body: '<p>Texte.</p>' }));
     const r = pageChecklist(c, p, { keyphrase: 'youth leadership', intent: '', manual: {} });
     expect(new Set(r.checks.map((x) => x.group))).toEqual(new Set(GROUPS.map(([g]) => g)));
     const covered = new Set(r.checks.flatMap((x) => x.codes ?? []));
@@ -104,6 +108,70 @@ describe('on-page checklist of a built page', () => {
   });
 });
 
+describe('readability (Yoast-style) in English, French and Arabic', () => {
+  const status = (r: ReturnType<typeof writingChecks>) => Object.fromEntries(r.map((c) => [c.id.split('.').pop(), c.status]));
+  it('flags long sentences, missing linking words, passive voice and repeated starts in English', () => {
+    const long = 'The foundation works with many partners across the region on a very wide range of different programmes every single year without stopping.';
+    const bad = Array.from({ length: 6 }, () => `The women were trained by the team in the village. ${long}`);
+    const r = status(writingChecks('en', bad, [400]));
+    expect(r).toMatchObject({ sentences: 'warn', transitions: 'warn', passive: 'warn', starts: 'warn', subheads: 'warn' });
+    const good = ['AFCD trains young people in Ait Ourir. For example, 40 women joined the lab this year. However, the work is not finished.',
+      'Also, the team visits each village. As a result, families know the programme well. Then they help their neighbours too.'];
+    expect(status(writingChecks('en', good, [120, 80]))).toMatchObject({ sentences: 'pass', transitions: 'pass', passive: 'pass', starts: 'pass', subheads: 'pass' });
+    expect(status(writingChecks('en', ['Too short to measure here at all.'], [5])).sentences).toBe('na');
+  });
+  it('reads French and Arabic in their own words', () => {
+    const fr = ['Les femmes ont été formées par l’équipe au village. De plus, la fondation est soutenue par ses partenaires. Ainsi, les jeunes apprennent vite.',
+      'Par exemple, quarante femmes participent au programme cette année. Cependant, le travail continue. Enfin, chacun peut aider sa communauté.'];
+    const f = writingChecks('fr', fr, [100]);
+    expect(f.find((c) => c.id === 'w.transitions')!.status).toBe('pass');
+    expect(f.find((c) => c.id === 'w.passive')!.detail).toMatch(/^\d+% of the sentences look passive \(2 of 6\)/);
+    expect(f.some((c) => c.id === 'w.read')).toBe(true);
+    const ar = ['تعمل المؤسسة مع الشباب في أيت أورير منذ سنوات طويلة. ولذلك تنظم ورشات تدريب كل شهر في القرى. كما تدعم النساء في مشاريعهن الصغيرة.',
+      'على سبيل المثال شاركت أربعون امرأة في البرنامج هذا العام. لكن العمل ما زال مستمرا في كل مكان. وأخيرا يساعد الجميع جيرانهم في القرية.'];
+    const a = writingChecks('ar', ar, [100]);
+    expect(a.find((c) => c.id === 'w.transitions')!.status).toBe('pass');
+    expect(a.some((c) => c.id === 'w.passive')).toBe(false);   // no passive check for Arabic
+  });
+  it('counts the words between subheadings', () => {
+    expect(sectionWords('<p>one two</p><h2>A</h2><p>three four five</p><h3>B</h3>', htmlText)).toEqual([2, 3, 0]);
+  });
+});
+
+describe('extra keyphrases, other languages and drafts', () => {
+  const dir = join(process.env.TMPDIR ?? '/tmp', `seo-onpage-x-${Date.now()}`);
+  const ctx = (draft?: { file: string; html: string }) => { const a = runBuildAudit(dir, new Date(), undefined, undefined, draft); return { audit: a, root: dir, robots: 'User-agent: *\nAllow: /\n', focusOf: new Map<string, string[]>(), reviewers: new Map<string, string>(), draft }; };
+  beforeEach(async () => { const { rmSync } = await import('node:fs'); rmSync(dir, { recursive: true, force: true }); mkdirSync(dir, { recursive: true }); site(dir); });
+  const by = (r: ReturnType<typeof pageChecklist>) => Object.fromEntries(r.checks.map((c) => [c.id, c]));
+
+  it('checks each extra keyphrase in the text and in a title, heading or description', () => {
+    const c = ctx(); const p = c.audit.pages.find((x) => x.file === 'index.html')!;
+    const r = by(pageChecklist(c, p, { keyphrase: 'community development', intent: '', extra: ['young people', 'our pillars', 'desert tourism'], manual: {} }));
+    expect(r['kw.extra.1'].status).toBe('pass');   // text and description
+    expect(r['kw.extra.2'].status).toBe('pass');   // text (“Our pillars” heading) and subheading
+    expect(r['kw.extra.3'].status).toBe('fail');
+  });
+  it('checks the French and Arabic versions with their own keyphrase', () => {
+    mkdirSync(join(dir, 'fr'), { recursive: true });
+    writeFileSync(join(dir, 'fr', 'index.html'), page('index.html', { title: 'Développement communautaire au Maroc · AFCD', desc: 'd', h1: 'Développement communautaire au Maroc', body: '<p>AFCD agit pour le développement communautaire au Maroc avec les jeunes et les femmes de la région.</p>' }));
+    const c = ctx(); const p = c.audit.pages.find((x) => x.file === 'index.html')!;
+    const none = by(pageChecklist(c, p, { keyphrase: 'x', intent: '', manual: {} }));
+    expect(none['v.fr.kw'].status).toBe('info'); expect(none['v.ar.kw']).toBeUndefined();
+    const r = by(pageChecklist(c, p, { keyphrase: 'x', intent: '', langs: { fr: 'développement communautaire', ar: '' }, manual: {} }));
+    expect([r['v.fr.kw-title'].status, r['v.fr.kw-h1'].status, r['v.fr.kw-first'].status, r['v.fr.kw-body'].status]).toEqual(['pass', 'pass', 'pass', 'pass']);
+    expect(r['v.fr.sentences'].group).toBe('versions');
+  });
+  it('checks a draft in place of the built page, with its draft title and description', () => {
+    const built = readFileSync(join(dir, 'youth.html'), 'utf8');
+    const html = draftHtml(built, { main: '<h1>Solar energy training</h1><p>Solar energy training for women in Ait Ourir.</p>', title: 'Solar energy training · AFCD', description: 'A description about solar energy training that is long enough to pass the length check, written for this test page.' });
+    expect(html).toContain('<title>Solar energy training · AFCD</title>');
+    const c = ctx({ file: 'youth.html', html }); const p = c.audit.pages.find((x) => x.file === 'youth.html')!;
+    const r = by(pageChecklist(c, p, { keyphrase: 'solar energy training', intent: '', manual: {} }));
+    expect([r['title.kw'].status, r['h1.kw'].status, r['meta.kw'].status, r['body.first'].status]).toEqual(['pass', 'pass', 'pass', 'pass']);
+    expect(readFileSync(join(dir, 'youth.html'), 'utf8')).toBe(built);   // nothing written
+  });
+});
+
 describe('on-page API', () => {
   beforeEach(async () => { h = await makeApp(); await addUser(h.db, 'seo@afcd.test', 'seo_manager'); await addUser(h.db, 'viewer@afcd.test', 'content_reviewer'); site(h.siteRoot); });
 
@@ -120,6 +188,9 @@ describe('on-page API', () => {
     const y = (await seo.put('/seo/onpage/youth.html', { keyphrase: 'Community development in Morocco' })).body;
     expect(y.checks.find((c: any) => c.id === 'kw.unique').detail).toContain('index.html');
     expect((await seo.get('/seo/onpage')).body.summary.withKeyphrase).toBe(2);
+    const x = (await seo.put('/seo/onpage/index.html', { keyphrase: 'community development in Morocco', extra: ['young people', 'young people', ''], langs: { fr: 'développement communautaire', ar: 'التنمية المجتمعية' } })).body;
+    expect(x.extra).toEqual(['young people']); expect(x.langs).toEqual({ fr: 'développement communautaire', ar: 'التنمية المجتمعية' });
+    expect((await seo.put('/seo/onpage/index.html', { keyphrase: 'k', extra: ['a', 'b', 'c', 'd', 'e'] })).status).toBe(422);
 
     // manual review: ticked with the reviewer's name, reopened when the page text changes
     const r = (await seo.post('/seo/onpage/index.html/review', { id: MANUAL[1].id, done: true })).body;

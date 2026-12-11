@@ -1,5 +1,6 @@
 // Opportunities: calls for applications, volunteering, jobs, internships, consultancies and calls for partners.
 // Each one gets its own page and appears on opportunities.html as Open, Opening soon or Closed (from its dates).
+import { seoColumn } from './SeoOnPage.tsx';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { api, post, put, ApiError } from '../api.ts';
 import { Badge, Icon, Link, LiveBadge, Modal, ago, fmtDate, navigate, useCan, useMe, useToast } from '../ui.tsx';
@@ -59,6 +60,7 @@ export function OpportunitiesList() {
     { key: 'state', header: 'Applications', filter: { type: 'set', title: 'Applications', get: (r) => stateOf(r) }, sort: (r) => stateOf(r), csv: (r) => stateOf(r), render: (r) => <span className="dt-state"><span className="dot" style={{ ['--c' as string]: tone(stateOf(r)) }} />{stateOf(r)}</span> },
     { key: 'deadline', header: 'Deadline', filter: { type: 'date', title: 'Deadline', get: (r) => r.deadline }, sort: (r) => r.deadline ?? '9999', csv: (r) => r.deadline ?? 'rolling', render: (r) => <span className="sub" style={{ whiteSpace: 'nowrap' }}>{r.deadline ? dateLabel(r.deadline) : 'Rolling'}</span> },
     { key: 'status', header: 'Status', filter: statusFilter<Row>(), sort: (r) => r.status, csv: (r) => r.status, render: (r) => <div className="pills">{r.publishedRevisionId && r.status !== 'published' && <LiveBadge />}<Badge s={r.status} /></div> },
+    ...(can('seo.read') ? [seoColumn<Row>((r) => (r.publishedRevisionId ? `opportunity-${r.slug}.html` : null))] : []),
     { key: 'updated', header: 'Updated', filter: updatedFilter<Row>(), align: 'right', hideBelow: 1100, sort: (r) => -new Date(r.updatedAt).getTime(), csv: (r) => r.updatedAt, render: (r) => <span className="dt-when"><b>{ago(r.updatedAt)}</b></span> },
   ];
   return <>

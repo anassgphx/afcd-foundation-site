@@ -1,5 +1,6 @@
 // Pages: every website page Studio edits in one list (the homepage, the website's fixed pages and custom pages built
 // from blocks), searched, filtered and sorted by the server (/pages/index). Opening a page goes to its own editor.
+import { SeoBadge } from './SeoOnPage.tsx';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, post, ApiError } from '../api.ts';
 import { Icon, Modal, ago, fmtDate, navigate, useCan, useMe, useToast } from '../ui.tsx';
@@ -98,7 +99,7 @@ export function PagesList() {
       {!data ? <div className="pm-wait">{[0, 1, 2, 3, 4].map((i) => <div key={i} className="pm-skel"><span className="skeleton" /><span className="skeleton" /></div>)}</div>
         : data.rows.length === 0 ? <div className="pm-empty"><Icon n="search" /><b>{filtered ? 'No pages match these filters' : 'No pages yet'}</b>{filtered && <button className="btn btn-sm" onClick={clear}>Clear filters</button>}</div>
         : <table className="pm-table">
-          <thead><tr><th>Page</th><th className="pm-c-url">Address</th><th>Status</th><th className="pm-c-when">Updated</th><th className="pm-c-act"><span className="sr-only">Actions</span></th></tr></thead>
+          <thead><tr><th>Page</th><th className="pm-c-url">Address</th><th>Status</th>{can('seo.read') && <th className="pm-c-seo">SEO</th>}<th className="pm-c-when">Updated</th><th className="pm-c-act"><span className="sr-only">Actions</span></th></tr></thead>
           <tbody>{data.rows.map((r) => <tr key={r.id} className={busy === r.id ? 'is-busy' : ''} onDoubleClick={() => open(r)}>
             <td className="pm-c-page">
               <span className="pm-ico" aria-hidden="true"><Icon n={TYPE_ICON[r.type]} width={16} height={16} /></span>
@@ -108,6 +109,7 @@ export function PagesList() {
             </td>
             <td className="pm-c-url"><span className="mono">{r.route}</span></td>
             <td className="pm-c-state"><PageState published={r.published} working={r.working} /><span className="pm-live">{liveLine(r.published, r.live, r.publishedAt)}</span></td>
+            {can('seo.read') && <td className="pm-c-seo">{r.published ? <SeoBadge file={r.file} /> : <span className="muted">—</span>}</td>}
             <td className="pm-c-when">{r.updatedAt ? <span title={fmtDate(r.updatedAt)}>{ago(r.updatedAt)}</span> : <span className="muted" title="Not edited in Studio yet">—</span>}</td>
             <td className="pm-c-act"><span className="pm-acts">
               {r.actions.includes('preview') && <button className="btn btn-sm btn-ghost pm-wide" onClick={() => setPreview(r)}><Icon n="eye" />Preview</button>}

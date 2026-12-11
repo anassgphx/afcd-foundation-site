@@ -48,6 +48,7 @@ import { registerMailingRoutes } from './modules/mailing/routes.ts';
 import { registerMailingPublicRoutes } from './modules/mailing/public.ts';
 import { registerSettingsRoutes } from './modules/settings/routes.ts';
 import { registerOnPageRoutes } from './modules/seo/onpage-routes.ts';
+import { pageView as onPageView } from './modules/seo/onpage.ts';
 import { registerPublicationRoutes } from './modules/publications/routes.ts';
 import { registerTeamRoutes } from './modules/team/routes.ts';
 import { registerApplyEvaluationRoutes, registerApplyFormRoutes, registerApplyMessageRoutes, registerApplyRoutes } from './modules/apply/routes.ts';
@@ -722,6 +723,17 @@ export function createApp(db: DB, cfg: Config, opts: { runner?: BuildRunner; goo
       const values = HM.validateValues(readFields(cfg.siteRoot, file), b.values ?? {});
       const layout = page.layout ? validateLayout(cfg.siteRoot, file, b.layout ?? currentLayout(cfg.siteRoot, file, null), page.blocks).layout : null;
       return c.json({ html: await homeCanvas(db, cfg, file, values, layout) });
+    });
+    // The SEO tab of the editor: the on-page checklist run on the unsaved draft (hidden sections left out) with the
+    // draft SEO title and description typed in the tab. Nothing is saved or written.
+    api.post(`${prefix}/seo`, perm('seo.read'), bodyLimit({ maxSize: 512 * 1024 }), async (c) => {
+      const b = await c.req.json().catch(() => ({})) as { values?: unknown; layout?: unknown; title?: unknown; description?: unknown };
+      const values = HM.validateValues(readFields(cfg.siteRoot, file), b.values ?? {});
+      const layout = page.layout ? validateLayout(cfg.siteRoot, file, b.layout ?? currentLayout(cfg.siteRoot, file, null), page.blocks).layout.filter((e) => !e.hidden) : null;
+      const html = await homeCanvas(db, cfg, file, values, layout);
+      const main = (html.match(/<main\b[^>]*>([\s\S]*?)<\/main>/i)?.[1] ?? '').replaceAll('/studio/site/assets/', 'assets/');
+      const text = (v: unknown) => (typeof v === 'string' ? v.slice(0, 200) : undefined);
+      return c.json(await onPageView(db, cfg, file, { main, title: text(b.title), description: text(b.description) }));
     });
     api.post(`${prefix}/transition`, async (c) => {
       const body = z.object({ action: z.string().max(30), comment: z.string().max(2000).default('') }).safeParse(await c.req.json());

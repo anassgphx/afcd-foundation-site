@@ -1,4 +1,5 @@
 // Events: the public calendar. Real events only; each gets its own page and appears on Events (upcoming or past).
+import { seoColumn } from './SeoOnPage.tsx';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { api, post, put, ApiError } from '../api.ts';
 import { useSite } from '../site.ts';
@@ -42,6 +43,7 @@ export function EventsList() {
     { key: 'title', header: 'Event', sort: (r) => r.title, csv: (r) => r.title, render: (r) => <div className="min-w-0"><Link className="title" to={`/studio/events/${r.id}`}>{r.title}</Link><div className="sub">{[r.pillarName, r.online ? (r.location ? `${r.location} · Online` : 'Online') : r.location, r.endDate && r.endDate !== r.startDate ? `until ${dateLabel(r.endDate)}` : ''].filter(Boolean).join(' · ') || 'No pillar or place yet'}</div></div> },
     { key: 'kind', header: 'Type', filter: { type: 'set', title: 'Type', get: (r) => r.kind }, sort: (r) => r.kind, csv: (r) => r.kind, hideBelow: 900, render: (r) => <span className="pill">{r.kind}</span> },
     { key: 'status', header: 'Status', filter: statusFilter<Row>(), sort: (r) => r.status, csv: (r) => r.status, render: (r) => <div className="pills">{r.publishedRevisionId && r.status !== 'published' && <LiveBadge />}<Badge s={r.status} />{!up(r) && <span className="pill">Past</span>}</div> },
+    ...(can('seo.read') ? [seoColumn<Row>((r) => (r.publishedRevisionId ? `event-${r.slug}.html` : null))] : []),
     { key: 'updated', header: 'Updated', filter: updatedFilter<Row>(), align: 'right', hideBelow: 700, sort: (r) => -new Date(r.updatedAt).getTime(), csv: (r) => r.updatedAt, render: (r) => <span className="dt-when"><b>{ago(r.updatedAt)}</b></span> },
   ];
   const live = (rows ?? []).filter((r) => r.publishedRevisionId).length;

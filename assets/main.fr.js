@@ -84,7 +84,7 @@
     function apply(key) {
       var shown = 0;
       buttons.forEach(function (b) { var on = b.dataset.filter === key; b.classList.toggle('is-on', on); b.setAttribute('aria-pressed', String(on)); });
-      cards.forEach(function (c) { var show = key === 'all' || c.dataset.pillar === key; c.hidden = !show; if (show) shown++; });
+      cards.forEach(function (c) { var show = key === 'all' || (c.dataset.pillars || c.dataset.pillar || '').split(' ').indexOf(key) >= 0; c.hidden = !show; if (show) shown++; });
       if (empty) empty.classList.toggle('hidden', shown > 0);
     }
     buttons.forEach(function (b) { b.addEventListener('click', function () { apply(b.dataset.filter); }); });

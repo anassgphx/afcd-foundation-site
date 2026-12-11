@@ -1334,6 +1334,7 @@ def project_card(p, featured=False):
     """A project card: picture; pillar; name; description; partner; the button to the project page and the status."""
     name, slug, pname, cat, href, summary = p
     partners = project_partners(name)
+    linked = ' '.join(PROJECT_PILLARS.get(name) or [slug])   # every pillar, for the filter on the Projects page
     tone = PILLAR_TONE.get(slug, '#D6D3D1')
     meta = f'<div class="pjc-meta"><span class="pjc-pillar" title="{pname}"><i style="--c:{tone}" aria-hidden="true"></i><span>{pname}</span></span></div>'
     desc = ''   # cards stay simple: pillar, name, partner and the button; the summary is on the project page
@@ -1348,8 +1349,8 @@ def project_card(p, featured=False):
           <div class="pjc-foot">{partner}<div class="pjc-act">{btn}{status_badge(project_status(name), "is-sm")}</div></div>
         </div>'''
     if href:
-        return f'<li data-pillar="{slug}" class="proj-card"><a href="{href}" class="pjc group">{inner}\n      </a></li>'
-    return f'<li data-pillar="{slug}" class="proj-card"><div class="pjc">{inner}\n      </div></li>'
+        return f'<li data-pillar="{slug}" data-pillars="{linked}" class="proj-card"><a href="{href}" class="pjc group">{inner}\n      </a></li>'
+    return f'<li data-pillar="{slug}" data-pillars="{linked}" class="proj-card"><div class="pjc">{inner}\n      </div></li>'
 
 
 def projects():

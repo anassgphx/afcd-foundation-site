@@ -343,7 +343,7 @@ export function AboutEditor({ refKey }: { refKey: string; onChanged?: () => void
       <Link className="btn btn-sm btn-ghost" to="/studio/team?view=order" style={{ justifySelf: 'start' }}>Order and groups</Link></>,
   });
   if (p.key === 'partners') Object.assign(panels, {
-    overview: <>{badge('The number of partners is added in front automatically, e.g. “18 : PARTNERSHIP”.')}<TextF c={c} path={['hero', 'lead']} label="Introduction" max={280} rows={4} hint="The large text in the black overview." /></>,
+    overview: <>{badge('The black label at the top left of the overview.')}<TextF c={c} path={['hero', 'lead']} label="Introduction" max={280} rows={4} hint="The large text in the black overview." /></>,
     directory: <><TextF c={c} path={['directoryIntro']} label="Line above the directory" max={260} rows={2} />
       <Link className="btn btn-sm" to="/studio/partners" style={{ justifySelf: 'start' }}><Icon n="partner" />Edit the organisations in Partners</Link></>,
     models: <Repeat c={c} path={['models']} label="Partnership models" noun="Model" max={6} fields={[{ k: 'title', label: 'Title', max: 40, required: true }, { k: 'text', label: 'Text', max: 320, rows: 2 }]} />,

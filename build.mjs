@@ -12,6 +12,7 @@ import { renderPage, closeIndex } from './lib/page-fields.mjs';
 import { sectionHeads } from './lib/section-heads.mjs';
 import { activeLangs, decorateEnglish, buildLanguages } from './lib/i18n.mjs';
 import { renderMenus } from './lib/menu.mjs';
+import { projectsOf } from './lib/pillar-projects.mjs';
 import { legalLinks, legalPage } from './lib/legal-links.mjs';
 import { tagMeta, loadSiteSettings, applyHead, applyPage, applyOrg, PUBLIC_EMAILS } from './lib/site-settings.mjs';
 import { pillarStems, prettifyHtml, prettifyAbsolute } from './lib/urls.mjs';
@@ -65,7 +66,7 @@ function withPillarProjects(html) {
   const safeFile = (f) => (/^[a-z0-9-]+\.html$/.test(f ?? '') ? f : null);
   const MAX = 3;
   const cols = pillars.map((p) => {
-    const mine = projects.filter((x) => x.pillar === p.key);
+    const mine = projectsOf(projects, p.key);
     const items = mine.slice(0, MAX).map((x) => `<li><a href="${e(safeFile(x.file) ?? listOf(p.key))}">${e(x.name)}</a></li>`).join('');
     const more = mine.length > MAX ? `<li><a class="mm-pp-more" href="${e(listOf(p.key))}">+${mine.length - MAX} more</a></li>` : '';
     return `<div class="mm-pp-col" style="--c:${colour(p.colour)}"><a class="mm-pp-head" href="${e(safeFile(p.file) ?? listOf(p.key))}"><span class="mm-dot" aria-hidden="true"></span><span class="mm-pp-name">${e(p.name)}</span><span class="mm-pp-n" title="${mine.length} project${mine.length === 1 ? '' : 's'}">${mine.length}</span></a>`
@@ -85,7 +86,7 @@ function withPillarProjects(html) {
     const pStart = out.indexOf('<div class="m-panel', acc);
     if (pStart > 0) {
       const openEnd = out.indexOf('>', pStart) + 1, end = closeIndex(out, 'div', openEnd);
-      const phone = `<p class="m-pp-h">By pillar</p>` + pillars.map((p) => `<a class="m-link m-pp" href="${e(listOf(p.key))}" style="--c:${colour(p.colour)}"><span class="mm-dot" aria-hidden="true"></span><span>${e(p.name)}</span><span class="m-pp-n">${projects.filter((x) => x.pillar === p.key).length}</span></a>`).join('');
+      const phone = `<p class="m-pp-h">By pillar</p>` + pillars.map((p) => `<a class="m-link m-pp" href="${e(listOf(p.key))}" style="--c:${colour(p.colour)}"><span class="mm-dot" aria-hidden="true"></span><span>${e(p.name)}</span><span class="m-pp-n">${projectsOf(projects, p.key).length}</span></a>`).join('');
       out = out.slice(0, end) + phone + out.slice(end);
     }
   }

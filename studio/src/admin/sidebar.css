@@ -87,3 +87,15 @@
   .sb .sb-nav a:hover .sb-kbd, .sb .sb-nav a:focus-visible .sb-kbd { opacity: 1; transform: none; }
   .sb .on .sb-kbd { display: none; }
 }
+
+/* an open group: its name becomes a small grey heading, and each page under it has its own icon, with no indent line */
+.sb:not(.sb-rail) .sb-sub:not([hidden]) { margin: 0 0 8px; padding-left: 0; border-left: 0; gap: 2px; }
+.sb:not(.sb-rail) .sb-row.sb-cap { height: 30px; margin-top: 6px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.sb:not(.sb-rail) .sb-row.sb-cap > svg:first-child { display: none; }
+.sb:not(.sb-rail) .sb-row.sb-cap:hover { background: none; color: var(--ink); }
+@media (min-width: 861px) { .sb:not(.sb-rail) .sb-item { height: 38px; font-size: 13.5px; } }
+.sb:not(.sb-rail) .sb-item { gap: 11px; }
+.sb:not(.sb-rail) .sb-item svg { flex: none; width: 17px; height: 17px; color: var(--ink-2); }
+.sb:not(.sb-rail) .sb-item.on svg { color: var(--ink); }
+.sb:not(.sb-rail) .sb-item .sb-count { background: #E8E6E3; color: var(--ink); }
+.sb:not(.sb-rail) .sb-item.on .sb-count { background: var(--accent); color: var(--accent-ink); }

@@ -7,7 +7,8 @@ import './menu.css';
 
 const ITEMS = ':is([role^=menuitem], [role=option]):not(:disabled)';
 
-export function Menu({ button, children, label, className = '', popClass = '', list = false, grid = false, start = false, onToggle }: {
+export function Menu({ button, children, label, className = '', popClass = '', list = false, grid = false, start = false, float = false, onToggle }: {
+  /** the list floats over the page (fixed to the window), for buttons inside a scrolling table that would cut it off */ float?: boolean;
   /** the button: its className, children, disabled, title… */ button: ButtonHTMLAttributes<HTMLButtonElement>;
   children: ReactNode;
   /** names the list when the button's own words do not */ label?: string;
@@ -17,7 +18,7 @@ export function Menu({ button, children, label, className = '', popClass = '', l
   /** line the list up with the start of the button, not its end */ start?: boolean;
   onToggle?: (open: boolean) => void;
 }) {
-  const [open, setOpenTo] = useState<false | 'first' | 'last'>(false); const [at, setAt] = useState<{ up: boolean; shift: number; max?: number }>({ up: false, shift: 0 });
+  const [open, setOpenTo] = useState<false | 'first' | 'last'>(false); const [at, setAt] = useState<{ up: boolean; shift: number; max?: number; fixed?: { top?: number; bottom?: number; left?: number; right?: number } }>({ up: false, shift: 0 });
   const wrap = useRef<HTMLDivElement>(null), btn = useRef<HTMLButtonElement>(null), pop = useRef<HTMLDivElement>(null);
   const typed = useRef({ text: '', at: 0 }); const id = useId();
   const setOpen = (v: false | 'first' | 'last') => { setOpenTo(v); if (!!v !== !!open) onToggle?.(!!v); };
@@ -27,12 +28,24 @@ export function Menu({ button, children, label, className = '', popClass = '', l
   useLayoutEffect(() => {   // kept in view: above the button when there is more room there, never taller than the room, and slid off a side edge
     if (!open || !pop.current || !btn.current) { setAt({ up: false, shift: 0 }); return; }
     const b = btn.current.getBoundingClientRect(), p = pop.current.getBoundingClientRect(), wide = document.documentElement.clientWidth;
-    let top = 0, bottom = innerHeight;   // what shows: the window, less what the scrolling areas around the button hide
+    let top = 0, bottom = innerHeight;   // what shows: the window, less what the scrolling areas around the button hide (not for a floating list)
+    if (float) {
+      const below = innerHeight - b.bottom - 14, above = b.top - 14, up = p.height > below && above > below, room = up ? above : below;
+      setAt({ up, shift: 0, max: p.height > room ? Math.max(180, room) : undefined,
+        fixed: { ...(up ? { bottom: innerHeight - b.top + 6 } : { top: b.bottom + 6 }), ...(start ? { left: Math.max(8, b.left) } : { right: Math.max(8, wide - b.right) }) } });
+      return;
+    }
     for (let el = wrap.current!.parentElement; el && el !== document.body; el = el.parentElement)
       if (/auto|scroll|hidden|clip/.test(getComputedStyle(el).overflowY)) { const c = el.getBoundingClientRect(); top = Math.max(top, c.top); bottom = Math.min(bottom, c.bottom); }
     const below = bottom - b.bottom - 14, above = b.top - top - 14, up = p.height > below && above > below, room = up ? above : below;
     setAt({ up, max: p.height > room ? Math.max(180, room) : undefined, shift: p.left < 8 ? 8 - p.left : p.right > wide - 8 ? wide - 8 - p.right : 0 });
   }, [open]);
+  useEffect(() => {         // a floating list closes when the page scrolls under it, or the window changes size
+    if (!open || !float) return;
+    const shut = (e: Event) => { if (!pop.current?.contains(e.target as Node)) setOpen(false); };
+    addEventListener('scroll', shut, true); addEventListener('resize', shut);
+    return () => { removeEventListener('scroll', shut, true); removeEventListener('resize', shut); };
+  }, [open, float]);
   useEffect(() => {         // the focus goes in on opening, and again when the items change under it
     if (!open || pop.current?.contains(document.activeElement)) return;
     const all = items();
@@ -82,7 +95,7 @@ export function Menu({ button, children, label, className = '', popClass = '', l
     onBlur={(e) => { if (open && e.relatedTarget && !wrap.current?.contains(e.relatedTarget as Node)) close(false); }}>
     <button type="button" {...button} ref={btn} id={`${id}b`} aria-haspopup={list ? 'listbox' : 'menu'} aria-expanded={!!open} aria-controls={open ? `${id}p` : undefined} onClick={() => (open ? close(true) : setOpen('first'))} />
     {open && <div ref={pop} id={`${id}p`} className={`apm-pop${start ? ' start' : ''}${at.up ? ' up' : ''} ${popClass}`} role={list ? 'listbox' : 'menu'} tabIndex={-1}
-      style={{ maxHeight: at.max, transform: at.shift ? `translateX(${at.shift}px)` : undefined }} aria-label={label} aria-labelledby={label ? undefined : `${id}b`} onClickCapture={before} onClick={after}>{children}</div>}
+      style={{ maxHeight: at.max, transform: at.shift ? `translateX(${at.shift}px)` : undefined, ...(at.fixed ? { position: 'fixed', ...at.fixed } : {}) }} aria-label={label} aria-labelledby={label ? undefined : `${id}b`} onClickCapture={before} onClick={after}>{children}</div>}
   </div>;
 }
 

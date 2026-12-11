@@ -99,3 +99,10 @@ export async function listDecisions(db: DB, q: { call?: string; status?: string 
     .leftJoin(proposer, eq(proposer.id, applyDecisions.proposedBy)).leftJoin(decider, eq(decider.id, applyDecisions.decidedBy))
     .where(where.length ? and(...(where as never[])) : undefined).orderBy(desc(applyDecisions.createdAt)).limit(1000);
 }
+
+/** How many proposed decisions this person could approve now: not their own proposals (a Super Administrator may approve
+ *  those too), within their programs. A count only, for the Applications overview. */
+export async function awaitingApproval(db: DB, meId: string, role: Role, calls: string[] | null = null) {
+  const rows = await db.select({ by: applyDecisions.proposedBy }).from(applyDecisions).where(and(eq(applyDecisions.status, 'proposed'), within(applyDecisions.callId, calls)));
+  return rows.filter((r) => role === 'super_admin' || r.by !== meId).length;
+}

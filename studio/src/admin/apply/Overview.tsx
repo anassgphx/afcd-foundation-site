@@ -6,16 +6,14 @@ import { useEffect, useState } from 'react';
 import { api } from '../api.ts';
 import { Icon, Link, ago, useCan } from '../ui.tsx';
 import { Loading } from '../pages/Dashboard.tsx';
-import { CallBadge, CALL_STATUS, inZone, relative } from './shared.tsx';
-import { BAR, ELIGIBILITY_STATES, STAGES, STAGE_KEYS } from '../../server/modules/apply/stages.ts';
-import { StatusBadge } from './badges.tsx';
+import { CALL_STATUS } from './shared.tsx';
 import { RetentionDue } from './Retention.tsx';
-import { CALL_TONE, Stats, type Tone } from './kit.tsx';
+import { Attention, CALL_TONE, type Tone } from './kit.tsx';
+import './kit.css';
 import './overview.css';
-const ELIG: Record<string, string> = Object.fromEntries(Object.entries(ELIGIBILITY_STATES).map(([k, d]) => [k, d.label]));
 
 type Mini = { id: string; reference: string; title: string; status: string; opensAt: string | null; closesAt: string | null; timeZone: string };
-type Data = {
+export type Data = {
   kpis: { open: number; paused: number; scheduled: number; inReview: number; closingThisWeek: number; underEvaluation: number; drafts: number; total: number };
   deadlines: Mini[]; openings: Mini[]; waiting: Mini[]; serverTime: string;
   applications: { total: number; drafts: number; status: Record<string, number>; eligibility: Record<string, number> };
@@ -29,123 +27,113 @@ type Data = {
 
 const DAY = 86400_000;
 
+export type Intake = { id: string; reference: string; title: string; status: string; total: number; target: number | null; daysLeft: number | null; opensAt: string | null; closesAt: string | null; state: string };
+export type Task = { key: string; n: number; title: string; sub: string; cta: string; to: string; tone: Tone };
+
+/** "Needs you today": only what this person can act on, and only when there is something (no zero rows). */
+export function todayTasks(d: Pick<Data, 'applications' | 'waiting'> & { myPending?: number | null; toApprove?: number | null }, can: (p: string) => boolean): Task[] {
+  const s = d.applications.status; const fresh = s.submitted ?? 0; const flagged = d.applications.eligibility.needs_review ?? 0;
+  const APPS = '/studio/apply/applicants';
+  const all: (Task | false)[] = [
+    can('apply.submission.read') && fresh > 0 && { key: 'new', n: fresh, title: `New application${fresh === 1 ? '' : 's'} to screen`, sub: 'Not looked at yet', cta: 'Screen now', to: `${APPS}?stage=new`, tone: 'info' },
+    (d.myPending ?? 0) > 0 && { key: 'reviews', n: d.myPending!, title: `Review${d.myPending === 1 ? '' : 's'} assigned to you`, sub: 'Not final yet', cta: 'Continue', to: '/studio/apply/reviews', tone: 'violet' },
+    can('apply.submission.read') && flagged > 0 && { key: 'flagged', n: flagged, title: 'Flagged by the eligibility rules', sub: 'The form’s rules need a person to check', cta: 'Check', to: `${APPS}?eligibility=needs_review`, tone: 'warn' },
+    (d.toApprove ?? 0) > 0 && { key: 'approve', n: d.toApprove!, title: `Result${d.toApprove === 1 ? '' : 's'} waiting for your approval`, sub: 'Proposed by another team member · emails go after approval', cta: 'Approve', to: `${APPS}?stage=decision`, tone: 'ok' },
+    can('apply.call.approve') && d.waiting.length > 0 && { key: 'calls', n: d.waiting.length, title: `Call${d.waiting.length === 1 ? '' : 's'} waiting for approval`, sub: d.waiting.map((c) => c.title).slice(0, 2).join(' · '), cta: 'Review', to: '/studio/apply/calls?status=in_review', tone: 'teal' },
+  ];
+  return all.filter(Boolean) as Task[];
+}
+
+/** The stage tiles: everything not withdrawn, grouped the way the team works through it. */
+export function stageTiles(s: Record<string, number>) {
+  const n = (...ks: string[]) => ks.reduce((x, k) => x + (s[k] ?? 0), 0);
+  const tiles = [
+    { key: 'new', label: 'New', n: n('submitted'), hint: 'Not looked at yet', tone: 'info' as Tone },
+    { key: 'eligibility', label: 'Eligibility', n: n('eligibility_review'), hint: 'Being screened', tone: 'warn' as Tone },
+    { key: 'review', label: 'In review', n: n('under_evaluation'), hint: 'With reviewers', tone: 'violet' as Tone },
+    { key: 'shortlist', label: 'Shortlist', n: n('shortlisted', 'interview'), hint: n('interview') ? `${n('interview')} at interview` : 'Including interviews', tone: 'ok' as Tone },
+    { key: 'decision', label: 'Decision', n: n('selected', 'waitlisted', 'not_selected'), hint: n('selected') ? `${n('selected')} selected` : 'Decided and approved', tone: 'neutral' as Tone },
+  ];
+  const total = Math.max(1, tiles.reduce((x, t) => x + t.n, 0));
+  return { tiles: tiles.map((t) => ({ ...t, pct: Math.round((t.n / total) * 100) })), progress: tiles.slice(0, 4).reduce((x, t) => x + t.n, 0), decided: tiles[4].n };
+}
+
+const hello = (h = new Date().getHours()) => h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
+
 export function ApplyOverview() {
   const can = useCan();
-  const [d, setD] = useState<Data | null>(null); const [err, setErr] = useState('');
-  useEffect(() => { api<Data>('/apply/overview').then(setD).catch((e) => setErr(e.message)); }, []);
+  const [d, setD] = useState<(Data & { myPending: number | null; toApprove: number | null }) | null>(null); const [err, setErr] = useState('');
+  const [intake, setIntake] = useState<Intake[] | null>(null);
+  useEffect(() => { api<Data & { myPending: number | null; toApprove: number | null }>('/apply/overview').then(setD).catch((e) => setErr(e.message)); api<Intake[]>('/apply/intake').then(setIntake).catch(() => setIntake([])); }, []);
   if (err) return <div className="notice n-warn"><div>{err}</div></div>;
   if (!d) return <Loading />;
   const now = new Date(d.serverTime).getTime();
-  const k = d.kpis;
-  const a = d.applications;
-  const st = (...ks: string[]) => ks.reduce((n, x) => n + (a.status[x] ?? 0), 0);
-  const decided = st('selected', 'waitlisted', 'not_selected');
-  const rate = decided ? Math.round((st('selected') / decided) * 100) : null;
+  const k = d.kpis; const a = d.applications;
   const APPS = '/studio/apply/applicants';
+  const tasks = todayTasks(d, can);
+  const { tiles, progress, decided } = stageTiles(a.status);
+  const calls = (intake ?? []).filter((c) => c.status !== 'scheduled' || c.opensAt);
+  const ob = d.outbox;
+  const what = (x: Data['activity'][number]) => x.kind === 'form_published' ? 'form version published' : x.kind === 'extend' ? 'deadline extended' : x.kind === 'reopen' ? 'reopened' : x.kind === 'edit' ? 'edited while released' : x.kind === 'duplicate' ? 'created as a copy'
+    : x.fromStatus ? `${CALL_STATUS[x.fromStatus] ?? x.fromStatus} → ${CALL_STATUS[x.toStatus ?? ''] ?? x.toStatus}` : 'created';
 
-  const hero: { label: string; n: number; sub: string; tone: Tone; icon: string; share: boolean }[] = [
-    { label: 'Applications received', n: a.total, sub: a.drafts ? `${a.drafts} more started, not submitted` : 'Submitted applications', tone: 'info', icon: 'inbox', share: false },
-    { label: 'Pending review', n: st('submitted', 'eligibility_review', 'under_evaluation'), sub: `${st('submitted')} new, ${st('under_evaluation')} with reviewers`, tone: 'warn', icon: 'clock', share: true },
-    { label: 'Shortlisted', n: st('shortlisted', 'interview'), sub: st('interview') ? `${st('interview')} at interview` : 'Including interviews', tone: 'violet', icon: 'layers', share: true },
-    { label: 'Accepted', n: st('selected'), sub: st('waitlisted') ? `${st('waitlisted')} on the waiting list` : 'Selected, decision approved', tone: 'ok', icon: 'checkcircle', share: true },
-  ];
-  const elig = a.eligibility.needs_review ?? 0;
-  const attention: { label: string; n: number; sub: string; tone: Tone; icon: string; to: string }[] = [
-    { label: 'Needs eligibility review', n: elig, sub: 'Flagged by the form’s rules', tone: 'warn', icon: 'alert', to: APPS },
-    { label: 'Closing this week', n: k.closingThisWeek, sub: 'Open calls with a deadline in 7 days', tone: 'warn', icon: 'calendar', to: '/studio/apply/calls?status=open' },
-    ...(d.outbox ? [{ label: 'Email errors', n: d.outbox.failed, sub: d.outbox.ready ? `${d.outbox.queued} waiting to send` : 'Email sending is not set up', tone: 'bad' as Tone, icon: 'mail', to: '/studio/apply/messages' }] : []),
-    { label: 'Started, not submitted', n: a.drafts, sub: 'Applicants with a saved draft', tone: 'info', icon: 'edit', to: APPS },
-  ];
-  const flagged = attention.filter((x) => x.n > 0 && x.tone !== 'info').length;
-  const steps: { label: string; n: number; sub: string; tone: Tone; s: string }[] = [
-    { label: 'Drafts', n: k.drafts, sub: 'Being prepared', tone: 'neutral', s: 'draft' },
-    { label: 'Awaiting approval', n: k.inReview, sub: 'Submitted for review', tone: 'info', s: 'in_review' },
-    { label: 'Scheduled', n: k.scheduled, sub: 'Opening on their date', tone: 'violet', s: 'scheduled' },
-    { label: 'Open', n: k.open, sub: k.paused ? `${k.paused} paused` : 'Accepting applications', tone: 'ok', s: 'open' },
-    { label: 'Under evaluation', n: k.underEvaluation, sub: 'Closed, being assessed', tone: 'teal', s: 'under_evaluation' },
-  ];
-  const what = (a: Data['activity'][number]) => a.kind === 'form_published' ? 'Form version published' : a.kind === 'extend' ? 'Deadline extended' : a.kind === 'reopen' ? 'Reopened' : a.kind === 'edit' ? 'Edited while released' : a.kind === 'duplicate' ? 'Created as a copy'
-    : a.fromStatus ? `${CALL_STATUS[a.fromStatus] ?? a.fromStatus} → ${CALL_STATUS[a.toStatus ?? ''] ?? a.toStatus}` : 'Created';
+  return <div className="apo apo2">
+    <div className="page-h apo2-h"><div><small className="apo2-eyebrow">Applications</small><h1>{tasks.length ? `${hello()}. Here is what needs you.` : `${hello()}. Nothing needs you right now.`}</h1>
+      <p>{k.open} call{k.open === 1 ? '' : 's'} open · {a.total} application{a.total === 1 ? '' : 's'} · times in Morocco time</p></div>
+      <div className="apo2-acts">{can('apply.read') && <Link className="btn" to="/studio/apply/analytics">Report (PDF)</Link>}
+        {can('apply.call.manage') && <Link className="btn btn-primary" to="/studio/apply/calls?new=1"><Icon n="plus" />New call</Link>}</div></div>
 
-  const left = <>
-    {d.deadlines.length > 0 && <section className="apo-panel"><header className="apo-ph"><h2><span className="apo-ico sm apo-t-warn"><Icon n="clock" /></span>Deadlines</h2><Link to="/studio/apply/calls?status=open" className="btn btn-ghost btn-sm">Open calls</Link></header>
-      <ul className="apo-list">{d.deadlines.map((c) => <Deadline key={c.id} c={c} now={now} />)}</ul></section>}
-    {d.openings.length > 0 && <section className="apo-panel"><header className="apo-ph"><h2><span className="apo-ico sm apo-t-violet"><Icon n="calendar" /></span>Opening soon</h2></header>
-      <ul className="apo-list">{d.openings.map((c) => <li key={c.id} className="apo-li"><div className="apo-li-main"><Link to={`/studio/apply/calls/${c.id}`}>{c.title}</Link><small className="mono">{c.reference}</small></div>
-        <div className="apo-li-end"><span className="apo-pill apo-t-violet">{relative(c.opensAt, now)}</span><small>{inZone(c.opensAt, c.timeZone, false)}</small></div></li>)}</ul></section>}
-    {d.waiting.length > 0 && <section className="apo-panel"><header className="apo-ph"><h2><span className="apo-ico sm apo-t-info"><Icon n="eye" /></span>Waiting for approval</h2></header>
-      <ul className="apo-list">{d.waiting.map((c) => <li key={c.id} className="apo-li"><div className="apo-li-main"><Link to={`/studio/apply/calls/${c.id}`}>{c.title}</Link><small className="mono">{c.reference}</small></div>
-        <div className="apo-li-end"><CallBadge s={c.status} /></div></li>)}</ul></section>}
-  </>;
-  const right = <>
-    {d.recent && d.recent.length > 0 && <section className="apo-panel"><header className="apo-ph"><h2><span className="apo-ico sm apo-t-info"><Icon n="users" /></span>Recent applications</h2><Link to={APPS} className="btn btn-ghost btn-sm">All</Link></header>
-      <ul className="apo-list">{d.recent.map((r) => <li key={r.id} className="apo-li"><div className="apo-li-main"><Link to={`/studio/apply/applicants/${r.id}`}>{r.applicantName || r.reference}</Link><small>{r.reference} · {r.callTitle}</small></div>
-        <div className="apo-li-end"><StatusBadge category="eligibility" status={r.eligibility} size="sm" />{r.overridden && <small>Corrected</small>}<small>{ago(r.submittedAt)}</small></div></li>)}</ul></section>}
-    {d.activity.length > 0 && <section className="apo-panel"><header className="apo-ph"><h2><span className="apo-ico sm apo-t-neutral"><Icon n="history" /></span>Recent activity</h2></header>
-      <ol className="apo-feed">{d.activity.map((x) => <li key={x.id} className={`apo-t-${CALL_TONE[x.toStatus ?? ''] ?? 'neutral'}`}>
-        <div className="apo-li-main"><Link to={`/studio/apply/calls/${x.callId}`}>{x.title}</Link>
-          {x.fromStatus && x.toStatus ? <span className="apo-move"><CallBadge s={x.fromStatus} /><span aria-hidden="true">→</span><span className="sr-only">to</span><CallBadge s={x.toStatus} /></span> : <small>{what(x)}</small>}</div>
-        <div className="apo-li-end"><small className="apo-who">{x.actorName ?? 'Scheduler'}</small><small>{ago(x.createdAt)}</small></div></li>)}</ol></section>}
-    {d.retention && <RetentionDue rows={d.retention} />}
-  </>;
-
-  return <div className="apo">
-    <div className="page-h"><div><h1>Applications</h1><p>Calls for applications run from AFCD Studio: they open and close on the server’s clock.</p></div>
-      {can('apply.call.manage') && <Link className="btn btn-primary" to="/studio/apply/calls?new=1"><Icon n="plus" />New call</Link>}</div>
     {k.total === 0 ? <section className="card ap-empty"><Icon n="spark" /><div><b>No calls yet</b><p>Create a call, send it for review, then schedule its opening. Application forms come next.</p></div>
       {can('apply.call.manage') && <Link className="btn btn-sm btn-primary" to="/studio/apply/calls?new=1">New call</Link>}</section> : <>
-      <section className="apo-sec" aria-labelledby="apo-apps"><h2 id="apo-apps" className="apo-sec-h">Applications</h2>
-        <Stats label="Applications" items={hero.map((h) => {
-          const pct = a.total ? Math.round((h.n / a.total) * 100) : 0;
-          return { label: h.label, n: h.n, tone: h.tone, icon: h.icon, to: APPS, meter: h.share ? pct : a.total ? 100 : 0,
-            sub: <span title={h.sub}>{h.share && a.total ? <><em>{pct}%</em> of received · </> : null}{h.sub}</span> };
-        })} />
-        <div className="apo-row">
-          <section className="apo-panel apo-rate"><header className="apo-ph"><h2>Acceptance rate</h2></header>
-            <div className="apo-rate-b">
-              <div className={`apo-ring${rate === null ? ' is-empty' : ''}`} style={{ '--p': rate ?? 0 } as React.CSSProperties} role="img" aria-label={rate === null ? 'No decision yet' : `${rate}% accepted`}><span>{rate === null ? '—' : `${rate}%`}</span></div>
-              <div className="apo-rate-t"><b>{rate === null ? 'No decision yet' : `${st('selected')} selected`}</b>
-                <small>{decided ? `out of ${decided} decided` : 'Shows once decisions are approved'}</small>
-                {decided > 0 && <ul className="apo-split">
-                  <li className="apo-t-ok"><i />{st('selected')} selected</li><li className="apo-t-warn"><i />{st('waitlisted')} waitlisted</li><li className="apo-t-bad"><i />{st('not_selected')} not selected</li></ul>}</div>
-            </div></section>
-          <section className="apo-panel"><header className="apo-ph"><h2>Needs attention</h2>
-            {flagged ? <span className="apo-pill apo-t-warn">{flagged} to check</span> : <span className="apo-pill apo-t-ok"><Icon n="check" />All clear</span>}</header>
-            <ul className="apo-att">{attention.map((x) => <li key={x.label}><Link to={x.to} className={x.n > 0 ? `is-on apo-t-${x.tone}` : 'apo-t-neutral'}>
-              <span className="apo-ico sm"><Icon n={x.icon} /></span><span className="apo-att-t"><span>{x.label}</span><small>{x.sub}</small></span><b>{x.n}</b></Link></li>)}</ul></section>
-        </div>
-      </section>
+      {ob && ob.failed > 0 ? <Attention tone="bad" icon="alert" title={`${ob.failed} email${ob.failed === 1 ? '' : 's'} could not be sent.`} action={<Link to="/studio/apply/messages" className="apo2-go">Open Messages →</Link>}>Check the address, then send again.</Attention>
+        : ob && !ob.ready && ob.queued > 0 ? <Attention tone="warn" icon="mail" title={`${ob.queued} email${ob.queued === 1 ? ' is' : 's are'} waiting in the outbox.`} action={<Link to="/studio/apply/messages" className="apo2-go">Open Messages →</Link>}>Email sending isn’t set up, so applicants have not been told yet.</Attention> : null}
+
+      <div className="apo2-two">
+        <section className="apo-panel apo2-todo" aria-labelledby="apo2-todo"><header className="apo2-ph"><h2 id="apo2-todo">Needs you today</h2>
+          {tasks.length > 0 && <small>{tasks.length} task{tasks.length === 1 ? '' : 's'} · {tasks.reduce((x, t) => x + t.n, 0)} item{tasks.reduce((x, t) => x + t.n, 0) === 1 ? '' : 's'}</small>}</header>
+          {tasks.length ? <ul>{tasks.map((t) => <li key={t.key}><span className={`apo2-n apo-t-${t.tone}`}>{t.n}</span><span className="apo2-tt"><b>{t.title}</b><small>{t.sub}</small></span>
+            <Link to={t.to} className="btn btn-sm">{t.cta}</Link></li>)}</ul>
+            : <p className="apo2-clear"><Icon n="checkcircle" />All clear: nothing is waiting for you.</p>}
+        </section>
+        <section className="apo-panel apo2-calls" aria-labelledby="apo2-calls"><header className="apo2-ph"><h2 id="apo2-calls">Open calls</h2><Link to="/studio/apply/calls">All calls →</Link></header>
+          {intake === null ? <p className="muted">Loading…</p> : calls.length ? <ul>{calls.map((c) => <li key={c.id}><OpenCall c={c} now={now} /></li>)}</ul>
+            : <p className="muted">No call is open or scheduled.</p>}
+        </section>
+      </div>
+
+      {a.total > 0 && <section className="apo-panel apo2-pipe" aria-labelledby="apo2-pipe"><header className="apo2-ph"><div><h2 id="apo2-pipe">Where applications are</h2><p>All calls together. Click a stage to open those applications.</p></div>
+        <small>{progress} in progress · {decided} decided</small></header>
+        <div className="apo2-tiles">{tiles.map((t) => <Link key={t.key} to={`${APPS}?stage=${t.key}`} className={`apo2-tile apo-t-${t.tone}`}><span>{t.label}</span><b>{t.n}</b>
+          <span className="apo2-tbar" aria-hidden="true"><i style={{ width: `${t.pct}%` }} /></span><small>{t.hint}</small></Link>)}</div>
+      </section>}
+
+      {d.activity.length > 0 && <section className="apo-panel apo2-feed" aria-labelledby="apo2-feed"><h2 id="apo2-feed">Recent activity</h2>
+        <ol>{d.activity.map((x) => <li key={x.id}><i className={`apo-t-${CALL_TONE[x.toStatus ?? ''] ?? 'neutral'}`} aria-hidden="true" />
+          <span><Link to={`/studio/apply/calls/${x.callId}`}>{x.title}</Link>: {what(x)}{x.actorName ? ` · ${x.actorName}` : ''}</span><small>{ago(x.createdAt)}</small></li>)}</ol></section>}
 
       {a.total > 0 && <div className="apo-cols apo-charts">
         <section className="apo-panel ap-chart"><header className="ap-h"><h2>Applications per day</h2><small className="muted">Last 30 days, Morocco time</small></header><Trend t={d.trends} /></section>
-        <section className="apo-panel ap-chart"><header className="ap-h"><h2>Where applications are</h2><small className="muted">{a.total} in all</small></header><Stages status={a.status} total={a.total} /></section>
-        {d.trends.byCall.length > 0 && <section className="apo-panel ap-chart ap-span"><header className="ap-h"><h2>By call</h2><Link to={APPS} className="btn btn-ghost btn-sm">Applicants</Link></header><ByCall rows={d.trends.byCall} /></section>}
+        {d.trends.byCall.length > 0 && <section className="apo-panel ap-chart"><header className="ap-h"><h2>By call</h2><Link to={APPS} className="btn btn-ghost btn-sm">Applicants</Link></header><ByCall rows={d.trends.byCall} /></section>}
       </div>}
-
-      <section className="apo-sec" aria-labelledby="apo-calls"><h2 id="apo-calls" className="apo-sec-h">Calls <small>{k.total} in all</small></h2>
-        <ol className="apo-flow">{steps.map((s) => <li key={s.s}><Link to={`/studio/apply/calls?status=${s.s}`} className={`apo-step apo-t-${s.tone}${s.n ? ' is-on' : ''}`}>
-          <span className="apo-step-l"><i aria-hidden="true" />{s.label}</span><b>{s.n}</b><small>{s.sub}</small></Link></li>)}</ol>
-      </section>
-
-      <div className="apo-cols"><div className="apo-stack">{left}</div><div className="apo-stack">{right}</div></div>
+      {d.retention && <RetentionDue rows={d.retention} />}
     </>}
   </div>;
 }
 
-/** A deadline: countdown pill (green, amber within 7 days, red within 2) and how much of the open window has gone. */
-function Deadline({ c, now }: { c: Mini; now: number }) {
+/** An open (or scheduled) call: days left, applications against its target, and a bar. */
+function OpenCall({ c, now }: { c: Intake; now: number }) {
   const close = c.closesAt ? new Date(c.closesAt).getTime() : 0;
-  const open = c.opensAt ? new Date(c.opensAt).getTime() : 0;
-  const left = close - now;
-  const tone: Tone = left <= 2 * DAY ? 'bad' : left <= 7 * DAY ? 'warn' : 'ok';
-  const pct = open && close > open ? Math.min(100, Math.max(0, Math.round(((now - open) / (close - open)) * 100))) : null;
-  const days = Math.max(0, Math.ceil(left / DAY));
-  return <li className={`apo-dl apo-t-${tone}`}>
-    <div className="apo-li"><div className="apo-li-main"><Link to={`/studio/apply/calls/${c.id}`}>{c.title}</Link><small><span className="mono">{c.reference}</span> · <CallBadge s={c.status} /></small></div>
-      <div className="apo-li-end"><span className="apo-count"><b>{left > DAY ? days : relative(c.closesAt, now).replace(/^in /, '')}</b>{left > DAY ? <span>days left</span> : <span>left</span>}</span></div></div>
-    {pct !== null && <div className="apo-dl-bar"><span className="apo-meter" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={`${pct}% of the application window has passed`}><i style={{ width: `${pct}%` }} /></span>
-      <small>Closes {inZone(c.closesAt, c.timeZone, false)}</small></div>}
-  </li>;
+  const days = close ? Math.max(0, Math.ceil((close - now) / DAY)) : null;
+  const left = c.status === 'scheduled' ? `Opens ${new Date(c.opensAt!).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'Africa/Casablanca' })}`
+    : c.status === 'paused' ? 'Paused' : days === null ? 'No deadline' : days === 0 ? 'Closes today' : `${days} day${days === 1 ? '' : 's'} left`;
+  const tone: Tone = c.status === 'open' && days !== null && days <= 7 ? 'warn' : 'neutral';
+  const pct = c.target ? Math.min(100, Math.round((c.total / c.target) * 100)) : null;
+  return <Link to={`/studio/apply/calls/${c.id}`} className="apo2-call">
+    <span className="apo2-call-t"><b>{c.title}</b><span className={`apo-pill apo-t-${tone}`}>{left}</span></span>
+    <span className="apo2-call-m"><span><span className="mono">{c.reference}</span>{c.closesAt ? ` · closes ${new Date(c.closesAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'Africa/Casablanca' })}` : ''}</span>
+      <span><b>{c.total}</b>{c.target ? ` / ${c.target} target` : ` application${c.total === 1 ? '' : 's'}`}</span></span>
+    {pct !== null && <span className="apo2-bar" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={`${pct}% of the target`}><i style={{ width: `${pct}%` }} /></span>}
+  </Link>;
 }
 
 const dayLabel = (k: string) => new Date(`${k}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
@@ -160,17 +148,6 @@ function Trend({ t }: { t: Data['trends'] }) {
     <div className="ap-trend" role="img" aria-label={`Applications per day, last 30 days: ${t.last30} in all`}>
       {t.days.map((x) => <span key={x.day} title={`${dayLabel(x.day)}: ${x.n}`}><i style={{ height: `${(x.n / max) * 100}%` }} /></span>)}</div>
     <div className="ap-axis"><span>{dayLabel(t.days[0].day)}</span><span>Today</span></div>
-  </>;
-}
-
-/** One stacked bar in the shared stage colours, and a legend with counts. */
-function Stages({ status, total }: { status: Record<string, number>; total: number }) {
-  const keys = STAGE_KEYS.filter((s) => status[s]);
-  const pct = (n: number) => `${Math.round((n / total) * 100)}%`;
-  return <>
-    <div className="ap-stack" role="img" aria-label={keys.map((s) => `${STAGES[s].label} ${status[s]}`).join(', ')}>
-      {keys.map((s) => <span key={s} style={{ flexGrow: status[s], background: BAR[STAGES[s].tone] }} title={`${STAGES[s].label}: ${status[s]} (${pct(status[s])})`} />)}</div>
-    <ul className="ap-legend">{keys.map((s) => <li key={s}><StatusBadge category="stage" status={s} size="sm" /><b>{status[s]}</b><small>{pct(status[s])}</small></li>)}</ul>
   </>;
 }
 

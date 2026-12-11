@@ -51,7 +51,8 @@ export function ApplicantsPage() {
   const toast = useToast(); const can = useCan(); const me = useMe();
   const [rows, setRows] = useState<CallRow[] | null>(null); const [by, setBy] = useState<ByCall>({});
   const [purge, setPurge] = useState<CallRow | null>(null);
-  const [st, set] = useUrlState({ status: 'all', q: '' });
+  // the design's default is the pipeline across every call; "By call" is the list of calls with their counts
+  const [st, set] = useUrlState({ status: 'all', q: '', view: '', stage: 'all', find: '', eligibility: '' });
   const [gone, setGone] = useState<{ row: CallRow; restore: boolean } | null>(null);
   const load = useCallback(() => Promise.all([api<CallRow[]>('/apply/calls'), api<ByCall>('/apply/submissions/by-call')])
     // calls that can receive applications, and any call that already has some
@@ -83,8 +84,12 @@ export function ApplicantsPage() {
           {me.user.role === 'super_admin' && <button type="button" className="btn btn-sm btn-danger" onClick={() => setPurge(r)}>Delete forever</button>}</>
         : <button type="button" className="btn btn-sm btn-danger" onClick={() => setGone({ row: r, restore: false })}>Delete</button>)}</span> },
   ];
+  const byCall = st.view === 'calls';
+  const views = <div className="ac-views" role="tablist" aria-label="View">{([['', 'Pipeline'], ['calls', 'By call']] as const).map(([k, l]) =>
+    <button key={k} type="button" role="tab" aria-selected={st.view === k} className={st.view === k ? 'on' : ''} onClick={() => set('view', k)}>{l}</button>)}</div>;
   return <>
-    <div className="page-h"><div><h1>Applicants</h1><p>Everyone who applied, call by call. Open a call to review its applications.</p></div></div>
+    <div className="page-h"><div><small className="apo2-eyebrow">Applications</small><h1>Applicants</h1><p>{byCall ? 'Everyone who applied, call by call. Open a call to review its applications.' : 'Every application, in all calls, by where it is. Click one to see its eligibility, scores and the next step.'}</p></div>{views}</div>
+    {!byCall ? <section className="card ac-pipe"><Pipeline call="" stage={st.stage} setStage={(v) => set('stage', v)} q={st.find} setQ={(v) => set('find', v)} eligibility={st.eligibility} setEligibility={(v) => set('eligibility', v)} /></section> : <>
     {rows && rows.length > 0 && <Stats label="Applicants" items={kpis.map(([label, n, sub, tone, icon]) => ({ label, n: n.toLocaleString('en-GB'), sub, tone, icon }))} />}
     <section className="card">
       <ListToolbar tabs={TABS.map(([k, l, f]) => [k, l, base.filter(f).length])} value={tab} onChange={(v) => set('status', v)} q={st.q} setQ={(v) => set('q', v)} placeholder="Search calls or projects" />
@@ -92,7 +97,7 @@ export function ApplicantsPage() {
         onOpen={(r) => navigate(`/studio/apply/calls/${r.id}/applicants`)}
         empty={<EmptyState icon="users" text={tab === 'archived' ? 'No archived calls' : rows.length ? 'No calls match' : 'No applications yet'} sub={rows.length ? undefined : 'Calls appear here once they are scheduled or open.'}
           onClear={st.q || tab !== 'all' ? () => { set('q', ''); set('status', 'all'); } : undefined} />} />}
-    </section>
+    </section></>}
     {gone && <DeleteCall row={gone.row} restore={gone.restore} onClose={() => setGone(null)} onDone={() => { setGone(null); void load(); }} />}
     {purge && <PurgeCall row={purge} onClose={() => setPurge(null)} onDone={() => { setPurge(null); void load(); }} />}
   </>;

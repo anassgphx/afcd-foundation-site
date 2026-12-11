@@ -57,9 +57,10 @@ export function registerApplyRoutes(api: Hono<Env>) {
     const reviews = can(u.role, 'apply.evaluation.manage') ? await E.workloadSummary(db, sc) : null;
     const mine = can(u.role, 'apply.review') ? (await E.myAssignments(db, actor(c), sc)).filter((a) => a.status !== 'final' && a.status !== 'conflict').length : null;
     const outbox = can(u.role, 'apply.message') ? await MSG.outboxSummary(db, c.var.cfg, sc) : null;
+    const toApprove = can(u.role, 'apply.decide') ? await D.awaitingApproval(db, u.id, u.role, sc) : null;
     const trends = await overviewTrends(db, new Date(), sc);
     const retention = await RET.retentionDue(db, sc);
-    return c.json({ ...o, applications: counts, trends, recent, reviews, myPending: mine, outbox, retention });
+    return c.json({ ...o, applications: counts, trends, recent, reviews, myPending: mine, toApprove, outbox, retention });
   });
 
   // ---------------------------------------------------------------- Applications (personal data)
@@ -194,6 +195,7 @@ export function registerApplyEvaluationRoutes(api: Hono<Env>) {
   api.get('/apply/submissions/:id/reviews', perm('apply.evaluation.manage'), async (c) => c.json(await E.reviewsOf(c.var.db, c.req.param('id'))));
 
   api.get('/apply/my-reviews', reviewer, async (c) => c.json(await E.myAssignments(c.var.db, actor(c), scopeOf(c))));
+  api.get('/apply/my-reviews/rubrics', reviewer, async (c) => c.json(await E.myRubrics(c.var.db, actor(c), scopeOf(c))));
   api.get('/apply/reviews/:id', reviewer, async (c) => c.json(await E.reviewView(c.var.db, actor(c), c.req.param('id'))));
   api.post('/apply/reviews/:id/coi', reviewer, async (c) => c.json(await E.declare(c.var.db, actor(c), c.req.param('id'), await body(c))));
   api.put('/apply/reviews/:id', reviewer, async (c) => c.json(await E.saveReview(c.var.db, actor(c), c.req.param('id'), await body(c))));

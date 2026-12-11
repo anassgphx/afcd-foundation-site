@@ -122,3 +122,58 @@ fieldset:disabled .ev-scale-btns label, fieldset:disabled .ev-reco label { curso
 .ev-wkey li { display: inline-flex; align-items: center; gap: 6px; }
 .ev-wkey span { width: 10px; height: 10px; border-radius: 3px; }
 .ev-wkey b { font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+
+/* ---------- My reviews redesign (design canvas: Applications → My reviews) */
+.mr2-cols { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 20px; align-items: start; }
+@media (max-width: 1000px) { .mr2-cols { grid-template-columns: minmax(0, 1fr); } }
+.mr2-main, .mr2-aside { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.mr2 .card { border-radius: 16px; padding: 20px; }
+.mr2 h2 { margin: 0 0 10px; font-size: 15px; font-weight: 600; }
+.mr2-prog { display: flex; flex-wrap: wrap; align-items: center; gap: 18px; }
+.mr2-ring { --p: 0; flex: none; width: 76px; height: 76px; border-radius: 50%; display: grid; place-items: center; background: conic-gradient(#5B3FA0 calc(var(--p) * 1%), #EFEFED 0); }
+.mr2-ring span { width: 60px; height: 60px; border-radius: 50%; background: var(--surface); display: grid; place-items: center; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.mr2-ring b { font-size: 18px; color: var(--ink); }
+.mr2-pt { flex: 1 1 240px; display: flex; flex-direction: column; gap: 4px; }
+.mr2-pt b { font-size: 15px; font-weight: 600; }
+.mr2-pt small { font-size: 12.5px; color: var(--ink-2); }
+.mr2-counts { display: flex; gap: 22px; margin: 0; }
+.mr2-counts div { display: flex; flex-direction: column; align-items: center; }
+.mr2-counts dd { margin: 0; font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.mr2-counts dt { font-size: 12px; color: var(--muted); }
+.mr2-list ul, .mr2-done ul, .mr2-rub { list-style: none; margin: 0; padding: 0; }
+.mr2-list li, .mr2-done li { display: flex; align-items: center; gap: 14px; padding: 14px 0; border-top: 1px solid var(--line); }
+.mr2-ref { flex: none; width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; background: #F2EFFB; color: #5B3FA0; }
+.mr2-ref.todo { background: #EEF4FC; color: #1D4E89; }
+.mr2-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.mr2-t b { font-size: 14px; font-weight: 600; }
+.mr2-t small { font-size: 12.5px; color: var(--ink-2); }
+.mr2-steps { display: flex; gap: 4px; margin-top: 4px; }
+.mr2-steps i { width: 22px; height: 4px; border-radius: 999px; background: #E8E6E3; }
+.mr2-steps i.on { background: #5B3FA0; }
+.mr2-done summary { cursor: pointer; font-size: 14px; color: var(--ink-2); }
+.mr2-done summary b { color: var(--ink); }
+.mr2-done > p { margin: 10px 0 4px; font-size: 13px; }
+.mr-side p { margin: 0; font-size: 13px; line-height: 1.5; color: var(--ink-2); }
+.mr2-rub { display: flex; flex-direction: column; gap: 10px; margin-bottom: 12px; }
+.mr2-rub li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; font-size: 13px; }
+.mr2-rub b { font-variant-numeric: tabular-nums; }
+.mr2-w { grid-column: 1 / -1; height: 4px; border-radius: 999px; background: #EFEFED; overflow: hidden; }
+.mr2-w i { display: block; height: 100%; border-radius: 999px; background: #9C88D6; }
+.mr2 .page-h .btn-primary { white-space: nowrap; }
+
+/* ---------- Messages redesign (design canvas: Applications → Messages) */
+.ms2 { display: flex; flex-direction: column; gap: 16px; }
+.ms2 > .card { border-radius: 16px; }
+.ms2-auto { padding: 20px; }
+.ms2-h { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
+.ms2-h h2, .ms2-th { margin: 0; font-size: 15px; font-weight: 600; }
+.ms2-h p { margin: 4px 0 0; font-size: 12.5px; color: var(--ink-2); }
+.ms2-auto ul { list-style: none; margin: 0 0 10px; padding: 0; }
+.ms2-auto li { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
+.ms2-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ms2-t b { font-size: 14px; font-weight: 600; }
+.ms2-t small { font-size: 12.5px; color: var(--ink-2); }
+.ms2 .cm-switch[aria-checked=true] { background: #6FAF8A; }
+.ms2 .page-h .ap-row { flex-wrap: wrap; align-items: center; justify-content: flex-end; }
+.ms2 .page-h .ev-pick { width: auto; min-width: 0; max-width: 300px; }
+.ms2 .ev-bar { align-items: center; }

@@ -20,12 +20,6 @@ const STAGES: [string, string, string][] = [['stage_eligibility_review', 'eligib
 // "sent" = the email server accepted it (we get no delivery receipts, so nothing claims "delivered")
 const STATUS: Record<string, string> = { queued: 'Queued', sending: 'Sending', sent: 'Accepted by the email server', failed: 'Failed', cancelled: 'Cancelled' };
 
-function NotReady() {
-  const [ready, setReady] = useState<boolean | null>(null);
-  useEffect(() => { api('/apply/overview').then((o) => setReady(o.outbox?.ready ?? null)).catch(() => {}); }, []);
-  return ready === false ? <div className="notice n-warn"><div>Email sending isn’t set up, so emails wait in the outbox. An administrator can set it up in Settings → Email.</div></div> : null;
-}
-
 /** The Emails tab's one line on sending: how many of this call's emails wait, and why. Nothing when all is well. */
 function CallOutboxState({ callId }: { callId: string }) {
   const can = useCan();
@@ -40,21 +34,67 @@ function CallOutboxState({ callId }: { callId: string }) {
   return null;
 }
 
+/** The line above Messages: emails waiting because sending is not set up, or emails that failed. Nothing when all is well. */
+function SendingState() {
+  const can = useCan();
+  const [o, setO] = useState<{ queued: number; failed: number; ready: boolean } | null>(null);
+  useEffect(() => { api('/apply/overview').then((x) => setO(x.outbox ?? null)).catch(() => {}); }, []);
+  if (!o) return null;
+  const setup = can('settings.admin') ? <Link to="/studio/settings/email" className="btn">Set up email →</Link> : undefined;
+  if (!o.ready) return <Attention tone="warn" icon="mail" title={o.queued ? `${o.queued} email${o.queued === 1 ? ' is' : 's are'} waiting. Email sending isn’t set up yet.` : 'Email sending isn’t set up yet.'} action={setup}>
+    An administrator can connect it in Settings → Email; the waiting emails then go out by themselves.</Attention>;
+  if (o.failed) return <Attention tone="bad" icon="alert" title={`${o.failed} email${o.failed === 1 ? '' : 's'} could not be sent.`}>Fix the address on the application, then retry it below.</Attention>;
+  return null;
+}
+
+type AutoCall = { id: string; reference: string; title: string; status: string };
+const autoAll = (): [string, string, string][] => [['receipt', 'Application received', 'Right after applying, with their reference'], ...AUTO];
+/** Automatic emails of one call, each with its own switch (a call setting: the receipt and the stage emails). */
+function AutoEmails({ calls, onEditTexts }: { calls: AutoCall[]; onEditTexts: () => void }) {
+  const toast = useToast();
+  const [id, setId] = useState(() => (calls.find((c) => c.status === 'open') ?? calls[0])?.id ?? '');
+  const [s, setS] = useState<{ receipt: boolean; stages: string[] } | null>(null); const [busy, setBusy] = useState('');
+  // the calls arrive after the first draw: pick the first open one then, and again if the chosen call leaves the list
+  useEffect(() => { if (!calls.some((c) => c.id === id)) setId((calls.find((c) => c.status === 'open') ?? calls[0])?.id ?? ''); }, [calls, id]);
+  useEffect(() => { if (!id) return; setS(null); api(`/apply/calls/${id}`).then((c) => setS({ receipt: !!c.receiptEnabled, stages: c.autoStageEmails ?? [] })).catch(() => {}); }, [id]);
+  if (!calls.length) return null;
+  const isOn = (k: string) => (k === 'receipt' ? !!s?.receipt : !!s?.stages.includes(k));
+  async function flip(k: string) {
+    if (!s) return; setBusy(k);
+    try {
+      if (k === 'receipt') { const x = await put<{ enabled: boolean }>(`/apply/calls/${id}/receipts`, { enabled: !s.receipt }); setS({ ...s, receipt: x.enabled }); }
+      else { const next = isOn(k) ? s.stages.filter((y) => y !== k) : [...s.stages, k]; const x = await put<{ stages: string[] }>(`/apply/calls/${id}/auto-emails`, { stages: next }); setS({ ...s, stages: x.stages }); }
+      toast(`${autoAll().find((a) => a[0] === k)![1]} email ${isOn(k) ? 'off' : 'on'}.`);
+    } catch (x) { toast(errText(x), true); } finally { setBusy(''); }
+  }
+  return <section className="card ms2-auto" aria-busy={!s}>
+    <header className="ms2-h"><div><h2>Automatic emails</h2><p>Sent by themselves when an application reaches the step. Each person gets each one once.</p></div>
+      {calls.length > 1 ? <select className="select ev-pick" value={id} onChange={(e) => setId(e.target.value)} aria-label="Call whose automatic emails these are">{calls.map((c) => <option key={c.id} value={c.id}>{c.reference} · {c.title}</option>)}</select>
+        : <small className="muted">{calls[0].reference} · {calls[0].title}</small>}</header>
+    <ul>{autoAll().map(([k, l, when]) => <li key={k}><span className="ms2-t"><b id={`ms2-${k}`}>{l}</b><small>{when}</small></span>
+      <button type="button" className="btn btn-sm btn-ghost" onClick={onEditTexts}>Edit text</button>
+      <button type="button" role="switch" aria-checked={isOn(k)} aria-labelledby={`ms2-${k}`} className="cm-switch" disabled={!s || !!busy} onClick={() => void flip(k)}><span /></button></li>)}</ul>
+    <small className="muted">Results are emailed only after a second person approves them, from the call’s Emails tab.</small>
+  </section>;
+}
+
 /** Messages: every email to applicants, across calls, and the default texts each call starts from. Writing to applicants happens in a call. */
 export function MessagesPage() {
   const [call, setCall] = useState(''); const [tab, setTab] = useState('outbox');
-  const [calls, setCalls] = useState<{ id: string; reference: string; title: string; status: string }[]>([]);
-  useEffect(() => { api('/apply/calls').then((r) => setCalls(r.filter((c: { status: string }) => ['open', 'paused', 'closed', 'under_evaluation', 'completed'].includes(c.status)))).catch(() => {}); }, []);
-  return <>
-    <div className="page-h"><div><h1>Messages</h1><p>Emails to applicants go through Studio’s email server, one per applicant, from a queue that retries and records delivery. To write to applicants, open a call’s Emails tab.</p></div>
-      {calls.length > 0 && <select className="select ev-pick" value="" onChange={(e) => e.target.value && navigate(`/studio/apply/calls/${e.target.value}/emails?tab=send`)} aria-label="Write to the applicants of a call"><option value="">Write to applicants of…</option>{calls.map((c) => <option key={c.id} value={c.id}>{c.reference} · {c.title}</option>)}</select>}</div>
-    <NotReady />
-    <section className="card">
-      <div className="ev-bar"><div className="in-tabs ev-tabs" role="tablist">{[['outbox', 'Outbox'], ['templates', 'Default texts']].map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div>
-        {tab === 'outbox' && <select className="select ev-pick" value={call} onChange={(e) => setCall(e.target.value)} aria-label="Call"><option value="">All calls</option>{calls.map((c) => <option key={c.id} value={c.id}>{c.reference} · {c.title}</option>)}</select>}</div>
-      {tab === 'outbox' ? <MessagesTable key={call} callId={call || undefined} /> : <Templates callId="" defaultOnly />}
-    </section>
-  </>;
+  const [calls, setCalls] = useState<AutoCall[]>([]); const [all, setAll] = useState<AutoCall[]>([]);
+  useEffect(() => { api<AutoCall[]>('/apply/calls').then((r) => { setAll(r.filter((c) => c.status !== 'archived')); setCalls(r.filter((c) => ['open', 'paused', 'closed', 'under_evaluation', 'completed'].includes(c.status))); }).catch(() => {}); }, []);
+  const autoCalls = all.filter((c) => ['scheduled', 'open', 'paused', 'closed', 'under_evaluation'].includes(c.status));
+  return <div className="ms2">
+    <div className="page-h"><div><small className="apo2-eyebrow">Applications</small><h1>Messages</h1><p>Every email to applicants, one per person, in their language. Failed sends are retried and recorded.</p></div>
+      <div className="ap-row"><button type="button" className={`btn${tab === 'templates' ? ' btn-primary' : ''}`} aria-pressed={tab === 'templates'} onClick={() => setTab(tab === 'templates' ? 'outbox' : 'templates')}>Email texts</button>
+        {calls.length > 0 && <select className="select ev-pick" value="" onChange={(e) => e.target.value && navigate(`/studio/apply/calls/${e.target.value}/emails?tab=send`)} aria-label="Write to the applicants of a call"><option value="">Write to applicants of a call…</option>{calls.map((c) => <option key={c.id} value={c.id}>{c.reference} · {c.title}</option>)}</select>}</div></div>
+    <SendingState />
+    {tab === 'templates' ? <section className="card"><div className="ev-bar"><h2 className="ms2-th">Default email texts</h2><button type="button" className="btn btn-sm" onClick={() => setTab('outbox')}>Back to emails</button></div><Templates callId="" defaultOnly /></section> : <>
+      <AutoEmails calls={autoCalls} onEditTexts={() => setTab('templates')} />
+      <section className="card"><div className="ev-bar"><h2 className="ms2-th">Recent emails</h2>
+        <select className="select ev-pick" value={call} onChange={(e) => setCall(e.target.value)} aria-label="Call"><option value="">All calls</option>{calls.map((c) => <option key={c.id} value={c.id}>{c.reference} · {c.title}</option>)}</select></div>
+        <MessagesTable key={call} callId={call || undefined} /></section></>}
+  </div>;
 }
 
 /** A call's Emails tab: its outbox, sending results and messages, and its own email texts. */
@@ -145,7 +185,7 @@ export function MessagesTable({ callId, submissionId }: { callId?: string; submi
         {!submissionId && <td><Link to={`/studio/apply/applicants/${m.submissionId}`} className="mono sb-ref">{m.reference}</Link></td>}
         <td><span className={`badge cm-${m.status}`}>{STATUS[m.status] ?? m.status}</span>{m.lastError && <small className="cm-err" title={m.lastError}>{m.lastError}</small>}{m.status === 'queued' && m.attempts > 0 && <small>Retry {fmtDate(m.nextAttemptAt)}</small>}</td>
         <td className="r"><small>{m.sentAt ? `Sent ${fmtDate(m.sentAt)}` : `Queued ${fmtDate(m.createdAt)}`}</small><small>{m.attempts} attempt{m.attempts === 1 ? '' : 's'}</small></td>
-        <td className="r">{m.status === 'failed' && <button className="btn btn-sm" onClick={() => act(m.id, 'retry')}>Retry</button>}{['queued', 'failed'].includes(m.status) && <button className="btn btn-sm btn-ghost" onClick={() => act(m.id, 'cancel')}>Cancel</button>}</td></tr>)}</tbody></table></div>}
+        <td className="r">{m.status === 'failed' && <Link className="btn btn-sm btn-ghost" to={`/studio/apply/applicants/${m.submissionId}`}>Fix address</Link>}{m.status === 'failed' && <button className="btn btn-sm" onClick={() => act(m.id, 'retry')}>Retry</button>}{['queued', 'failed'].includes(m.status) && <button className="btn btn-sm btn-ghost" onClick={() => act(m.id, 'cancel')}>Cancel</button>}</td></tr>)}</tbody></table></div>}
     {open && <Modal title={open.subject} onClose={() => setOpen(null)}><div className="modal-b stack"><small className="muted">To {open.to}</small><pre className="cm-body">{open.body}</pre>{open.lastError && <div className="notice n-warn"><div>{open.lastError}</div></div>}</div></Modal>}
   </>;
 }

@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, post, put, ApiError } from '../api.ts';
 import { radioKeys, radioTab } from '../focus.ts';
-import { Icon, Link, Modal, fmtDate, useCan, useToast } from '../ui.tsx';
+import { Icon, Link, Modal, ago, fmtDate, useCan, useToast } from '../ui.tsx';
 import { Loading } from '../pages/Dashboard.tsx';
 import type { Answers, Field, FormDef } from '../../server/modules/apply/engine.ts';
 import { FIELD_TYPES, evaluate, optionLabel, t } from '../../server/modules/apply/engine.ts';
@@ -45,29 +45,62 @@ export function CallReviews({ callId }: { callId: string }) {
   </section></>;
 }
 
-type Mine = { id: string; status: string; reference: string; callTitle: string; createdAt: string; reviewStatus: string | null };
+export type Mine = { id: string; status: string; reference: string; callId?: string; callTitle: string; createdAt: string; updatedAt?: string; reviewStatus: string | null; scored?: number; criteria?: number };
+type MyRubric = { callId: string; callTitle: string; criteria: { label: string; weight: number; min: number; max: number }[]; reviewers: number; disagreement: number; blind: boolean };
 const mineLabel = (r: Mine) => r.status === 'conflict' ? 'Conflict declared' : r.status === 'final' ? 'Final' : r.reviewStatus === 'draft' ? 'Draft saved' : r.status === 'in_progress' ? 'Started' : 'To do';
+const isDone = (r: Mine) => ['final', 'conflict'].includes(r.status);
+
+/** What My reviews sums up: counts, what is left, and the review to pick up first (the one last worked on, else the oldest not started). */
+export function reviewProgress(rows: Mine[]) {
+  const open = rows.filter((r) => !isDone(r));
+  const started = open.filter((r) => mineLabel(r) !== 'To do');
+  const notStarted = open.filter((r) => mineLabel(r) === 'To do');
+  const last = (r: Mine) => new Date(r.updatedAt ?? r.createdAt).getTime();
+  const next = [...started].sort((a, b) => last(b) - last(a))[0] ?? [...notStarted].sort((a, b) => last(a) - last(b))[0] ?? null;
+  const calls = [...new Set(open.map((r) => r.callTitle))];
+  return { total: rows.length, done: rows.length - open.length, left: open.length, started: started.length, notStarted: notStarted.length, next, oneCall: calls.length === 1 ? calls[0] : null };
+}
 
 /** Reviews assigned to the signed-in user, across calls. Blind calls show the reference only. */
 export function MyReviewsPage() {
-  const [rows, setRows] = useState<Mine[] | null>(null); const [show, setShow] = useState<'open' | 'done'>('open');
-  useEffect(() => { api<Mine[]>('/apply/my-reviews').then(setRows).catch(() => setRows([])); }, []);
-  const isDone = (r: Mine) => ['final', 'conflict'].includes(r.status);
-  const todo = (rows ?? []).filter((r) => !isDone(r) && mineLabel(r) === 'To do').length, started = (rows ?? []).filter((r) => !isDone(r) && mineLabel(r) !== 'To do').length, done = (rows ?? []).filter(isDone).length;
-  const list = (rows ?? []).filter((r) => (show === 'done') === isDone(r));
-  return <>
-    <div className="page-h"><div><h1>My reviews</h1><p>Applications assigned to you. Opening one first asks whether you have a conflict of interest. Final reviews are locked.</p></div></div>
-    {!rows ? <Loading /> : !rows.length ? <Empty icon="checkcircle" tone="ok" title="Nothing assigned to you">When a manager assigns you applications to review, they appear here.</Empty> : <>
-      <Stats label="My reviews" items={([['To do', todo, 'open', 'warn', 'clock', 'Not started yet'], ['Started', started, 'open', 'info', 'edit', 'Draft saved or in progress'], ['Finished', done, 'done', 'ok', 'checkcircle', 'Final or conflict declared']] as const).map(([label, n, k, tone, icon, sub]) => ({ label, n, sub, tone, icon, on: show === k, onClick: () => setShow(k) }))} />
-      <section className="card">
-        <div className="ev-bar"><div className="in-tabs ev-tabs" role="tablist">{([['open', `To finish (${todo + started})`], ['done', `Finished (${done})`]] as const).map(([k, l]) => <button key={k} role="tab" aria-selected={show === k} className={show === k ? 'on' : ''} onClick={() => setShow(k)}>{l}</button>)}</div></div>
-        {!list.length ? <p className="sb-empty">{show === 'open' ? 'All done. Nothing left to review.' : 'No finished reviews yet.'}</p> :
-          <table className="ap-t mr-t"><tbody>{list.map((r) => <tr key={r.id}><td><Link to={`/studio/apply/reviews/${r.id}`}>Application {r.reference.slice(-4)}</Link><small>{r.callTitle} · assigned {fmtDate(r.createdAt)}</small></td>
-            <td className="r"><span className={`badge ev-r-${r.status}`}>{mineLabel(r)}</span></td>
-            <td className="r mr-go">{!isDone(r) ? <Link className="btn btn-sm btn-primary" to={`/studio/apply/reviews/${r.id}`}>{mineLabel(r) === 'To do' ? 'Start review' : 'Continue'}</Link> : <Link className="btn btn-sm" to={`/studio/apply/reviews/${r.id}`}>Open</Link>}</td></tr>)}</tbody></table>}
-      </section>
-    </>}
-  </>;
+  const [rows, setRows] = useState<Mine[] | null>(null); const [rubrics, setRubrics] = useState<MyRubric[]>([]);
+  useEffect(() => { api<Mine[]>('/apply/my-reviews').then(setRows).catch(() => setRows([])); api<MyRubric[]>('/apply/my-reviews/rubrics').then(setRubrics).catch(() => {}); }, []);
+  const p = reviewProgress(rows ?? []);
+  const open = (rows ?? []).filter((r) => !isDone(r)); const done = (rows ?? []).filter(isDone);
+  const blind = rubrics.some((r) => r.blind);
+  const pct = p.total ? Math.round((p.done / p.total) * 100) : 0;
+  const conflictNote = <section className="card mr-side"><h2>Know this applicant?</h2><p>If you recognise someone, declare a conflict when the application opens. It goes to another reviewer and nobody sees why.</p></section>;
+  return <div className="mr2">
+    <div className="page-h"><div><small className="apo2-eyebrow">Applications</small><h1>My reviews</h1><p>Applications assigned to you. You confirm you have no conflict of interest before each one opens.</p></div>
+      {p.next && <Link className="btn btn-primary" to={`/studio/apply/reviews/${p.next.id}`}>{mineLabel(p.next) === 'To do' ? 'Start the next review' : 'Continue where I stopped'} →</Link>}</div>
+    {!rows ? <Loading /> : !rows.length ? <div className="mr2-cols"><Empty icon="checkcircle" tone="ok" title="Nothing assigned to you">When a manager assigns you applications to review, they appear here.</Empty><aside>{conflictNote}</aside></div> : <div className="mr2-cols">
+      <div className="mr2-main">
+        <section className="card mr2-prog">
+          <div className="mr2-ring" style={{ '--p': pct } as React.CSSProperties} role="img" aria-label={`${p.done} of ${p.total} reviews finished`}><span><b>{p.done}</b>/{p.total}</span></div>
+          <div className="mr2-pt"><b>{p.left ? `${p.left} review${p.left === 1 ? '' : 's'} left${p.oneCall ? ` for ${p.oneCall}` : ''}` : 'All your reviews are finished'}</b>
+            <small>{blind ? 'Blind review: names and contact details are hidden' : 'Scores are saved as you go; a review is locked once final'}</small></div>
+          <dl className="mr2-counts"><div><dd>{p.notStarted}</dd><dt>Not started</dt></div><div><dd>{p.started}</dd><dt>In progress</dt></div><div><dd>{p.done}</dd><dt>Finished</dt></div></dl>
+        </section>
+        <section className="card mr2-list"><h2>To review</h2>
+          {!open.length ? <p className="muted">All done. Nothing left to review.</p> : <ul>{open.map((r) => { const todo = mineLabel(r) === 'To do'; const n = r.criteria ?? 0, s = Math.min(r.scored ?? 0, n);
+            return <li key={r.id}><span className={`mr2-ref${todo ? ' todo' : ''}`}>{r.reference.slice(-4)}</span>
+              <span className="mr2-t"><b>Application {r.reference.slice(-4)}</b><small>{r.callTitle} · {todo ? 'not opened yet' : `${mineLabel(r).toLowerCase()} ${ago(r.updatedAt ?? r.createdAt)}`}{n && !todo ? ` · ${s} of ${n} criteria scored` : ''}</small>
+                {n > 0 && <span className="mr2-steps" aria-hidden="true">{Array.from({ length: Math.min(n, 10) }, (_, i) => <i key={i} className={i < Math.round((s / n) * Math.min(n, 10)) ? 'on' : ''} />)}</span>}</span>
+              <Link className={`btn btn-sm${todo ? '' : ' btn-primary'}`} to={`/studio/apply/reviews/${r.id}`}>{todo ? 'Start review' : 'Continue'}</Link></li>; })}</ul>}
+        </section>
+        {done.length > 0 && <details className="card mr2-done"><summary><b>Finished ({done.length})</b> · locked once final</summary>
+          <p className="muted">Your finished reviews stay readable. Ask a manager to reopen one if you need to change it.</p>
+          <ul>{done.map((r) => <li key={r.id}><span className="mr2-t"><b>Application {r.reference.slice(-4)}</b><small>{r.callTitle} · {mineLabel(r)}</small></span>
+            <Link className="btn btn-sm" to={`/studio/apply/reviews/${r.id}`}>{r.status === 'final' ? 'Read' : 'Open'}</Link></li>)}</ul></details>}
+      </div>
+      <aside className="mr2-aside">
+        {rubrics.map((rb) => <section key={rb.callId} className="card mr-side"><h2>How you score {rubrics.length > 1 ? rb.callTitle : 'this call'}</h2>
+          <ul className="mr2-rub">{rb.criteria.map((c) => <li key={c.label}><span>{c.label}</span><b>{c.weight}%</b><span className="mr2-w" aria-hidden="true"><i style={{ width: `${(c.weight / Math.max(...rb.criteria.map((x) => x.weight), 1)) * 100}%` }} /></span></li>)}</ul>
+          <small className="muted">Each criterion {rb.criteria[0] ? `${rb.criteria[0].min}–${rb.criteria[0].max}` : ''}. {rb.reviewers > 1 ? `${rb.reviewers} reviewers per application; differences above ${rb.disagreement} points are flagged to the manager.` : 'One reviewer per application.'}</small></section>)}
+        {conflictNote}
+      </aside>
+    </div>}
+  </div>;
 }
 
 // ---------------------------------------------------------------- Rubric

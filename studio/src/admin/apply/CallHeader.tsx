@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, post, ApiError } from '../api.ts';
 import { Icon, Link, Modal, fmtDate, navigate, useCan, useMe, useToast } from '../ui.tsx';
 import { CALL_STATUS, CallBadge, inZone, relative } from './shared.tsx';
+import { Menu } from './Menu.tsx';
 import './callheader.css';
 import { type Tone } from './kit.tsx';
 
@@ -70,18 +71,6 @@ export function CallTabs({ id, tab }: { id: string; tab: CallTab }) {
       <span className="apk-tab-ico" aria-hidden="true"><Icon n={icon} /></span>{l}{k === 'applicants' && n !== null && n > 0 && <em>{n}</em>}</Link>)}</nav>;
 }
 
-function useOutside(open: boolean, close: () => void) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const m = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) close(); };
-    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
-    document.addEventListener('mousedown', m); document.addEventListener('keydown', k);
-    return () => { document.removeEventListener('mousedown', m); document.removeEventListener('keydown', k); };
-  }, [open]);
-  return ref;
-}
-
 export function CallHeader({ c, tab, onChanged, beforeAction, saveState, extra }: {
   c: CallHead; tab: CallTab; onChanged: () => Promise<void> | void;
   /** runs before any step (Details saves unsaved changes first); false stops the step */
@@ -91,7 +80,6 @@ export function CallHeader({ c, tab, onChanged, beforeAction, saveState, extra }
   const can = useCan(); const me = useMe(); const toast = useToast();
   const [busy, setBusy] = useState(''); const [errs, setErrs] = useState<string[]>([]);
   const [dialog, setDialog] = useState<Act | null>(null); const [reason, setReason] = useState(''); const [newClose, setNewClose] = useState('');
-  const [more, setMore] = useState(false); const moreRef = useOutside(more, () => setMore(false));
   const [todo, setTodo] = useState(false); const [hist, setHist] = useState(false);
   const status = c.status;
   const now = new Date(c.serverTime).getTime();
@@ -114,9 +102,8 @@ export function CallHeader({ c, tab, onChanged, beforeAction, saveState, extra }
       setDialog(null); setReason(''); setNewClose(''); await onChanged(); toast(DONE[a.action] ?? 'Done'); if (r.site?.error) toast(r.site.error, true);
     } catch (e) { showErr(e); } finally { setBusy(''); }
   }
-  const start = (a: Act) => { setMore(false); if (a.reason || a.deadline || a.action === 'archive' || a.action === 'close') { setReason(''); setNewClose(a.deadline ? (c.closesLocal ?? '') : ''); setDialog(a); } else void run(a); };
+  const start = (a: Act) => { if (a.reason || a.deadline || a.action === 'archive' || a.action === 'close') { setReason(''); setNewClose(a.deadline ? (c.closesLocal ?? '') : ''); setDialog(a); } else void run(a); };
   async function duplicate() {
-    setMore(false);
     if (beforeAction && !(await beforeAction())) return;
     try { const r = await post<{ id: string; reference: string }>(`/apply/calls/${c.id}/duplicate`); toast(`Copied as ${r.reference}`); navigate(base(r.id)); } catch (e) { showErr(e); }
   }
@@ -135,17 +122,14 @@ export function CallHeader({ c, tab, onChanged, beforeAction, saveState, extra }
       </div>
       <div className="ch-acts">
         {extra}
-        <div className="ch-more" ref={moreRef}>
-          <button type="button" className="btn" aria-haspopup="menu" aria-expanded={more} onClick={() => setMore((v) => !v)}>More<Icon n="chev" width={13} height={13} style={{ transform: 'rotate(90deg)' }} /></button>
-          {more && <div className="ch-menu" role="menu">
-            {live && <a role="menuitem" href={`${me.siteUrl}${c.page!.file}`} target="_blank" rel="noopener" onClick={() => setMore(false)}><Icon n="ext" width={14} height={14} />View public page</a>}
-            {tab !== 'details' && <button type="button" role="menuitem" onClick={() => { setMore(false); navigate(`${base(c.id)}/details`); }}><Icon n="edit" width={14} height={14} />Edit details</button>}
-            {can('apply.call.manage') && <button type="button" role="menuitem" onClick={duplicate}><Icon n="layers" width={14} height={14} />Duplicate</button>}
-            <button type="button" role="menuitem" onClick={() => { setMore(false); setHist(true); }}><Icon n="clock" width={14} height={14} />History</button>
-            {others.length > 0 && <hr />}
-            {others.map((a) => <button key={a.action} type="button" role="menuitem" className={['close', 'archive'].includes(a.action) ? 'danger' : ''} onClick={() => start(a)}>{a.label}</button>)}
-          </div>}
-        </div>
+        <Menu button={{ className: 'btn', children: <>More<Icon n="chev" width={13} height={13} style={{ transform: 'rotate(90deg)' }} /></> }}>
+          {live && <a role="menuitem" href={`${me.siteUrl}${c.page!.file}`} target="_blank" rel="noopener"><Icon n="ext" width={14} height={14} />View public page</a>}
+          {tab !== 'details' && <button type="button" role="menuitem" onClick={() => navigate(`${base(c.id)}/details`)}><Icon n="edit" width={14} height={14} />Edit details</button>}
+          {can('apply.call.manage') && <button type="button" role="menuitem" onClick={duplicate}><Icon n="layers" width={14} height={14} />Duplicate</button>}
+          <button type="button" role="menuitem" onClick={() => setHist(true)}><Icon n="clock" width={14} height={14} />History</button>
+          {others.length > 0 && <hr />}
+          {others.map((a) => <button key={a.action} type="button" role="menuitem" className={['close', 'archive'].includes(a.action) ? 'danger' : ''} onClick={() => start(a)}>{a.label}</button>)}
+        </Menu>
         {primary && <BusyButton className="btn btn-primary" busy={busy === primary.action} busyLabel={DOING[primary.action] ?? 'Working'} disabled={(!!busy && busy !== primary.action) || blocked} title={blocked ? 'Finish the details first' : undefined} onClick={() => start(primary)}>{primary.label}</BusyButton>}
       </div>
     </div>

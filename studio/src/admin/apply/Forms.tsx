@@ -9,6 +9,7 @@ import type { Kept } from './KeepQuestion.tsx';
 import { Builder } from './Builder.tsx';
 import { CallBadge, CALL_TYPES } from './shared.tsx';
 import { VersionCompare } from './Compare.tsx';
+import { Menu } from './Menu.tsx';
 
 const errText = (e: unknown) => e instanceof ApiError && e.details?.length ? `${e.message} ${e.details.map((d) => d.message).join(' ')}` : (e as Error).message;
 async function readJsonFile(file: File) {
@@ -69,14 +70,14 @@ export function CallFormBuilder({ callId, compact = false }: { callId: string; c
     try { const r = await post<{ version: number }>(`/apply/calls/${callId}/form/publish`, { rev: pending.current!.rev, note }); setDialog(null); setNote(''); await load(); toast(`Version ${r.version} published. New applications use it.`); }
     catch (e) { setErrs(e instanceof ApiError && e.details?.length ? e.details.map((d) => d.message) : [(e as Error).message]); } finally { setBusy(false); }
   }
-  const menu = <details className="fb-menu"><summary className="btn btn-ghost btn-sm" title="Templates, import, export, versions">Form options</summary><div className="fb-pop">
-    {editable && <button type="button" onClick={() => setDialog('template')}>Replace with a template…</button>}
-    {editable && <button type="button" onClick={() => fileRef.current?.click()}>Import JSON…</button>}
-    <a href={`/studio/api/apply/calls/${callId}/form/export`} download>Export JSON</a>
-    {can('apply.form.edit') && <button type="button" onClick={() => { setTplName(`${x.call.title} form`); setDialog('saveTpl'); }}>Save as template…</button>}
-    {!!x.versions?.length && <button type="button" onClick={() => setDialog('versions')}>Published versions ({x.versions.length})</button>}
-    {!!x.versions?.length && <button type="button" onClick={() => setDialog('compare')}>Compare versions…</button>}
-  </div></details>;
+  const menu = <Menu button={{ className: 'btn btn-ghost btn-sm', title: 'Templates, import, export, versions', children: <>Form options<Icon n="chev" width={12} height={12} style={{ transform: 'rotate(90deg)' }} /></> }}>
+    {editable && <button type="button" role="menuitem" onClick={() => setDialog('template')}>Replace with a template…</button>}
+    {editable && <button type="button" role="menuitem" onClick={() => fileRef.current?.click()}>Import JSON…</button>}
+    <a role="menuitem" href={`/studio/api/apply/calls/${callId}/form/export`} download>Export JSON</a>
+    {can('apply.form.edit') && <button type="button" role="menuitem" onClick={() => { setTplName(`${x.call.title} form`); setDialog('saveTpl'); }}>Save as template…</button>}
+    {!!x.versions?.length && <button type="button" role="menuitem" onClick={() => setDialog('versions')}>Published versions ({x.versions.length})</button>}
+    {!!x.versions?.length && <button type="button" role="menuitem" onClick={() => setDialog('compare')}>Compare versions…</button>}
+  </Menu>;
   return <>
     <input ref={fileRef} type="file" accept="application/json,.json" hidden onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) void importFile(file); }} />
     <Builder key={`${f.id}:${key}`} initial={f.definition} rev={f.rev} locked={locked} kept={kept} reserved={new Set(x.reservedIds ?? [])} back={back} title={x.call.title}

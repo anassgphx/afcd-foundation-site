@@ -10,6 +10,7 @@ import { FieldView } from './FieldView.tsx';
 import { findField, slugId, type Sel } from './Inspector.tsx';
 import { clearJumps, jumpsFor, setJump, targetsFor } from './goto.ts';
 import { lockedWhy, type Kept } from './KeepQuestion.tsx';
+import { Menu } from './Menu.tsx';
 import type { Tone } from './kit.tsx';
 import './kit.css';
 import './simpleform.css';
@@ -115,40 +116,24 @@ function setKind(f: Field, k: Kind) {
   if (!f.config) delete f.config;
 }
 
-function useOutside(open: boolean, close: () => void) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const m = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) close(); };
-    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
-    document.addEventListener('mousedown', m); document.addEventListener('keydown', k);
-    return () => { document.removeEventListener('mousedown', m); document.removeEventListener('keydown', k); };
-  }, [open]);
-  return ref;
-}
-
 /** `from` is set for a question applicants may already have answered: only types those answers still fit can be picked. */
 function TypeMenu({ value, from, jumps = 0, onPick }: { value: Kind; from?: FieldType; jumps?: number; onPick: (k: Kind) => void }) {
-  const [open, setOpen] = useState(false); const ref = useOutside(open, () => setOpen(false));
   const cur = ALL_KINDS.find((x) => x.k === value)!;
-  return <div className="sf-type" ref={ref}>
-    <button type="button" className="sf-type-btn" aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen((v) => !v)}><KChip k={value} /><span>{cur.label}</span><Icon n="chev" width={14} height={14} style={{ transform: 'rotate(90deg)' }} /></button>
-    {open && <div className="sf-type-pop" role="listbox" aria-label="Question type">
-      {from && <p className="sf-type-note">Applicants may already have answered this question, so only types that keep their answers can be picked{from === 'single_choice' ? ' (with Checkboxes, an answer already given counts as one ticked box)' : ''}. For another type, add a new question.</p>}
-      {jumps > 0 && <p className="sf-type-note">This question sends {jumps === 1 ? 'one answer' : `${jumps} answers`} to another section. Only Multiple choice and Drop-down can do that: another type removes {jumps === 1 ? 'that jump' : 'those jumps'}.</p>}
-      {KINDS.map((g, i) => <div key={i} className="sf-type-g">{g.map((x) => { const off = !!from && !typeKeepsAnswers(from, typeOfKind(x.k));
-      return <button key={x.k} type="button" role="option" aria-selected={x.k === value} aria-disabled={off || undefined} disabled={off} className={`apo-t-${toneOfKind(x.k)}${x.k === value ? ' on' : ''}`} onClick={() => { setOpen(false); if (x.k !== value) onPick(x.k); }}><KChip k={x.k} /><span>{x.label}</span></button>; })}</div>)}</div>}
-  </div>;
+  return <Menu list label="Question type" className="sf-type" popClass="sf-type-pop"
+    button={{ className: 'sf-type-btn', children: <><KChip k={value} /><span>{cur.label}</span><Icon n="chev" width={14} height={14} style={{ transform: 'rotate(90deg)' }} /></> }}>
+    {from && <p className="sf-type-note">Applicants may already have answered this question, so only types that keep their answers can be picked{from === 'single_choice' ? ' (with Checkboxes, an answer already given counts as one ticked box)' : ''}. For another type, add a new question.</p>}
+    {jumps > 0 && <p className="sf-type-note">This question sends {jumps === 1 ? 'one answer' : `${jumps} answers`} to another section. Only Multiple choice and Drop-down can do that: another type removes {jumps === 1 ? 'that jump' : 'those jumps'}.</p>}
+    {KINDS.map((g, i) => <div key={i} className="sf-type-g" role="group">{g.map((x) => { const off = !!from && !typeKeepsAnswers(from, typeOfKind(x.k));
+      return <button key={x.k} type="button" role="option" aria-selected={x.k === value} disabled={off} className={`apo-t-${toneOfKind(x.k)}${x.k === value ? ' on' : ''}`} onClick={() => { if (x.k !== value) onPick(x.k); }}><KChip k={x.k} /><span>{x.label}</span></button>; })}</div>)}
+  </Menu>;
 }
 
-function Menu({ items, label }: { items: ({ label: string; run: () => void; on?: boolean; disabled?: boolean } | false)[]; label: string }) {
-  const [open, setOpen] = useState(false); const ref = useOutside(open, () => setOpen(false));
-  return <div className="sf-menu" ref={ref}>
-    <button type="button" className="sf-icon" aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)}><G n="more" /></button>
-    {open && <div className="sf-menu-pop" role="menu">{items.filter(Boolean).map((x) => { const it = x as { label: string; run: () => void; on?: boolean; disabled?: boolean };
-      return <button key={it.label} type="button" role="menuitemcheckbox" aria-checked={it.on ?? undefined} disabled={it.disabled} onClick={() => { setOpen(false); it.run(); }}>
-        <span className="sf-tick">{it.on ? '✓' : ''}</span>{it.label}</button>; })}</div>}
-  </div>;
+type Option = { label: string; run: () => void; on?: boolean; disabled?: boolean };
+function OptionsMenu({ items, label }: { items: (Option | false)[]; label: string }) {
+  return <Menu label={label} button={{ className: 'sf-icon', 'aria-label': label, children: <G n="more" /> }}>
+    {items.filter((x): x is Option => !!x).map((it) => <button key={it.label} type="button" role={it.on === undefined ? 'menuitem' : 'menuitemcheckbox'} aria-checked={it.on} disabled={it.disabled} onClick={it.run}>
+      <span className="sf-tick" aria-hidden="true">{it.on ? '✓' : ''}</span>{it.label}</button>)}
+  </Menu>;
 }
 
 // ---------------------------------------------------------------- the editor
@@ -251,7 +236,7 @@ export function SimpleEditor({ d, change, locked, kept, reserved, onLocked, sel,
             onChange={(e) => change((x) => { const v = e.target.value; if (v) x.pages[pi].description = { ...(x.pages[pi].description ?? { en: '' }), en: v }; else delete x.pages[pi].description; }, `${p.id}:desc`)}
             onInput={(e) => { const t = e.currentTarget; t.style.height = 'auto'; t.style.height = `${t.scrollHeight}px`; }} />
           {problems('page', p.id).map((i, n) => <p key={n} className={`sf-issue ${i.level}`}>{i.message}</p>)}
-          {d.pages.length > 1 && <div className="sf-head-tools"><Menu label="Section options" items={[
+          {d.pages.length > 1 && <div className="sf-head-tools"><OptionsMenu label="Section options" items={[
             pi > 0 && { label: 'Move section up', run: () => change((x) => { [x.pages[pi - 1], x.pages[pi]] = [x.pages[pi], x.pages[pi - 1]]; }) },
             pi < d.pages.length - 1 && { label: 'Move section down', run: () => change((x) => { [x.pages[pi + 1], x.pages[pi]] = [x.pages[pi], x.pages[pi + 1]]; }) },
             { label: pi > 0 ? 'Delete section (its questions join the one above)' : 'Delete section (its questions join the next one)', run: () => change((x) => { const [q] = x.pages.splice(pi, 1); const into = x.pages[Math.max(0, pi - 1)]; if (pi > 0) into.fields.push(...q.fields); else into.fields.unshift(...q.fields); }) },
@@ -299,7 +284,7 @@ export function SimpleEditor({ d, change, locked, kept, reserved, onLocked, sel,
                 <button type="button" className={`sf-icon${isLocked ? ' sf-kept' : ''}`} onClick={() => remove(f)} aria-label="Delete" title={isLocked ? lockedWhy(kept?.[f.id]?.n ?? 0) : 'Delete'}><G n="trash" /></button>
                 {f.type !== 'statement' && f.type !== 'calculated' && <><span className="sf-sep" />
                   <label className="sf-req"><span>Required</span><input type="checkbox" role="switch" checked={!!f.required} onChange={(e) => edit(f.id, (g) => { if (e.target.checked) g.required = true; else delete g.required; })} /><i aria-hidden="true" /></label></>}
-                <Menu label="More options" items={[
+                <OptionsMenu label="More options" items={[
                   f.type !== 'statement' && { label: 'Description', on: helpOpen, run: () => { if (helpOpen) { edit(f.id, (g) => { delete g.help; }); setShowHelp((s) => { const n = new Set(s); n.delete(f.id); return n; }); } else setShowHelp((s) => new Set(s).add(f.id)); } },
                   f.type === 'single_choice' && { label: targets.length ? 'Go to section based on answer' : 'Go to section based on answer (add a section after this one first)', on: jumping, disabled: !targets.length && !jumping,
                     run: () => { if (jumping) { change((x) => clearJumps(x, f.id)); setJumpOn((s) => { const n = new Set(s); n.delete(f.id); return n; }); } else setJumpOn((s) => new Set(s).add(f.id)); } },
@@ -325,14 +310,12 @@ export function SimpleEditor({ d, change, locked, kept, reserved, onLocked, sel,
 
 /** The end of each section: "Add question" opens the question types (as in the type menu), plus a title block or a new section. */
 function AddBar({ onPick, onSection }: { onPick: (k: Kind | 'text') => void; onSection: () => void }) {
-  const [open, setOpen] = useState(false); const ref = useOutside(open, () => setOpen(false));
-  return <div className="sf-addbar" ref={ref}>
-    <button type="button" className="sf-add-q" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)}><G n="add" size={18} />Add question</button>
+  return <div className="sf-addbar">
+    <Menu grid label="Question type" className="sf-add" popClass="sf-add-pop" button={{ className: 'sf-add-q', children: <><G n="add" size={18} />Add question</> }}>
+      <div className="sf-add-grid" role="presentation">{ALL_KINDS.map((x) => <button key={x.k} type="button" role="menuitem" className={`apo-t-${toneOfKind(x.k)}`} onClick={() => onPick(x.k)}><KChip k={x.k} /><span>{x.label}</span></button>)}</div>
+      <div className="sf-add-more" role="presentation"><button type="button" role="menuitem" onClick={() => onPick('text')}><KChip k="statement" />Title and text (no answer)</button></div>
+    </Menu>
     <button type="button" className="sf-add-sec" onClick={onSection}><G n="section" size={16} />New section</button>
-    {open && <div className="sf-add-pop" role="menu" aria-label="Question type">
-      <div className="sf-add-grid">{ALL_KINDS.map((x) => <button key={x.k} type="button" role="menuitem" className={`apo-t-${toneOfKind(x.k)}`} onClick={() => { setOpen(false); onPick(x.k); }}><KChip k={x.k} /><span>{x.label}</span></button>)}</div>
-      <div className="sf-add-more"><button type="button" role="menuitem" onClick={() => { setOpen(false); onPick('text'); }}><KChip k="statement" />Title and text (no answer)</button></div>
-    </div>}
   </div>;
 }
 

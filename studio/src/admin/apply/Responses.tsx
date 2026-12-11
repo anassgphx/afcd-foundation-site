@@ -12,6 +12,7 @@ import { StatusBadge } from './badges.tsx';
 import { BulkBar, type BulkRow } from './Bulk.tsx';
 import { ApplicationDrawer } from './Drawer.tsx';
 import { STAGES } from './Applicants.tsx';
+import { usePanel } from './Menu.tsx';
 import './responses.css';
 import { SheetPanel } from './Sheets.tsx';
 
@@ -340,7 +341,7 @@ function FilterSummary({ filter, cols, onEdit, onClear }: { filter: FNode; cols:
 // ---------------------------------------------------------------- export
 function ExportMenu({ count, chosen, columns, sensitive, onExport, onClose, callId }: { count: number; chosen: boolean; columns: number; sensitive: boolean; onExport: (f: 'csv' | 'xlsx') => Promise<void>; onClose: () => void; callId?: string }) {
   const [busy, setBusy] = useState<'' | 'csv' | 'xlsx'>(''); const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => { const m = (e: MouseEvent) => { if (!ref.current?.contains(e.target as globalThis.Node) && !(e.target as HTMLElement).closest('.rs-menu')) onClose(); }; document.addEventListener('mousedown', m); return () => document.removeEventListener('mousedown', m); }, []);
+  usePanel(ref, onClose);
   const go = async (f: 'csv' | 'xlsx') => { setBusy(f); await onExport(f); setBusy(''); };
   return <div className="rs-pop rs-export" ref={ref} role="dialog" aria-label="Export">
     <p className="rs-exp-what"><b>{count.toLocaleString('en-GB')} {chosen ? 'chosen' : 'matching'} application{count === 1 ? '' : 's'}</b> · {columns} column{columns === 1 ? '' : 's'}, in the table’s order{count > 5000 ? '. Narrow the filter: at most 5,000 at a time.' : ''}</p>
@@ -354,7 +355,7 @@ function ExportMenu({ count, chosen, columns, sensitive, onExport, onClose, call
 // ---------------------------------------------------------------- columns and views
 function ColumnsMenu({ cols, view, onColumns, onDensity, onReset, onClose }: { cols: Col[]; view: View; onColumns: (p: Partial<View['columns']>) => void; onDensity: (d: View['density']) => void; onReset: () => void; onClose: () => void }) {
   const [find, setFind] = useState(''); const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => { const m = (e: MouseEvent) => { if (!ref.current?.contains(e.target as globalThis.Node) && !(e.target as HTMLElement).closest('.rs-menu')) onClose(); }; document.addEventListener('mousedown', m); return () => document.removeEventListener('mousedown', m); }, []);
+  usePanel(ref, onClose);
   const byKey = new Map(cols.map((c) => [c.key, c]));
   const list = view.columns.order.map((k) => byKey.get(k)).filter(Boolean).filter((c) => !find || c!.label.toLowerCase().includes(find.toLowerCase())) as Col[];
   const hidden = new Set(view.columns.hidden);
@@ -378,7 +379,7 @@ function ColumnsMenu({ cols, view, onColumns, onDensity, onReset, onClose }: { c
 function ViewsMenu({ saved, current, canShare, dirty, onOpen, onSaveAs, onUpdate, onDelete, onClose }: { saved: Saved[]; current: string; canShare: boolean; dirty: boolean;
   onOpen: (s: Saved | null) => void; onSaveAs: (name: string, shared: boolean) => void; onUpdate: () => void; onDelete: (s: Saved) => void; onClose: () => void }) {
   const [name, setName] = useState(''); const [shared, setShared] = useState(false); const [sure, setSure] = useState(''); const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => { const m = (e: MouseEvent) => { if (!ref.current?.contains(e.target as globalThis.Node) && !(e.target as HTMLElement).closest('.rs-menu')) onClose(); }; document.addEventListener('mousedown', m); return () => document.removeEventListener('mousedown', m); }, []);
+  usePanel(ref, onClose);
   const cur = saved.find((s) => s.id === current);
   return <div className="rs-pop rs-views" ref={ref} role="dialog" aria-label="Views">
     <ul>

@@ -10,14 +10,6 @@
 .ch-todo:focus-visible { outline: none; box-shadow: var(--focus); }
 .ch-ready { display: inline-flex; align-items: center; gap: 5px; color: #166534; font-weight: 500; }
 .ch-acts { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-top: 22px; }
-.ch-more { position: relative; }
-.ch-more > .btn svg { margin-left: 2px; }
-.ch-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; min-width: 220px; padding: 6px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--shadow-2, 0 8px 24px rgba(0,0,0,.12)); display: grid; }
-.ch-menu a, .ch-menu button { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 0; border-radius: var(--r-sm); background: none; font: inherit; font-size: var(--fs-md); color: var(--ink); text-align: left; text-decoration: none; cursor: pointer; }
-.ch-menu a:hover, .ch-menu button:hover { background: var(--hover); }
-.ch-menu a:focus-visible, .ch-menu button:focus-visible { outline: none; box-shadow: var(--focus); }
-.ch-menu .danger { color: var(--bad, #B91C1C); }
-.ch-menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 2px; }
 .ch-list { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin: 12px 0 0; padding: 10px 14px; border-radius: var(--r-sm); background: #FFFBEB; border: 1px solid #FDE68A; font-size: var(--fs-sm); color: #78350F; }
 .ch-list ul { margin: 0; padding-left: 18px; display: grid; gap: 2px; }
 .ch-note { margin: 12px 0 0; }

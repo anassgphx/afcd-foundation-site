@@ -13,6 +13,7 @@ import { SimpleEditor, newField } from './SimpleForm.tsx';
 import { KeepDialog, deleteQuestion, hideQuestion, type Kept } from './KeepQuestion.tsx';
 import { Translate } from './Translate.tsx';
 import { syncJumps } from './goto.ts';
+import { Panel } from './Menu.tsx';
 import './builder.css';
 
 const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v));
@@ -197,14 +198,14 @@ export function Builder({ initial, rev: rev0, locked, kept, reserved, title, sub
         {issues.length === 0 ? (compact ? null : <span className="fb-ok" title="The form passes every check"><Icon n="check" width={14} height={14} />No problems</span>) : <div className="fb-issues-wrap">
           <button type="button" className={`btn btn-sm fb-issues${errors.length ? ' bad' : warnings.length ? ' warn' : ' ok'}`} onClick={() => setShowIssues((v) => !v)} aria-expanded={showIssues}>
             {errors.length ? `${errors.length} problem${errors.length === 1 ? '' : 's'}` : 'No problems'}{warnings.length ? ` · ${warnings.length} note${warnings.length === 1 ? '' : 's'}` : ''}</button>
-          {showIssues && <div className="fb-pop" role="dialog" aria-label="Form check">
+          {showIssues && <Panel className="fb-pop" aria-label="Form check" onClose={() => setShowIssues(false)}>
             {broken.length > 0 && <div className="fb-fixall"><span>{broken.length} rule{broken.length === 1 ? '' : 's'} point{broken.length === 1 ? 's' : ''} to questions that were deleted.</span>
               <button type="button" className="btn btn-sm" onClick={() => removeRules(broken)}>Remove {broken.length === 1 ? 'it' : `all ${broken.length}`}</button></div>}
             {uniqueIssues.map((i, n) => <div key={n} className="fb-issue-row">
               <button type="button" className={`fb-issue ${i.level}`} onClick={() => pick(i)}><b>{i.level === 'error' ? 'Must fix' : 'Check'}</b><span>{i.message}</span></button>
               {i.ref?.kind === 'rule' && broken.includes(i.ref.id) && <button type="button" className="btn btn-sm btn-ghost fb-issue-x" onClick={() => removeRules([i.ref!.id])} title="Delete this rule (undo with ⌘Z)">Remove rule</button>}
             </div>)}
-          </div>}
+          </Panel>}
         </div>}
         {view === 'simple' && mode !== 'edit' && <div className="seg fb-langseg" role="group" aria-label={mode === 'test' ? 'Preview language' : 'Language to translate into'}>{(['en', 'ar', 'fr'] as Lng[]).map((l) => <button key={l} type="button" className={lang === l ? 'on' : ''} aria-pressed={lang === l} onClick={() => setLang(l)} title={l === 'en' ? 'English' : l === 'ar' ? 'Arabic' : 'French'}>{l.toUpperCase()}</button>)}</div>}
         {view === 'simple' && <button type="button" className={`btn btn-sm${mode === 'translate' ? ' btn-primary' : ''}`} onClick={() => { if (mode !== 'translate' && lang === 'en') setLang(d.settings.languages.find((l) => l !== 'en') ?? 'ar'); setMode(mode === 'translate' ? 'edit' : 'translate'); }} aria-pressed={mode === 'translate'}><Icon n="globe" />{mode === 'translate' ? 'Back to editing' : 'Translate'}</button>}

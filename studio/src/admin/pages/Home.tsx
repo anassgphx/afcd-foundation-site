@@ -10,6 +10,7 @@ import { stateOf } from '../pageStatus.tsx';
 import { MediaPicker, type MediaItem } from './Media.tsx';
 import { DesignFields, FieldEditor, type BlockDef, type Design } from './Builder.tsx';
 import '../live-editor.css';
+import { EditorSeoPanel, SeoBadge } from './SeoOnPage.tsx';
 /** Longest plain text a homepage field takes; matches TEXT_MAX in modules/home/service.ts. */
 const TEXT_MAX = 800;
 import { Loading } from './Dashboard.tsx';
@@ -56,7 +57,8 @@ export function HomeEditor({ path = '/home' }: { path?: string }) {
   const labelRef = useRef<(id: string) => string>((id) => id); const scaleRef = useRef(1);   // canvas scroll, kept across reloads so typing never jumps the page back to the top
   const box = useRef<HTMLDivElement>(null);
   // live editor: the panel shows the library or the section list when nothing is selected
-  const [panel, setPanel] = useState<'add' | 'sections'>('add');
+  const [panel, setPanel] = useState<'add' | 'sections' | 'seo'>('add');
+  const [seoScore, setSeoScore] = useState<number | null>(null);
   const [addAt, setAddAt] = useState<number | undefined>(undefined);
   const [find, setFind] = useState(''); const [screens, setScreens] = useState(false);
   // typing straight on the page: the canvas is not reloaded while a text is being typed (it already shows it)
@@ -375,14 +377,14 @@ export function HomeEditor({ path = '/home' }: { path?: string }) {
 
   const tiles = (d.catalog ?? []).filter((b) => !find || `${b.label} ${b.description}`.toLowerCase().includes(find.toLowerCase()));
   const pick = (type: string) => { if (justDragged.current) return; addBlock(type, addAt); setAddAt(undefined); };
-  const panelTitle = selEntry ? label(selEntry) : panel === 'sections' ? 'Sections on this page' : addOn ? 'Add to the page' : 'Edit this page';
+  const panelTitle = selEntry ? label(selEntry) : panel === 'seo' ? 'SEO' : panel === 'sections' ? 'Sections on this page' : addOn ? 'Add to the page' : 'Edit this page';
   return <div className="builder le">
     <EditorBar title={P.label.replace(/ page$/, '')} route={(P.route ?? '/')} state={{ ...stateOf(status, live, { alwaysOnSite: true, hasDraft: !!d.content }), publishedAt: d.content?.publishedAt }}
       saveState={<span className={`hp-save is-${save}`}>{saveLabel}</span>}
-      chips={chip && (chip.tone === 'warn'
+      chips={<>{can('seo.read') && <button className="le-seo-chip" onClick={() => { setSel(null); setPanel('seo'); }} title="Open the SEO panel">{seoScore !== null ? <SeoBadge score={seoScore} /> : <SeoBadge file={P.file} />}<span>SEO</span></button>}{chip && (chip.tone === 'warn'
         ? <span className="b-issues"><button className="b-chip is-warn" aria-expanded={issuesOpen} aria-haspopup="dialog" onClick={() => setIssuesOpen(!issuesOpen)}><Icon n="alert" width={13} height={13} />{chip.text}</button>
           {issuesOpen && <IssueList issues={issues} where={where} onGo={goTo} onClose={() => setIssuesOpen(false)} />}</span>
-        : <span className={`b-chip is-${chip.tone}`} title={chip.tip}>{chip.text}</span>)}
+        : <span className={`b-chip is-${chip.tone}`} title={chip.tip}>{chip.text}</span>)}</>}
       onPreview={preview} previewBusy={busy === 'preview'}
       save={editable ? { run: () => { void doSave(); }, disabled: save === 'saved', busy: save === 'saving' } : null}
       primary={<>
@@ -402,7 +404,7 @@ export function HomeEditor({ path = '/home' }: { path?: string }) {
     <div className="le-body">
       <aside className="le-panel" aria-label="Editing panel">
         <div className="le-ph">
-          {(selEntry || panel === 'sections') && <button className="le-ic" onClick={() => { setSel(null); setPanel('add'); }} aria-label="Back"><Icon n="chev" width={20} height={20} style={{ transform: 'rotate(180deg)' }} /></button>}
+          {(selEntry || panel !== 'add') && <button className="le-ic" onClick={() => { setSel(null); setPanel('add'); }} aria-label="Back"><Icon n="chev" width={20} height={20} style={{ transform: 'rotate(180deg)' }} /></button>}
           <h2>{panelTitle}</h2>
         </div>
         {selEntry && <div className="le-tabs" role="tablist">{([['content', 'Content', 'edit'], ['design', 'Style', 'spark']] as const).map(([t, l, ic]) =>
@@ -438,6 +440,9 @@ export function HomeEditor({ path = '/home' }: { path?: string }) {
             </li>))}
           </ol>
         </div>}
+        {!selEntry && panel === 'seo' && <div className="le-pb">
+          <EditorSeoPanel file={P.file} path={path} values={st.values} layout={st.layout} onScore={setSeoScore} />
+        </div>}
         {selEntry && <fieldset className="le-pb stack" disabled={!editable}>
           {tab === 'design'
             ? selEntry.kind === 'block'
@@ -459,6 +464,8 @@ export function HomeEditor({ path = '/home' }: { path?: string }) {
             <button onClick={undo} disabled={!past.length || !editable} title="Undo (⌘Z)"><Icon n="undo" />Undo</button>
             <button onClick={redo} disabled={!future.length || !editable} title="Redo (⇧⌘Z)"><Icon n="undo" style={{ transform: 'scaleX(-1)' }} />Redo</button>
             <button aria-expanded={screens} onClick={() => setScreens(!screens)}><Icon n={device === 390 ? 'phone' : device === 820 ? 'tablet' : 'monitor'} />Screen</button>
+            {can('seo.read') && <button aria-pressed={!selEntry && panel === 'seo'} onClick={() => { setSel(null); setPanel(panel === 'seo' && !selEntry ? 'add' : 'seo'); }}>
+              <span className="le-seo-ic"><Icon n="search" />{seoScore !== null && <SeoBadge score={seoScore} />}</span>SEO</button>}
             <button onClick={preview} disabled={busy === 'preview'}><Icon n="eye" />Preview</button>
           </div>
         </footer>

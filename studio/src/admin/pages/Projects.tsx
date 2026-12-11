@@ -3,6 +3,7 @@
 // removable chips, a sort menu, saved views, an actions column (⋯, right-click, quick Edit / Open on website) and a
 // bulk bar in the header. Every action calls a real, permission-checked server route; menus only offer what the
 // user's role and the project's state allow. All filters live in the address bar.
+import { seoColumn } from './SeoOnPage.tsx';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { parseDuration } from '../projectFields.tsx';
 import { api, post } from '../api.ts';
@@ -90,6 +91,7 @@ export function ProjectsList() {
       render: (r) => <div className="pills">{r.publishedRevisionId && r.status !== 'published' && <LiveBadge />}<Badge s={r.status} /></div> },
     { key: 'info', header: 'Info entered', sort: (r) => infoDone(r), csv: (r) => `${infoDone(r)}/${infoOf(r).length}`, hideBelow: 800,
       render: (r) => <InfoMeter r={r} /> },
+    ...(can('seo.read') ? [seoColumn<Row>((r) => (r.publishedRevisionId && r.hasDetailPage ? `project-${r.slug}.html` : null))] : []),
     { key: 'page', header: 'On the website', sort: (r) => (r.publishedRevisionId ? (r.hasDetailPage ? 0 : 1) : 2), csv: (r) => (r.publishedRevisionId ? (r.hasDetailPage ? `project-${r.slug}.html` : 'listing only') : 'not live'), hideBelow: 1100,
       filter: { type: 'set', title: 'On the website', get: webOf, options: Object.entries(WEB).map(([value, label]) => ({ value, label })) },
       render: (r) => !r.publishedRevisionId ? <span className="sub">Not live</span> : r.hasDetailPage ? <span className="dt-page"><Icon n="globe" width={13} height={13} /><span className="mono">project-{r.slug}.html</span></span> : <span className="sub">Projects listing only</span> },

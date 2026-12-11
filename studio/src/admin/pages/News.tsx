@@ -1,4 +1,5 @@
 // News & Stories: list + distraction-free writing workspace with details, links, media, SEO and publishing.
+import { seoColumn } from './SeoOnPage.tsx';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, post, put, ApiError } from '../api.ts';
 import { useSite } from '../site.ts';
@@ -45,6 +46,7 @@ export function NewsList() {
     { key: 'type', header: 'Type', filter: { type: 'set', title: 'Type', get: (r) => r.type, label: typeLabel }, sort: (r) => typeLabel(r.type), csv: (r) => typeLabel(r.type), hideBelow: 900, render: (r) => <span className="pill">{typeLabel(r.type)}</span> },
     { key: 'date', header: 'Date', filter: { type: 'date', title: 'Date', get: (r) => r.publishDate }, sort: (r) => r.publishDate, csv: (r) => r.publishDate, render: (r) => <span className="sub" style={{ whiteSpace: 'nowrap' }}>{r.publishDate}</span> },
     { key: 'status', header: 'Status', filter: statusFilter<Row>(), sort: (r) => r.status, csv: (r) => r.status, render: (r) => <div className="pills">{r.publishedRevisionId && r.status !== 'published' && <LiveBadge />}<Badge s={r.status} label={r.status === 'scheduled' && r.scheduledAt ? `Scheduled · ${fmtDate(r.scheduledAt)}` : undefined} /></div> },
+    ...(can('seo.read') ? [seoColumn<Row>((r) => (r.publishedRevisionId ? `news-${r.slug}.html` : null))] : []),
     { key: 'updated', header: 'Updated', filter: updatedFilter<Row>(), align: 'right', hideBelow: 700, sort: (r) => -new Date(r.updatedAt).getTime(), csv: (r) => r.updatedAt, render: (r) => <span className="dt-when"><b>{ago(r.updatedAt)}</b></span> },
   ];
   return <>

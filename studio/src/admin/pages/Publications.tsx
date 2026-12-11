@@ -1,5 +1,6 @@
 // Publications: reports, studies, policy briefs, guides, annual reports and toolkits, each with a downloadable PDF.
 // Each one gets its own page and appears on publications.html, where visitors filter by type and pillar.
+import { seoColumn } from './SeoOnPage.tsx';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, post, put, ApiError } from '../api.ts';
 import { Badge, Icon, Link, LiveBadge, Modal, ago, fmtDate, navigate, useCan, useMe, useToast } from '../ui.tsx';
@@ -49,6 +50,7 @@ export function PublicationsList() {
     { key: 'date', header: 'Published', filter: { type: 'date', title: 'Published', get: (r) => r.publishedOn }, sort: (r) => r.publishedOn ?? '0000', csv: (r) => r.publishedOn ?? '', render: (r) => <span className="sub" style={{ whiteSpace: 'nowrap' }}>{r.publishedOn ? dateLabel(r.publishedOn) : '—'}</span> },
     { key: 'file', header: 'File', sort: (r) => r.documentBytes ?? 0, csv: fileOf, hideBelow: 1000, render: (r) => <span className={`pb-file${r.documentBytes || r.externalUrl ? '' : ' none'}`}>{fileOf(r)}</span> },
     { key: 'status', header: 'Status', filter: statusFilter<Row>(), sort: (r) => r.status, csv: (r) => r.status, render: (r) => <div className="pills">{r.publishedRevisionId && r.status !== 'published' && <LiveBadge />}<Badge s={r.status} /></div> },
+    ...(can('seo.read') ? [seoColumn<Row>((r) => (r.publishedRevisionId ? `publication-${r.slug}.html` : null))] : []),
     { key: 'updated', header: 'Updated', filter: updatedFilter<Row>(), align: 'right', hideBelow: 1100, sort: (r) => -new Date(r.updatedAt).getTime(), csv: (r) => r.updatedAt, render: (r) => <span className="dt-when"><b>{ago(r.updatedAt)}</b></span> },
   ];
   return <>

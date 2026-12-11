@@ -733,6 +733,15 @@
       + '<span>Edit this page</span></a><button type="button" aria-label="Hide the edit button" title="Hide (open the website from Studio to bring it back)">&times;</button>';
     box.querySelector('button').addEventListener('click', function () { try { localStorage.setItem('afcd.staff', '0'); } catch (e) { /* storage off */ } box.parentNode.removeChild(box); });
     document.body.appendChild(box);
+    /* While the cookie notice (.ck-bar) is open at the bottom of the screen, the button sits just above it, so the notice
+       never covers it; once a choice is made it moves back to the corner. */
+    var lift = function () {
+      var ck = document.querySelector('.ck-bar');
+      box.style.bottom = ck ? Math.round(window.innerHeight - ck.getBoundingClientRect().top + 12) + 'px' : '';
+    };
+    lift();
+    if (window.MutationObserver) new MutationObserver(lift).observe(document.body, { childList: true });
+    window.addEventListener('resize', lift);
   })();
 
   /* Article pages: copy the page link */

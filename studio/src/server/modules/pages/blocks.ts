@@ -66,6 +66,8 @@ const t = (max: number) => z.string().trim().max(max).default('');
 const req = (max: number, msg: string) => z.string().trim().min(1, msg).max(max);
 const url = z.string().trim().max(500).refine((u) => u === '' || SAFE_URL.test(u), 'Use https://…, mailto:, tel:, a page like about.html, or #section.').default('');
 const space = z.enum(['sm', 'md', 'lg']).default('md');
+/** A photo picked in a list row: an empty row sends '' until a photo is chosen. */
+const mediaId = z.preprocess((v) => (v === '' || v === undefined ? null : v), z.string().uuid().nullable()).default(null);
 const PAD: Record<string, string> = { sm: 'py-8 lg:py-10', md: 'py-14 lg:py-16', lg: 'py-20 lg:py-24' };
 const SPACE_FIELD: Field = { key: 'space', label: 'Vertical spacing', type: 'select', options: [['sm', 'Compact'], ['md', 'Standard'], ['lg', 'Spacious']] };
 
@@ -317,6 +319,53 @@ export const BLOCKS = [
   </div>
 </div></section>`,
   }),
+  // ---------------- Phase 1b: more ready-made sections (only classes the site's stylesheet already has)
+  def({
+    type: 'columns', version: 1, label: 'Text columns', group: 'Content', description: '2–4 columns, each with a heading, text and an optional link.',
+    fields: [{ key: 'title', label: 'Heading', type: 'text', max: 120 },
+      { key: 'items', label: 'Columns', type: 'list', itemLabel: 'Column', min: 2, max: 4, fields: [
+        { key: 'title', label: 'Heading', type: 'text', max: 80, required: true }, { key: 'body', label: 'Text', type: 'richtext', max: 1200 },
+        { key: 'linkText', label: 'Link text', type: 'text', max: 40 }, { key: 'linkUrl', label: 'Link', type: 'url', max: 500 }] },
+      { key: 'numbered', label: 'Number the columns', type: 'toggle' }, SPACE_FIELD],
+    schema: z.object({ title: t(120), items: z.array(z.object({ title: req(80, 'Add a heading to every column.'), body: t(1200), linkText: t(40), linkUrl: url })).min(2).max(4), numbered: z.boolean().default(true), space }),
+    defaults: { title: '', items: [{ title: 'First idea', body: 'One or two sentences about it.', linkText: '', linkUrl: '' }, { title: 'Second idea', body: 'One or two sentences about it.', linkText: '', linkUrl: '' }, { title: 'Third idea', body: 'One or two sentences about it.', linkText: '', linkUrl: '' }], numbered: true, space: 'md' },
+    render: (p) => `<section class="${PAD[p.space]}"><div class="wrap">${p.title ? `<h2 class="text-[30px] font-semibold tracking-[-0.04em] md:text-[40px]">${esc(p.title)}</h2>` : ''}<div class="grid gap-10 sm:grid-cols-2 ${{ 2: 'lg:grid-cols-2', 3: 'lg:grid-cols-3', 4: 'lg:grid-cols-4' }[p.items.length as 2 | 3 | 4]} ${p.title ? 'mt-8' : ''}">${p.items.map((c, i) => `<div class="border-t border-ink-light pt-6">${p.numbered ? `<span class="text-[12px] tabular-nums text-ink-mid">${String(i + 1).padStart(2, '0')}</span>` : ''}<h3 class="${p.numbered ? 'mt-3 ' : ''}text-[21px] font-semibold leading-[1.2] tracking-[-0.025em]">${esc(c.title)}</h3><div class="mt-3 space-y-3 text-[15px] leading-relaxed text-ink-dark">${richText(c.body)}</div>${c.linkText && c.linkUrl ? `<p class="mt-5"><a ${linkAttrs(c.linkUrl)} class="link-arrow">${esc(c.linkText)} ${ARR}</a></p>` : ''}</div>`).join('')}</div></div></section>`,
+  }),
+  def({
+    type: 'gallery', version: 1, label: 'Photo gallery', group: 'Media', description: '2–12 photos from the media library in a grid.',
+    fields: [{ key: 'title', label: 'Heading', type: 'text', max: 120 },
+      { key: 'items', label: 'Photos', type: 'list', itemLabel: 'Photo', min: 2, max: 12, fields: [{ key: 'mediaId', label: 'Photo', type: 'media' }, { key: 'caption', label: 'Caption', type: 'text', max: 160 }] },
+      { key: 'columns', label: 'Photos per row on desktop', type: 'select', options: [['2', '2'], ['3', '3'], ['4', '4']] },
+      { key: 'shape', label: 'Shape', type: 'select', options: [['wide', 'Wide (16:10)'], ['classic', 'Classic (4:3)']] }, SPACE_FIELD],
+    schema: z.object({ title: t(120), items: z.array(z.object({ mediaId: mediaId, caption: t(160) })).min(2).max(12), columns: z.enum(['2', '3', '4']).default('3'), shape: z.enum(['wide', 'classic']).default('wide'), space }),
+    defaults: { title: '', items: [{ mediaId: null, caption: '' }, { mediaId: null, caption: '' }, { mediaId: null, caption: '' }], columns: '3', shape: 'wide', space: 'md' },
+    render: (p, ctx) => `<section class="${PAD[p.space]}"><div class="wrap">${p.title ? `<h2 class="text-[30px] font-semibold tracking-[-0.04em] md:text-[40px]">${esc(p.title)}</h2>` : ''}<ul class="grid gap-3 sm:grid-cols-2 ${{ '2': 'lg:grid-cols-2', '3': 'lg:grid-cols-3', '4': 'lg:grid-cols-4' }[p.columns]} ${p.title ? 'mt-8' : ''}">${p.items.map((x) => `<li><figure>${img(ctx.media(x.mediaId), `${p.shape === 'wide' ? 'aspect-[16/10]' : 'aspect-[4/3]'} w-full rounded-[20px]`, '(min-width:1024px) 33vw, 100vw', x.caption || 'Photo')}${x.caption ? `<figcaption class="mt-3 text-[13px] text-ink-mid">${esc(x.caption)}</figcaption>` : ''}</figure></li>`).join('')}</ul></div></section>`,
+  }),
+  def({
+    type: 'people', version: 1, label: 'People', group: 'Content', description: 'Photos with a name, role and a short line, for a team, a board or speakers.',
+    fields: [{ key: 'title', label: 'Heading', type: 'text', max: 120 },
+      { key: 'items', label: 'People', type: 'list', itemLabel: 'Person', min: 1, max: 16, fields: [{ key: 'mediaId', label: 'Photo', type: 'media', hint: 'Only with the person’s consent.' }, { key: 'name', label: 'Name', type: 'text', max: 80, required: true }, { key: 'role', label: 'Role', type: 'text', max: 100 }, { key: 'text', label: 'Short line', type: 'textarea', max: 240 }] },
+      { key: 'columns', label: 'People per row on desktop', type: 'select', options: [['3', '3'], ['4', '4']] }, SPACE_FIELD],
+    schema: z.object({ title: t(120), items: z.array(z.object({ mediaId: mediaId, name: req(80, 'Add a name for every person.'), role: t(100), text: t(240) })).min(1).max(16), columns: z.enum(['3', '4']).default('4'), space }),
+    defaults: { title: '', items: [{ mediaId: null, name: 'Name Surname', role: 'Role', text: '' }, { mediaId: null, name: 'Name Surname', role: 'Role', text: '' }, { mediaId: null, name: 'Name Surname', role: 'Role', text: '' }], columns: '4', space: 'md' },
+    render: (p, ctx) => `<section class="${PAD[p.space]}"><div class="wrap">${p.title ? `<h2 class="text-[30px] font-semibold tracking-[-0.04em] md:text-[40px]">${esc(p.title)}</h2>` : ''}<ul class="grid grid-cols-2 gap-6 ${p.columns === '3' ? 'lg:grid-cols-3' : 'lg:grid-cols-4'} ${p.title ? 'mt-8' : ''}">${p.items.map((x) => `<li>${img(ctx.media(x.mediaId), 'aspect-[4/3] w-full rounded-[20px]', '(min-width:1024px) 25vw, 50vw', x.name)}<p class="mt-4 text-[17px] font-semibold leading-snug tracking-[-0.02em]">${esc(x.name)}</p>${x.role ? `<p class="mt-1 text-[13.5px] text-ink-mid">${esc(x.role)}</p>` : ''}${x.text ? `<p class="mt-2 text-[14px] leading-relaxed text-ink-dark">${esc(x.text)}</p>` : ''}</li>`).join('')}</ul></div></section>`,
+  }),
+  def({
+    type: 'timeline', version: 1, label: 'Timeline', group: 'Content', description: 'Dates or steps in order, each with a title and a short text.',
+    fields: [{ key: 'title', label: 'Heading', type: 'text', max: 120 },
+      { key: 'items', label: 'Steps', type: 'list', itemLabel: 'Step', min: 2, max: 16, fields: [{ key: 'when', label: 'Date or step', type: 'text', max: 20, required: true, hint: 'e.g. 2007, or Step 1.' }, { key: 'title', label: 'Title', type: 'text', max: 100, required: true }, { key: 'text', label: 'Text', type: 'textarea', max: 400 }] }, SPACE_FIELD],
+    schema: z.object({ title: t(120), items: z.array(z.object({ when: req(20, 'Add a date or step to every item.'), title: req(100, 'Add a title to every item.'), text: t(400) })).min(2).max(16), space }),
+    defaults: { title: '', items: [{ when: 'Year', title: 'What happened', text: 'A short line about it.' }, { when: 'Year', title: 'What happened next', text: 'A short line about it.' }], space: 'md' },
+    render: (p) => `<section class="${PAD[p.space]}"><div class="wrap grid gap-10 lg:grid-cols-12 lg:gap-16">${p.title ? `<h2 class="text-[30px] font-semibold tracking-[-0.04em] md:text-[40px] lg:col-span-4">${esc(p.title)}</h2>` : ''}<ol class="grid gap-2 ${p.title ? 'lg:col-span-8' : 'lg:col-span-12'}">${p.items.map((x) => `<li class="grid gap-2 border-t border-ink-light py-6 lg:grid-cols-12 lg:gap-16"><span class="text-[13px] font-medium tabular-nums text-ink-mid lg:col-span-4">${esc(x.when)}</span><div class="lg:col-span-8"><p class="text-[19px] font-semibold leading-snug tracking-[-0.02em]">${esc(x.title)}</p>${x.text ? `<p class="mt-2 text-[15px] leading-relaxed text-ink-dark">${esc(x.text)}</p>` : ''}</div></li>`).join('')}</ol></div></section>`,
+  }),
+  def({
+    type: 'buttons', version: 1, label: 'Buttons', group: 'Action', description: 'One to three buttons or links in a row.',
+    fields: [{ key: 'items', label: 'Buttons', type: 'list', itemLabel: 'Button', min: 1, max: 3, fields: [{ key: 'text', label: 'Text', type: 'text', max: 40, required: true }, { key: 'url', label: 'Link', type: 'url', max: 500 }, { key: 'style', label: 'Style', type: 'select', options: [['dark', 'Dark button'], ['link', 'Text link']] }] },
+      { key: 'align', label: 'Position', type: 'select', options: [['left', 'Left'], ['center', 'Centre']] }, SPACE_FIELD],
+    schema: z.object({ items: z.array(z.object({ text: req(40, 'Add the button text.'), url, style: z.enum(['dark', 'link']).default('dark') })).min(1).max(3), align: z.enum(['left', 'center']).default('left'), space }),
+    defaults: { items: [{ text: 'Get Involved', url: 'get-involved.html', style: 'dark' }, { text: 'Contact us', url: 'contact.html', style: 'link' }], align: 'left', space: 'sm' },
+    render: (p) => `<section class="${PAD[p.space]}"><div class="wrap flex flex-wrap items-center gap-x-7 gap-y-4 ${p.align === 'center' ? 'justify-center' : ''}">${p.items.map((b) => b.style === 'dark' ? `<a ${linkAttrs(b.url || '#')} class="btn-dark btn-cta min-h-[50px] px-7">${esc(b.text)} ${ARR}</a>` : `<a ${linkAttrs(b.url || '#')} class="link-arrow">${esc(b.text)} ${ARR}</a>`).join('')}</div></section>`,
+  }),
   def({
     type: 'divider', version: 1, label: 'Divider', group: 'Structure', description: 'A thin line between sections.',
     fields: [], schema: z.object({}), defaults: {},
@@ -335,16 +384,17 @@ export const DOC_VERSION = 1;
 
 /** Design presets every block can use (no free CSS): background, which screens show it, and an anchor for #links. */
 export const designSchema = z.object({
-  bg: z.enum(['none', 'soft', 'line']).default('none'),
+  bg: z.enum(['none', 'soft', 'faint', 'line', 'lines']).default('none'),
+  align: z.enum(['left', 'center']).default('left'),
   show: z.enum(['all', 'desktop', 'mobile']).default('all'),
   anchor: z.string().trim().max(40).regex(/^([a-z][a-z0-9-]*)?$/, 'Use lower-case letters, numbers and hyphens, starting with a letter.').default(''),
 }).strict();
 export type Design = z.infer<typeof designSchema>;
-const DESIGN_CLASS = { bg: { none: '', soft: 'bg-[#F6F6F6]', line: 'border-t border-ink-light' }, show: { all: '', desktop: 'max-md:hidden', mobile: 'md:hidden' } } as const;
+const DESIGN_CLASS = { bg: { none: '', soft: 'bg-[#F6F6F6]', faint: 'bg-ink-off', line: 'border-t border-ink-light', lines: 'border-y border-ink-light' }, align: { left: '', center: 'text-center' }, show: { all: '', desktop: 'max-md:hidden', mobile: 'md:hidden' } } as const;
 /** Wraps a rendered block with its design classes; returns the HTML unchanged when nothing is set. */
 export function applyDesign(html: string, d?: Partial<Design> | null) {
   if (!html || !d) return html;
-  const cls = [DESIGN_CLASS.bg[d.bg ?? 'none'], DESIGN_CLASS.show[d.show ?? 'all']].filter(Boolean).join(' ');
+  const cls = [DESIGN_CLASS.bg[d.bg ?? 'none'], DESIGN_CLASS.align[d.align ?? 'left'], DESIGN_CLASS.show[d.show ?? 'all']].filter(Boolean).join(' ');
   const id = d.anchor && /^[a-z][a-z0-9-]*$/.test(d.anchor) ? ` id="${d.anchor}"` : '';
   return cls || id ? `<div${id}${cls ? ` class="${cls}"` : ''}>${html}</div>` : html;
 }

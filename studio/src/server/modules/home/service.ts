@@ -17,11 +17,11 @@ import { altProblem } from '../media/alt.ts';
 
 export const HOME = 'index.html';
 /** Pages whose marked text is edited in Studio. `layout`: its own sections can be shown, hidden and reordered;
- *  `blocks`: sections from the block library can also be added (the homepage only). */
+ *  `blocks`: sections from the block library can also be added. */
 export const TEXT_PAGES: Record<string, { label: string; noun: string; api: string; href: string; layout: boolean; blocks: boolean }> = {
   'index.html': { label: 'Homepage', noun: 'homepage', api: '/home', href: '/studio/home', layout: true, blocks: true },
-  'contact.html': { label: 'Contact page', noun: 'contact page', api: '/page-text/contact.html', href: '/studio/contact', layout: true, blocks: false },
-  'get-involved.html': { label: 'Get Involved page', noun: 'Get Involved page', api: '/page-text/get-involved.html', href: '/studio/get-involved', layout: true, blocks: false },
+  'contact.html': { label: 'Contact page', noun: 'contact page', api: '/page-text/contact.html', href: '/studio/contact', layout: true, blocks: true },
+  'get-involved.html': { label: 'Get Involved page', noun: 'Get Involved page', api: '/page-text/get-involved.html', href: '/studio/get-involved', layout: true, blocks: true },
 };
 const pageOf = (file: string) => { const p = TEXT_PAGES[file]; if (!p) throw new AppError(404, 'This page is not edited in Studio.'); return p; };
 type Status = typeof pageContents.$inferSelect['status'];

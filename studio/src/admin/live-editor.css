@@ -128,3 +128,23 @@
 .le-seo .onp-item.is-na .onp-mark { background: var(--le-hi); color: var(--le-mu); }
 .le-seo .onp-item.is-info .onp-mark { background: #57534E; }
 @media (max-width: 1500px) { .le-seo-chip > span:last-child { display: none; } .le-seo-chip { padding: 0 6px; } }
+/* About pages in the live editor: move/hide buttons, details and lists on the dark panel */
+.le-panel .b-layer-act, .le-panel .ab-layer-act { background: linear-gradient(90deg, transparent, var(--le-hi) 18px); }
+.le-panel .b-layer-act button { color: var(--le-tx); }
+.le-panel .b-layer-act button:hover { background: var(--le-ln); }
+.le-panel .kv dt { color: var(--le-mu); }
+.le-panel .kv dd { color: var(--le-tx); }
+.le-panel .b-item { background: var(--le-up); border-color: var(--le-ln); }
+.le-panel .pl-title-prev span, .le-panel .ab-sec-d summary { color: var(--le-mu); }
+.le-panel .ed-check { background: rgba(245, 158, 11, .12); border-color: rgba(245, 158, 11, .35); color: var(--le-tx); }
+.le-panel .notice { background: var(--le-up); color: var(--le-tx); border-color: var(--le-ln); }
+.le-panel .pl-steps li { grid-template-columns: 30px minmax(0, 1fr) auto; gap: 6px; padding: 8px; border-color: var(--le-ln); background: var(--le-up); }
+.le-panel .pl-step-n, .le-panel .ed-lbl { color: var(--le-mu); }
+.le-panel .pl-step-a { flex-direction: column; }
+.le-panel .ab-person { flex-direction: column; align-items: flex-start; }
+.le-panel .ab-photo img { width: 96px; }
+.le-panel .btn-ghost.icon-btn { color: var(--le-tx); }
+.le-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+.le-panel .timeline li { color: var(--le-tx); }
+.le-panel .ds-seg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); height: auto; }
+.le-panel .ds-seg button { min-height: 36px; white-space: nowrap; }

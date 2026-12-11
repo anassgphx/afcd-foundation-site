@@ -13,6 +13,8 @@ import { MediaPicker, type MediaItem } from './Media.tsx';
 import { Loading } from './Dashboard.tsx';
 import '../pillars.css';
 import '../about.css';
+import '../live-editor.css';
+import { SeoBadge } from './SeoOnPage.tsx';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Content = Record<string, any>;
@@ -181,8 +183,8 @@ export function AboutEditor({ refKey }: { refKey: string; onChanged?: () => void
   const [dialog, setDialog] = useState<null | 'preview' | 'publish' | 'changes' | 'history'>(null); const [picking, setPicking] = useState<(string | number)[] | null>(null);
   const [url, setUrl] = useState(''); const [comment, setComment] = useState('');
   const [sel, setSel] = useState<string | null>(null); const [html, setHtml] = useState('');
-  const [device, setDevice] = useState<number>(1280); const [size, setSize] = useState({ w: 800, h: 600 });
-  const frame = useRef<HTMLIFrameElement>(null); const box = useRef<HTMLDivElement>(null); const scrollY = useRef(0); const fromCanvas = useRef(false);
+  const [device, setDevice] = useState<number>(1280); const [screens, setScreens] = useState(false); const [size, setSize] = useState({ w: 800, h: 600 });
+  const labelRef = useRef<(id: string) => string>((id) => id); const frame = useRef<HTMLIFrameElement>(null); const box = useRef<HTMLDivElement>(null); const scrollY = useRef(0); const fromCanvas = useRef(false);
   const load = useCallback(async () => {
     const d = await api<Loaded>(`/about/${refKey}`);
     setP(d); setF(d.content ? structuredClone(d.content) : null); setMedia(new Map(d.media.map((m) => [m.id, m]))); setDirty(false);
@@ -200,7 +202,7 @@ export function AboutEditor({ refKey }: { refKey: string; onChanged?: () => void
     const doc = frame.current?.contentDocument; if (!doc) return;
     doc.querySelectorAll<HTMLElement>(CANVAS_TARGETS).forEach((el) => {
       const id = idOf(el); if (!id || (el.tagName === 'SECTION' && el.closest('li.abx-path-i'))) return;
-      el.dataset.ab = id; el.classList.toggle('is-selected', id === sel);
+      el.dataset.ab = id; el.dataset.abLabel = labelRef.current(id); el.classList.toggle('is-selected', id === sel);
       el.onclick = (e) => { e.preventDefault(); e.stopPropagation(); fromCanvas.current = true; setSel(id); };
     });
     const win = frame.current?.contentWindow; if (win) win.onscroll = () => { scrollY.current = win.scrollY; };
@@ -350,15 +352,21 @@ export function AboutEditor({ refKey }: { refKey: string; onChanged?: () => void
     how: <Repeat c={c} path={['steps']} label="Steps" noun="Step" max={6} fields={[{ k: 'title', label: 'Title', max: 80, required: true }, { k: 'text', label: 'Text', max: 320, rows: 2 }]} />,
   });
   const selItem = items.find((x) => x.id === sel) ?? null;
-  const scale = Math.min(1, Math.max(0.1, (size.w - 32) / device)); const canvasH = Math.max(400, size.h - 40);
+  labelRef.current = (id) => items.find((x) => x.id === id)?.label ?? id;
+  const scale = Math.min(1, Math.max(0.1, (size.w - 8) / device)); const canvasH = Math.max(400, size.h - 28);
   const chip = status === 'in_review' ? { t: 'In review · read-only', tone: 'muted' } : status === 'approved' ? { t: 'Approved · ready to publish', tone: 'ok' }
     : dirty ? null : p.problems.length ? { t: `${p.problems.length} to fix before review`, tone: 'warn' } : ['draft', 'changes_requested'].includes(status) ? { t: 'Ready for review', tone: 'ok' } : null;
 
-  return <div className="builder ab-builder">
+  const info = <>
+    {p.problems.length > 0 && <div className="ed-check"><b>{p.problems.length} thing{p.problems.length === 1 ? '' : 's'} to do before review</b><ul>{p.problems.map((x) => <li key={x}>{x}</li>)}</ul></div>}
+    <dl className="kv le-kv"><dt>Website</dt><dd>{liveLine('published', live ? 'studio' : 'original', p.publishedAt)}</dd><dt>Page</dt><dd className="mono">{p.meta.file}</dd>{p.publishedAt && <><dt>Published</dt><dd>{fmtDate(p.publishedAt)}</dd></>}</dl>
+    <Field label="Source (internal)" hint="Where this content comes from. Not shown on the website."><input className="input" maxLength={300} value={p.provenance} disabled={!editable} onChange={(e) => { setP({ ...p, provenance: e.target.value }); setDirty(true); }} aria-label="Source" /></Field></>;
+
+  return <div className="builder le ab-builder">
     <EditorBar title={p.meta.title.replace(/ page$/, '')} route={p.route} state={{ ...stateOf(status, live, { alwaysOnSite: true }), publishedAt: p.publishedAt }}
       saveState={busy === 'save' ? 'Saving…' : dirty ? 'Unsaved changes' : 'All changes saved'}
-      chips={chip && <span className={`b-chip is-${chip.tone}`} title={chip.tone === 'warn' ? p.problems.join(' · ') : undefined}>{chip.t}</span>}
-      tools={<div className="seg" role="group" aria-label="Device">{DEVICES.map(([w, ic, l]) => <button key={w} className={device === w ? 'on' : ''} onClick={() => setDevice(w)} title={l} aria-label={l}><Icon n={ic} width={15} height={15} style={{ verticalAlign: -3 }} /></button>)}</div>}
+      chips={<>{can('seo.read') && <button className="le-seo-chip" onClick={() => navigate(`/studio/seo/onpage/${encodeURIComponent(p.meta.file)}`)} title="Open this page’s SEO check"><SeoBadge file={p.meta.file} /><span>SEO</span></button>}
+        {chip && <span className={`b-chip is-${chip.tone}`} title={chip.tone === 'warn' ? p.problems.join(' · ') : undefined}>{chip.t}</span>}</>}
       onPreview={preview} previewBusy={busy === 'preview'}
       save={editable ? { run: () => { void save(); }, disabled: !dirty || !!busy, busy: busy === 'save' } : null}
       primary={<>
@@ -374,52 +382,55 @@ export function AboutEditor({ refKey }: { refKey: string; onChanged?: () => void
     {errs.length > 0 && <div className="notice n-warn b-notice" role="alert"><div><ul style={{ margin: 0 }}>{errs.map((x) => <li key={x}>{x}</li>)}</ul></div><button className="btn btn-ghost icon-btn btn-sm" onClick={() => setErrs([])} aria-label="Dismiss"><Icon n="x" /></button></div>}
     {status === 'changes_requested' && <div className="notice n-warn b-notice" role="status"><div><b>Changes requested.</b> Update the page, then submit it again.{p.history.comments.filter((x) => x.kind === 'request_changes' && x.body).slice(0, 1).map((x) => <q key={x.id} style={{ marginLeft: 6 }}>{x.body}</q>)}</div></div>}
 
-    <div className="b-body">
-      <aside className="b-left">
-        <div className="between" style={{ padding: '10px 12px 6px' }}><b style={{ fontSize: 13 }}>Sections</b><small className="muted">Drag or ↑↓ to reorder</small></div>
-        <ol className="b-scroll b-layers" aria-label={`${p.meta.title} sections`}>{items.map((it) => {
-          const i = order.indexOf(it.id); const movableIt = it.kind === 'section'; const on = !movableIt || shown(it.id);
-          return <li key={it.id} className={`b-layer${sel === it.id ? ' on' : ''}${on ? '' : ' off'}`} draggable={editable && movableIt}
-            onDragStart={(ev) => { ev.dataTransfer.setData('text/plain', String(i)); ev.dataTransfer.effectAllowed = 'move'; }}
-            onDragOver={(ev) => { if (editable && movableIt) { ev.preventDefault(); ev.currentTarget.classList.add('drop'); } }} onDragLeave={(ev) => ev.currentTarget.classList.remove('drop')}
-            onDrop={(ev) => { ev.preventDefault(); ev.currentTarget.classList.remove('drop'); if (movableIt) move(Number(ev.dataTransfer.getData('text/plain')), i); }}>
-            <button className="b-layer-main" onClick={() => { if (sel === it.id) reveal(); else setSel(it.id); }} aria-current={sel === it.id}>
-              <span className="b-grip" aria-hidden="true">{movableIt ? '⋮⋮' : ''}</span>
-              <span className="hp-num" aria-hidden="true">{movableIt ? String(i + 1).padStart(2, '0') : '–'}</span>
-              <Icon n={it.icon} width={15} height={15} />
-              <span className="min-w-0"><b>{it.label}</b><small>{it.kind === 'section' ? (on ? (ownCfg(c, it.id) && Object.keys(ownCfg(c, it.id)!).some((k) => k !== 'show') ? 'Section · edited' : 'Section') : 'Hidden') : it.kind === 'fixed' ? 'Frame' : 'Page'}</small></span>
-            </button>
-            {movableIt && editable && <span className="b-layer-act ab-layer-act">
-              <button className="b-more" onClick={() => setSec(c, defs, it.id, 'show', !on)} title={on ? 'Hide this section' : 'Show this section'} aria-label={`${on ? 'Hide' : 'Show'} ${it.label}`}><Icon n={on ? 'eye' : 'eyeoff'} width={14} height={14} /></button>
-              <button className="b-more" disabled={i === 0} onClick={() => move(i, i - 1)} aria-label={`Move ${it.label} up`}>↑</button>
-              <button className="b-more" disabled={i === order.length - 1} onClick={() => move(i, i + 1)} aria-label={`Move ${it.label} down`}>↓</button>
-            </span>}
-          </li>;
-        })}</ol>
-      </aside>
-
-      <div className="b-canvas" ref={box} onClick={() => setSel(null)}>
-        <div className="b-device" style={{ width: device * scale, height: canvasH }} onClick={(ev) => ev.stopPropagation()}>
-          {html ? <iframe ref={frame} title={`${p.meta.title} canvas`} srcDoc={html} onLoad={onFrameLoad} style={{ width: device, height: canvasH / scale, zoom: scale }} /> : <Loading />}
+    <div className="le-body">
+      <aside className="le-panel" aria-label="Editing panel">
+        <div className="le-ph">
+          {selItem && <button className="le-ic" onClick={() => setSel(null)} aria-label="Back to the sections"><Icon n="chev" width={20} height={20} style={{ transform: 'rotate(180deg)' }} /></button>}
+          <h2>{selItem ? selItem.label : 'Sections on this page'}</h2>
         </div>
-        <span className="b-zoom">{device}px · {Math.round(scale * 100)}% · click a section of the page to edit it</span>
-      </div>
-
-      <aside className="b-right">
-        {!selItem ? <div className="b-scroll stack" style={{ padding: 16 }}>
-          <p className="muted" style={{ margin: 0 }}>Select a section in the list or on the page to edit it.</p>
-          {p.problems.length > 0 && <div className="ed-check"><b>{p.problems.length} thing{p.problems.length === 1 ? '' : 's'} to do before review</b><ul>{p.problems.map((x) => <li key={x}>{x}</li>)}</ul></div>}
-          <dl className="kv"><dt>Website</dt><dd>{liveLine('published', live ? 'studio' : 'original', p.publishedAt)}</dd><dt>Page</dt><dd className="mono">{p.meta.file}</dd>{p.publishedAt && <><dt>Published</dt><dd>{fmtDate(p.publishedAt)}</dd></>}</dl>
-          {live && <a className="btn btn-sm" href={me.siteUrl + p.meta.file} target="_blank" rel="noopener" style={{ justifySelf: 'start' }}><Icon n="ext" />Open the live page</a>}
-          <Field label="Source (internal)" hint="Where this content comes from. Not shown on the website."><input className="input" maxLength={300} value={p.provenance} disabled={!editable} onChange={(e) => { setP({ ...p, provenance: e.target.value }); setDirty(true); }} aria-label="Source" /></Field>
+        {!selItem ? <div className="le-pb">
+          <div className="le-note"><b>Click anything on the page to change it</b>Or pick a section below.{movable.length ? ` Drag the numbered ones to reorder them, or use the eye to hide one.` : ''}</div>
+          <ol className="b-layers" aria-label={`${p.meta.title} sections`}>{items.map((it) => {
+            const i = order.indexOf(it.id); const movableIt = it.kind === 'section'; const on = !movableIt || shown(it.id);
+            return <li key={it.id} className={`b-layer${on ? '' : ' off'}`} draggable={editable && movableIt}
+              onDragStart={(ev) => { ev.dataTransfer.setData('text/plain', String(i)); ev.dataTransfer.effectAllowed = 'move'; }}
+              onDragOver={(ev) => { if (editable && movableIt) { ev.preventDefault(); ev.currentTarget.classList.add('drop'); } }} onDragLeave={(ev) => ev.currentTarget.classList.remove('drop')}
+              onDrop={(ev) => { ev.preventDefault(); ev.currentTarget.classList.remove('drop'); if (movableIt) move(Number(ev.dataTransfer.getData('text/plain')), i); }}>
+              <button className="b-layer-main" onClick={() => setSel(it.id)}>
+                <span className="b-grip" aria-hidden="true">{movableIt ? '⋮⋮' : ''}</span>
+                <Icon n={it.icon} width={17} height={17} />
+                <span className="min-w-0"><b>{it.label}</b><small>{it.kind === 'section' ? (on ? (ownCfg(c, it.id) && Object.keys(ownCfg(c, it.id)!).some((k) => k !== 'show') ? 'Section · edited' : 'Section') : 'Hidden') : it.kind === 'fixed' ? 'Stays in place' : 'Page'}</small></span>
+              </button>
+              {movableIt && editable && <span className="b-layer-act ab-layer-act">
+                <button className="b-more" onClick={() => setSec(c, defs, it.id, 'show', !on)} title={on ? 'Hide this section' : 'Show this section'} aria-label={`${on ? 'Hide' : 'Show'} ${it.label}`}><Icon n={on ? 'eye' : 'eyeoff'} width={14} height={14} /></button>
+                <button className="b-more" disabled={i === 0} onClick={() => move(i, i - 1)} aria-label={`Move ${it.label} up`}>↑</button>
+                <button className="b-more" disabled={i === order.length - 1} onClick={() => move(i, i + 1)} aria-label={`Move ${it.label} down`}>↓</button>
+              </span>}
+            </li>;
+          })}</ol>
+          <div className="stack" style={{ marginTop: 18 }}>{info}</div>
         </div>
-        : <fieldset className="b-scroll b-insp stack" disabled={!editable}>
-          <div><small className="muted">{selItem.kind === 'section' ? 'Section' : selItem.kind === 'fixed' ? 'Frame' : 'Page'}</small><h3 style={{ margin: '2px 0 0', fontSize: 16 }}>{selItem.label}</h3></div>
+        : <fieldset className="le-pb stack" disabled={!editable}>
           {selItem.kind === 'section' && <label className="check"><input type="checkbox" checked={shown(selItem.id)} onChange={(e) => setSec(c, defs, selItem.id, 'show', e.target.checked)} /><span>Show on the page</span></label>}
           {defs[selItem.id] && <SectionTexts c={c} defs={defs} id={selItem.id} />}
           {panels[selItem.id]}
         </fieldset>}
+        <footer className="le-foot">
+          {screens && <div className="le-dev" role="group" aria-label="Screen size">{DEVICES.map(([w, ic, l]) => <button key={w} aria-pressed={device === w} onClick={() => setDevice(w)}><Icon n={ic} />{l === 'Desktop' ? 'Computer' : l === 'Mobile' ? 'Phone' : l}</button>)}</div>}
+          <div className="le-bb">
+            <button aria-pressed={!selItem} onClick={() => setSel(null)}><Icon n="layers" />Sections</button>
+            <button aria-expanded={screens} onClick={() => setScreens(!screens)}><Icon n={device === 390 ? 'phone' : device === 820 ? 'tablet' : 'monitor'} />Screen</button>
+            {live && <button onClick={() => window.open(me.siteUrl + p.meta.file, '_blank', 'noopener')}><Icon n="ext" />Live page</button>}
+            <button onClick={preview} disabled={busy === 'preview'}><Icon n="eye" />Preview</button>
+          </div>
+        </footer>
       </aside>
+
+      <div className="b-canvas le-canvas" ref={box} onClick={() => setSel(null)}>
+        <div className="b-device" style={{ width: device * scale, height: canvasH }} onClick={(ev) => ev.stopPropagation()}>
+          {html ? <iframe ref={frame} title={`${p.meta.title} canvas`} srcDoc={html} onLoad={onFrameLoad} style={{ width: device, height: canvasH / scale, zoom: scale }} /> : <Loading />}
+        </div>
+      </div>
     </div>
 
     {picking && <MediaPicker onClose={() => setPicking(null)} onPick={(m) => { if (m[0]) { setMedia((x) => new Map(x).set(m[0].id, m[0])); c.set(picking, m[0].id); } setPicking(null); }} />}

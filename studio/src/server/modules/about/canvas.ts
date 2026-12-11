@@ -17,8 +17,9 @@ const run = promisify(execFile);
 
 const CANVAS_CSS = `<style>
 [data-ab]{position:relative;cursor:pointer}
-[data-ab]:hover{outline:2px dashed rgba(37,99,235,.55);outline-offset:-2px}
+[data-ab]:hover{outline:2px solid rgba(37,99,235,.45);outline-offset:-2px}
 [data-ab].is-selected{outline:2px solid #2563EB;outline-offset:-2px}
+[data-ab].is-selected::after{content:attr(data-ab-label);position:absolute;z-index:30;top:10px;left:10px;padding:6px 11px;border-radius:9px;background:#2563EB;color:#fff;font:600 12.5px/1.2 Inter,system-ui,sans-serif;box-shadow:0 8px 24px -8px rgba(0,0,0,.5);pointer-events:none}
 [data-ab] a,[data-ab] summary,[data-ab] button,[data-ab] input{pointer-events:none}
 [data-reveal],.reveal,.reveal.pre{opacity:1!important;transform:none!important}
 *,*::before,*::after{transition:none!important;animation:none!important}

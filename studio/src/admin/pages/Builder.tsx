@@ -1,16 +1,17 @@
 // Visual page builder: block library + layers (left), live canvas with the real site styles (center), inspector (right).
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api, post, put, ApiError } from '../api.ts';
 import { Icon, Modal, ago, fmtDate, useCan, useMe, useToast } from '../ui.tsx';
 import { EditorBar } from '../PageShell.tsx';
 import { liveLine, stateOf } from '../pageStatus.tsx';
 import { MediaPicker, type MediaItem } from './Media.tsx';
 import { Loading } from './Dashboard.tsx';
+import '../live-editor.css';
 
 export type Field = { key: string; label: string; type: string; max?: number; hint?: string; required?: boolean; options?: [string, string][]; itemLabel?: string; min?: number; fields?: Field[] };
 export type BlockDef = { type: string; version: number; label: string; group: string; description: string; fields: Field[]; defaults: Record<string, any> };
 type Block = { id: string; type: string; v: number; hidden: boolean; props: Record<string, any>; design?: Design };
-export type Design = { bg: 'none' | 'soft' | 'line'; show: 'all' | 'desktop' | 'mobile'; anchor: string };
+export type Design = { bg: 'none' | 'soft' | 'faint' | 'line' | 'lines'; align: 'left' | 'center'; show: 'all' | 'desktop' | 'mobile'; anchor: string };
 type Doc = { version: number; blocks: Block[] };
 type Settings = { title: string; slug: string; description: string; navSection: string; noindex: boolean };
 type PageData = Settings & { id: string; route: string; status: string; publishedRevisionId: string | null; publishedAt: string | null; updatedAt: string; doc: Doc; problems: string[];
@@ -19,6 +20,10 @@ type PageData = Settings & { id: string; route: string; status: string; publishe
 const NAV_OPTIONS: [string, string][] = [['none', 'None'], ['about', 'About Us'], ['pillars', 'Our Pillars'], ['projects', 'Projects'], ['news', 'News & Stories'], ['partners', 'Partners'], ['involved', 'Get Involved'], ['contact', 'Contact']];
 const DEVICES = [[1280, 'monitor', 'Desktop'], [820, 'tablet', 'Tablet'], [390, 'phone', 'Mobile']] as const;
 const rid = () => Array.from(crypto.getRandomValues(new Uint8Array(6))).map((b) => b.toString(16).padStart(2, '0')).join('');
+
+/** Library groups as the panel names them, and their icons. */
+const LIB_GROUP_NAME: Record<string, string> = { Live: 'Live from Studio', Text: 'Text', Media: 'Photos', Content: 'Content', Action: 'Buttons and calls to action', Structure: 'Layout' };
+const LIB_GROUP_ICON: Record<string, string> = { Live: 'spark', Text: 'edit', Media: 'image', Content: 'folder', Action: 'send', Structure: 'layers' };
 
 export function Builder({ id }: { id: string }) {
   const can = useCan(); const me = useMe(); const toast = useToast();
@@ -29,7 +34,7 @@ export function Builder({ id }: { id: string }) {
   const [past, setPast] = useState<Doc[]>([]); const [future, setFuture] = useState<Doc[]>([]);
   const [sel, setSel] = useState<string | null>(null);
   const [tab, setTab] = useState<'content' | 'design'>('content');
-  const [left, setLeft] = useState<'add' | 'layers'>('layers');
+  const [left, setLeft] = useState<'add' | 'layers' | 'page'>('layers'); const [screens, setScreens] = useState(false);
   const [device, setDevice] = useState(1280);
   const [dirty, setDirty] = useState(false); const [busy, setBusy] = useState('');
   const [errors, setErrors] = useState<string[]>([]);
@@ -146,17 +151,12 @@ export function Builder({ id }: { id: string }) {
   if (!page || !settings || !catalog) return <Loading />;
   const selBlock = doc.blocks.find((b) => b.id === sel) ?? null;
   const selDef = selBlock ? defs.get(selBlock.type) : null;
-  const groups = ['Live', 'Structure', 'Text', 'Media', 'Content', 'Action'];
+  const groups = ['Text', 'Media', 'Content', 'Action', 'Live', 'Structure'];
 
   return (
-    <div className="builder">
+    <div className="builder le">
       <EditorBar title={settings.title || 'Untitled page'} route={route} state={{ ...stateOf(status, live), publishedAt: page.publishedAt }}
         saveState={busy === 'save' ? 'Saving…' : dirty ? 'Unsaved changes' : `Saved ${ago(page.updatedAt)}`}
-        tools={<>
-          <div className="seg" role="group" aria-label="Device">{DEVICES.map(([w, ic, l]) => <button key={w} className={device === w ? 'on' : ''} onClick={() => setDevice(w)} title={l} aria-label={l}><Icon n={ic} width={15} height={15} style={{ verticalAlign: -3 }} /></button>)}</div>
-          <button className="btn btn-ghost icon-btn" onClick={undo} disabled={!past.length || !editable} title="Undo (⌘Z)" aria-label="Undo"><Icon n="undo" /></button>
-          <button className="btn btn-ghost icon-btn" onClick={redo} disabled={!future.length || !editable} title="Redo (⇧⌘Z)" aria-label="Redo"><Icon n="undo" style={{ transform: 'scaleX(-1)' }} /></button>
-        </>}
         onPreview={preview} previewBusy={busy === 'preview'}
         save={editable ? { run: () => { void save(); }, disabled: !dirty || !!busy, busy: busy === 'save' } : null}
         primary={<>
@@ -175,70 +175,84 @@ export function Builder({ id }: { id: string }) {
       {errors.length > 0 && <div className="notice n-warn b-notice" role="alert"><div><b>Before this page can go to review</b><ul>{errors.map((x) => <li key={x}>{x}</li>)}</ul></div><button className="btn btn-ghost icon-btn btn-sm" onClick={() => setErrors([])} aria-label="Dismiss"><Icon n="x" /></button></div>}
       {locked && <div className="notice n-info b-notice">{status === 'in_review' ? 'In review: the layout is read-only. Withdraw it to edit.' : 'Archived. Restore it to edit.'}</div>}
 
-      <div className="b-body">
-        {/* ---------------- Left: library + layers */}
-        <aside className="b-left">
-          <div className="seg b-tabs"><button className={left === 'layers' ? 'on' : ''} onClick={() => setLeft('layers')}>Layers</button><button className={left === 'add' ? 'on' : ''} onClick={() => setLeft('add')} disabled={!editable}>Add block</button></div>
-          {left === 'add' ? <div className="b-scroll">{groups.map((g) => <div key={g} className="b-group"><span>{g}</span>
-            {catalog.blocks.filter((b) => b.group === g).map((b) => <button key={b.type} className="b-lib" onClick={() => addBlock(b.type)} title={b.description}><b>{b.label}</b><small>{b.description}</small></button>)}</div>)}
-            <p className="muted" style={{ fontSize: 12, padding: '4px 8px' }}>Blocks use AFCD’s approved designs. Custom HTML, CSS and scripts are not allowed.</p></div>
-          : <ol className="b-scroll b-layers" aria-label="Page blocks">{doc.blocks.map((b, i) => (
-            <li key={b.id} className={`b-layer${sel === b.id ? ' on' : ''}${b.hidden ? ' off' : ''}`} draggable={editable}
-              onDragStart={(e) => { e.dataTransfer.setData('text/plain', String(i)); e.dataTransfer.effectAllowed = 'move'; }}
-              onDragOver={(e) => { if (editable) { e.preventDefault(); e.currentTarget.classList.add('drop'); } }} onDragLeave={(e) => e.currentTarget.classList.remove('drop')}
-              onDrop={(e) => { e.preventDefault(); e.currentTarget.classList.remove('drop'); move(Number(e.dataTransfer.getData('text/plain')), i); }}>
-              <button className="b-layer-main" onClick={() => setSel(b.id)}><span className="b-grip" aria-hidden="true">⋮⋮</span><span className="min-w-0"><b>{defs.get(b.type)?.label ?? b.type}</b><small>{summary(b)}</small></span></button>
-              {editable && <span className="b-layer-act">
-                <button onClick={() => move(i, i - 1)} disabled={i === 0} aria-label="Move up" title="Move up">↑</button>
-                <button onClick={() => move(i, i + 1)} disabled={i === doc.blocks.length - 1} aria-label="Move down" title="Move down">↓</button>
-                <button onClick={() => duplicate(b.id)} aria-label="Duplicate" title="Duplicate">⧉</button>
-                <button onClick={() => toggleHidden(b.id)} aria-label={b.hidden ? 'Show' : 'Hide'} title={b.hidden ? 'Show on page' : 'Hide from page'}>{b.hidden ? '◌' : '◉'}</button>
-                <button onClick={() => remove(b.id)} aria-label="Delete" title="Delete">×</button>
-              </span>}
-            </li>))}
-            {doc.blocks.length === 0 && <li className="muted" style={{ padding: 12 }}>No blocks yet. Open “Add block”.</li>}
-          </ol>}
+      <div className="le-body">
+        <aside className="le-panel" aria-label="Editing panel">
+          <div className="le-ph">
+            {(selBlock || left !== 'layers') && <button className="le-ic" onClick={() => { setSel(null); setLeft('layers'); }} aria-label="Back to the sections"><Icon n="chev" width={20} height={20} style={{ transform: 'rotate(180deg)' }} /></button>}
+            <h2>{selBlock && selDef ? selDef.label : left === 'add' ? 'Add to the page' : left === 'page' ? 'Page settings' : 'Sections on this page'}</h2>
+          </div>
+          {selBlock && selDef && <div className="le-tabs" role="tablist">{([['content', 'Content', 'edit'], ['design', 'Style', 'spark']] as const).map(([t, l, ic]) =>
+            <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}><Icon n={ic} width={20} height={20} />{l}</button>)}</div>}
+
+          {selBlock && selDef ? <fieldset disabled={!editable} className="le-pb stack">
+            {tab === 'design' ? <DesignFields value={selBlock.design} onChange={(d) => setBlocks(doc.blocks.map((b) => (b.id === selBlock.id ? { ...b, design: d } : b)))} /> : <>
+              <p className="le-hint" style={{ margin: 0 }}>{selDef.description}</p>
+              {editable && <div className="le-acts">
+                <button type="button" className="btn btn-sm" onClick={() => toggleHidden(selBlock.id)}><Icon n={selBlock.hidden ? 'eye' : 'eyeoff'} />{selBlock.hidden ? 'Show' : 'Hide'}</button>
+                <button type="button" className="btn btn-sm" onClick={() => duplicate(selBlock.id)}><Icon n="plus" />Copy</button>
+                <button type="button" className="btn btn-sm" onClick={() => remove(selBlock.id)}><Icon n="x" />Remove</button></div>}
+              {selDef.fields.length === 0 && <p className="le-hint">This section has nothing to type.</p>}
+              {selDef.fields.map((f) => <FieldEditor key={f.key} f={f} value={selBlock.props[f.key]} links={catalog.links} onChange={(v) => updateProps(selBlock.id, { ...selBlock.props, [f.key]: v })} />)}</>}
+          </fieldset>
+
+          : left === 'add' ? <div className="le-pb">
+            {groups.map((g) => { const l = catalog.blocks.filter((b) => b.group === g); return l.length ? <Fragment key={g}><h3 className="le-g">{LIB_GROUP_NAME[g] ?? g}</h3>
+              <ul className="le-lib">{l.map((b) => <li key={b.type}><button className="le-tile" disabled={!editable} title={b.description} onClick={() => addBlock(b.type)}><Icon n={LIB_GROUP_ICON[b.group] ?? 'plus'} />{b.label}</button></li>)}</ul></Fragment> : null; })}
+            <p className="le-hint" style={{ marginTop: 18 }}>Click a section to add it {sel ? 'below the selected one' : 'at the end of the page'}. Sections use AFCD’s approved designs; custom HTML, CSS and scripts are not allowed.</p>
+          </div>
+
+          : left === 'page' ? <fieldset disabled={!editable} className="le-pb stack">
+            <Labeled label="Page title"><input className="input" maxLength={80} value={settings.title} onChange={(e) => { setSettings({ ...settings, title: e.target.value }); setDirty(true); }} aria-label="Page title" /></Labeled>
+            <Labeled label="Address" hint={live ? `${route} · A live page’s address cannot change here.` : `The page will be at ${route}`}><div style={{ display: 'flex', gap: 6, alignItems: 'center' }}><input className="input mono" aria-label="Address" disabled={live} value={settings.slug} onChange={(e) => { setSettings({ ...settings, slug: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-') }); setDirty(true); }} /><span className="mono muted">.html</span></div></Labeled>
+            <Labeled label="Search description" hint={`${settings.description.length} / 170 · shown in search results and when shared.`}><textarea className="textarea" style={{ minHeight: 70 }} maxLength={170} value={settings.description} onChange={(e) => { setSettings({ ...settings, description: e.target.value }); setDirty(true); }} aria-label="Search description" /></Labeled>
+            <Labeled label="Highlighted menu item"><select className="select" value={settings.navSection} onChange={(e) => { setSettings({ ...settings, navSection: e.target.value }); setDirty(true); }} aria-label="Highlighted menu item">{NAV_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Labeled>
+            <label className="check"><input type="checkbox" checked={settings.noindex} onChange={(e) => { setSettings({ ...settings, noindex: e.target.checked }); setDirty(true); }} /><span>Hide from search engines</span></label>
+            <dl className="kv"><dt>Website</dt><dd>{liveLine(stateOf(status, live).published, live ? 'studio' : null, page.publishedAt)}</dd>{page.publishedAt && <><dt>Published</dt><dd>{fmtDate(page.publishedAt)}</dd></>}</dl>
+            {page.problems.length > 0 && status !== 'archived' && <div className="ed-check"><b>Before review</b><ul>{page.problems.slice(0, 6).map((p) => <li key={p}>{p}</li>)}</ul></div>}
+            <small className="muted">History</small>
+            <ol className="timeline">{page.history.revisions.slice(0, 6).map((r) => <li key={r.id}><b>Revision {r.number} · {r.reason}{r.id === page.publishedRevisionId ? ' · live' : ''}</b><small>{fmtDate(r.createdAt)}</small>
+              {can('page.update') && status !== 'in_review' && <button className="btn btn-sm btn-ghost" style={{ padding: 0, height: 'auto' }} onClick={async () => { if (confirm(`Copy revision ${r.number} into the draft?`)) { await post(`/pages/${id}/revisions/${r.id}/restore`); await load(); toast('Revision restored as a draft'); } }}>Restore this version</button>}</li>)}
+              {page.history.comments.filter((c) => c.body).slice(0, 4).map((c) => <li key={c.id}><b>{c.kind.replace('_', ' ')}</b><q>{c.body}</q><small>{fmtDate(c.createdAt)}</small></li>)}
+            </ol>
+          </fieldset>
+
+          : <div className="le-pb">
+            <p className="le-hint">Click a section on the page or below to change it{editable ? '. Drag to reorder' : ''}.</p>
+            <ol className="b-layers" aria-label="Page sections">{doc.blocks.map((b, i) => (
+              <li key={b.id} className={`b-layer${b.hidden ? ' off' : ''}`} draggable={editable}
+                onDragStart={(e) => { e.dataTransfer.setData('text/plain', String(i)); e.dataTransfer.effectAllowed = 'move'; }}
+                onDragOver={(e) => { if (editable) { e.preventDefault(); e.currentTarget.classList.add('drop'); } }} onDragLeave={(e) => e.currentTarget.classList.remove('drop')}
+                onDrop={(e) => { e.preventDefault(); e.currentTarget.classList.remove('drop'); move(Number(e.dataTransfer.getData('text/plain')), i); }}>
+                <button className="b-layer-main" onClick={() => setSel(b.id)}><span className="b-grip" aria-hidden="true">⋮⋮</span><Icon n={LIB_GROUP_ICON[defs.get(b.type)?.group ?? ''] ?? 'layers'} width={17} height={17} /><span className="min-w-0"><b>{defs.get(b.type)?.label ?? b.type}</b><small>{summary(b)}</small></span></button>
+                {editable && <span className="b-layer-act">
+                  <button onClick={() => move(i, i - 1)} disabled={i === 0} aria-label="Move up" title="Move up">↑</button>
+                  <button onClick={() => move(i, i + 1)} disabled={i === doc.blocks.length - 1} aria-label="Move down" title="Move down">↓</button>
+                </span>}
+              </li>))}
+            </ol>
+            {doc.blocks.length === 0 && <p className="le-hint">No sections yet.</p>}
+            {editable && <button className="btn btn-sm" style={{ marginTop: 12 }} onClick={() => { setSel(null); setLeft('add'); }}><Icon n="plus" />Add a section</button>}
+          </div>}
+
+          <footer className="le-foot">
+            {screens && <div className="le-dev" role="group" aria-label="Screen size">{DEVICES.map(([w, ic, l]) => <button key={w} aria-pressed={device === w} onClick={() => setDevice(w)}><Icon n={ic} />{l === 'Desktop' ? 'Computer' : l === 'Mobile' ? 'Phone' : l}</button>)}</div>}
+            <div className="le-bb">
+              <button aria-pressed={!selBlock && left === 'add'} disabled={!editable} onClick={() => { setSel(null); setLeft(left === 'add' && !selBlock ? 'layers' : 'add'); }}><Icon n="plus" />Add</button>
+              <button aria-pressed={!selBlock && left === 'layers'} onClick={() => { setSel(null); setLeft('layers'); }}><Icon n="layers" />Sections</button>
+              <button aria-pressed={!selBlock && left === 'page'} onClick={() => { setSel(null); setLeft(left === 'page' && !selBlock ? 'layers' : 'page'); }}><Icon n="settings" />Page</button>
+              <button onClick={undo} disabled={!past.length || !editable} title="Undo (⌘Z)"><Icon n="undo" />Undo</button>
+              <button onClick={redo} disabled={!future.length || !editable} title="Redo (⇧⌘Z)"><Icon n="undo" style={{ transform: 'scaleX(-1)' }} />Redo</button>
+              <button aria-expanded={screens} onClick={() => setScreens(!screens)}><Icon n={device === 390 ? 'phone' : device === 820 ? 'tablet' : 'monitor'} />Screen</button>
+            </div>
+          </footer>
         </aside>
 
-        {/* ---------------- Center: canvas */}
-        <div className="b-canvas" ref={canvasBox} onClick={() => setSel(null)}>
+        <div className="b-canvas le-canvas" ref={canvasBox} onClick={() => setSel(null)}>
           {/* The page renders at the real device width and is scaled down to fit, so layouts match the live site. */}
           <div className="b-device" style={{ width: device * scale, height: canvasH }} onClick={(e) => e.stopPropagation()}>
             <iframe ref={frame} title="Page canvas" srcDoc={html} onLoad={wire} style={{ width: device, height: canvasH / scale, zoom: scale }} />
           </div>
-          <span className="b-zoom">{device}px · {Math.round(scale * 100)}%</span>
         </div>
-
-        {/* ---------------- Right: inspector */}
-        <aside className="b-right">
-          {selBlock && selDef ? <>
-            <div className="between b-insp-h"><div><small className="muted">Block</small><h2>{selDef.label}</h2></div><button className="btn btn-ghost btn-sm" onClick={() => setSel(null)}>Page settings</button></div>
-            <fieldset disabled={!editable} className="b-insp stack">
-              {selDef.fields.length === 0 && <p className="muted">This block has no settings.</p>}
-              <div className="seg ds-tabs" role="tablist">{(['content', 'design'] as const).map((t) => <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{t === 'content' ? 'Content' : 'Design'}</button>)}</div>
-              {tab === 'design' ? <DesignFields value={selBlock.design} onChange={(d) => setBlocks(doc.blocks.map((b) => (b.id === selBlock.id ? { ...b, design: d } : b)))} /> : <>
-              {selDef.fields.map((f) => <FieldEditor key={f.key} f={f} value={selBlock.props[f.key]} links={catalog.links} onChange={(v) => updateProps(selBlock.id, { ...selBlock.props, [f.key]: v })} />)}</>}
-            </fieldset>
-          </> : <>
-            <div className="b-insp-h"><small className="muted">Page</small><h2>Page settings</h2></div>
-            <fieldset disabled={!editable} className="b-insp stack">
-              <Labeled label="Page title"><input className="input" maxLength={80} value={settings.title} onChange={(e) => { setSettings({ ...settings, title: e.target.value }); setDirty(true); }} aria-label="Page title" /></Labeled>
-              <Labeled label="Address" hint={live ? `${route} · A live page’s address cannot change here.` : `The page will be at ${route}`}><div style={{ display: 'flex', gap: 6, alignItems: 'center' }}><input className="input mono" aria-label="Address" disabled={live} value={settings.slug} onChange={(e) => { setSettings({ ...settings, slug: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-') }); setDirty(true); }} /><span className="mono muted">.html</span></div></Labeled>
-              <Labeled label="Search description" hint={`${settings.description.length} / 170 · shown in search results and when shared.`}><textarea className="textarea" style={{ minHeight: 70 }} maxLength={170} value={settings.description} onChange={(e) => { setSettings({ ...settings, description: e.target.value }); setDirty(true); }} aria-label="Search description" /></Labeled>
-              <Labeled label="Highlighted menu item"><select className="select" value={settings.navSection} onChange={(e) => { setSettings({ ...settings, navSection: e.target.value }); setDirty(true); }} aria-label="Highlighted menu item">{NAV_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Labeled>
-              <label className="check"><input type="checkbox" checked={settings.noindex} onChange={(e) => { setSettings({ ...settings, noindex: e.target.checked }); setDirty(true); }} /><span>Hide from search engines</span></label>
-            </fieldset>
-            <div className="b-insp stack" style={{ borderTop: '1px solid var(--line)' }}>
-              <dl className="kv"><dt>Website</dt><dd>{liveLine(stateOf(status, live).published, live ? 'studio' : null, page.publishedAt)}</dd>{page.publishedAt && <><dt>Published</dt><dd>{fmtDate(page.publishedAt)}</dd></>}</dl>
-              {page.problems.length > 0 && status !== 'archived' && <div className="notice n-warn"><div><b>Before review</b><ul>{page.problems.slice(0, 6).map((p) => <li key={p}>{p}</li>)}</ul></div></div>}
-              <small className="muted">History</small>
-              <ol className="timeline">{page.history.revisions.slice(0, 6).map((r) => <li key={r.id}><b>Revision {r.number} · {r.reason}{r.id === page.publishedRevisionId ? ' · live' : ''}</b><small>{fmtDate(r.createdAt)}</small>
-                {can('page.update') && status !== 'in_review' && <button className="btn btn-sm btn-ghost" style={{ padding: 0, height: 'auto' }} onClick={async () => { if (confirm(`Copy revision ${r.number} into the draft?`)) { await post(`/pages/${id}/revisions/${r.id}/restore`); await load(); toast('Revision restored as a draft'); } }}>Restore this version</button>}</li>)}
-                {page.history.comments.filter((c) => c.body).slice(0, 4).map((c) => <li key={c.id}><b>{c.kind.replace('_', ' ')}</b><q>{c.body}</q><small>{fmtDate(c.createdAt)}</small></li>)}
-              </ol>
-            </div>
-          </>}
-        </aside>
       </div>
 
       {dialog === 'preview' && <Modal wide title="Preview · built with the real website templates" onClose={() => setDialog(null)}><div className="preview-wrap"><iframe title="Page preview" src={previewUrl} style={{ width: Math.min(device, window.innerWidth - 80) }} /></div></Modal>}
@@ -258,11 +272,12 @@ function summary(b: Block) {
 
 /** Design presets for a block (approved options only; no free CSS). Shared by the page builder and the homepage editor. */
 export function DesignFields({ value, onChange }: { value?: Partial<Design>; onChange: (d: Design) => void }) {
-  const d: Design = { bg: value?.bg ?? 'none', show: value?.show ?? 'all', anchor: value?.anchor ?? '' };
+  const d: Design = { bg: value?.bg ?? 'none', align: value?.align ?? 'left', show: value?.show ?? 'all', anchor: value?.anchor ?? '' };
   const set = (k: keyof Design, v: string) => onChange({ ...d, [k]: v });
-  const seg = (k: 'bg' | 'show', opts: [string, string][]) => <div className="seg ds-seg" role="group">{opts.map(([v, l]) => <button key={v} type="button" className={d[k] === v ? 'on' : ''} onClick={() => set(k, v)}>{l}</button>)}</div>;
+  const seg = (k: 'bg' | 'align' | 'show', opts: [string, string][]) => <div className="seg ds-seg" role="group">{opts.map(([v, l]) => <button key={v} type="button" className={d[k] === v ? 'on' : ''} onClick={() => set(k, v)}>{l}</button>)}</div>;
   return <div className="stack">
-    <Labeled label="Background" hint="Light grey sets the section apart; the line adds a thin divider above it.">{seg('bg', [['none', 'None'], ['soft', 'Light grey'], ['line', 'Divider line']])}</Labeled>
+    <Labeled label="Background" hint="Grey sets the section apart; lines add thin dividers above (and below) it.">{seg('bg', [['none', 'None'], ['faint', 'Faint grey'], ['soft', 'Light grey'], ['line', 'Line above'], ['lines', 'Lines around']])}</Labeled>
+    <Labeled label="Text position">{seg('align', [['left', 'Left'], ['center', 'Centre']])}</Labeled>
     <Labeled label="Show on" hint={d.show === 'all' ? undefined : 'Hidden sections still exist for other screen sizes. Do not hide essential information.'}>{seg('show', [['all', 'All screens'], ['desktop', 'Desktop only'], ['mobile', 'Mobile only']])}</Labeled>
     <Labeled label="Anchor name (optional)" hint={d.anchor ? `Link to it with #${d.anchor}` : 'Lets a button link straight to this section, e.g. #volunteer.'}><div className="ed-slug"><span>#</span><input className="input mono" maxLength={40} value={d.anchor} onChange={(e) => set('anchor', e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-').replace(/^[^a-z]+/, ''))} aria-label="Anchor name" /></div></Labeled>
   </div>;

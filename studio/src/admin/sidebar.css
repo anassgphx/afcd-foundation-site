@@ -1,7 +1,7 @@
 /* Studio sidebar (Sidebar.tsx). Scoped under `.sb` so it overrides the older sidebar rules in studio.css
-   without editing that file. Groups that open one at a time, a black current page, pinned header and footer. */
+   without editing that file. Groups that open one at a time, a soft grey current page, pinned header and footer. */
 
-.sb { --sb-active: #F0EFED; --sb-hover: #F6F6F5; overflow: hidden; height: 100vh; height: 100dvh; }
+.sb { --sb-active: #EBEAE7; --sb-hover: #F6F6F5; overflow: hidden; height: 100vh; height: 100dvh; }
 .sb :where(a, button):focus { outline: none; }
 .sb :where(a, button):focus-visible { outline: none; box-shadow: inset 0 0 0 1.5px rgba(12, 10, 9, .42); }
 
@@ -16,33 +16,22 @@
 .sb-env { display: inline-flex; align-items: center; gap: 5px; height: 18px; padding: 0 7px; border: 1px solid var(--line); border-radius: 999px; background: var(--sunken); font-size: 10.5px; font-weight: 600; color: var(--muted); }
 .sb-env::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: #EAB308; }
 
-/* ---------- find a page */
-.sb-find { flex: none; display: flex; align-items: center; gap: 9px; height: 36px; margin: 12px 10px 8px; padding: 0 10px; border-radius: 9px; background: var(--canvas); color: var(--muted); }
-.sb-find:focus-within { box-shadow: inset 0 0 0 1.5px rgba(12, 10, 9, .42); }
-.sb-find svg { flex: none; width: 15px; height: 15px; }
-.sb-find input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: none; font: inherit; font-size: 13.5px; color: var(--ink); }
-.sb-find input::placeholder { color: var(--muted); opacity: 1; }
-
-/* ---------- nav: the only part that scrolls. Icons on the main lines only; the current page is solid black */
-.sb .sb-nav { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 2px; overflow-y: auto; overscroll-behavior: contain; padding: 2px 10px 12px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+/* ---------- nav: the only part that scrolls. Icons on the main lines only; the current page is soft grey */
+.sb .sb-nav { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 2px; overflow-y: auto; overscroll-behavior: contain; padding: 12px 10px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 .sb .sb-row, .sb .sb-item { display: flex; align-items: center; flex: none; width: 100%; padding: 0 10px; border: 0; background: none; font: inherit; font-size: 13.5px; text-align: left; text-decoration: none; white-space: nowrap; color: var(--ink-2); cursor: pointer; transition: background-color .15s, color .15s; }
 .sb .sb-row { height: 38px; gap: 11px; border-radius: 9px; font-weight: 500; }
 .sb .sb-item { height: 34px; gap: 8px; border-radius: 8px; }
 .sb .sb-row svg { flex: none; width: 17px; height: 17px; }
 .sb :is(.sb-row, .sb-item):hover { background: var(--sb-hover); color: var(--ink); }
 .sb .sb-row.has { color: var(--ink); font-weight: 600; }
-.sb :is(.sb-row, .sb-item).on, .sb :is(.sb-row, .sb-item).on:hover { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
-.sb :is(.sb-row, .sb-item).on:focus-visible { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent); }
+.sb :is(.sb-row, .sb-item).on, .sb :is(.sb-row, .sb-item).on:hover { background: var(--sb-active); color: var(--ink); font-weight: 600; }
 .sb-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .sb .sb-row .sb-chev { width: 14px; height: 14px; color: var(--muted); transition: transform .16s; }
 .sb .sb-row[aria-expanded="true"] .sb-chev { transform: rotate(90deg); }
 .sb-sub:not([hidden]) { display: flex; flex-direction: column; gap: 1px; margin: 2px 0 8px 18px; padding-left: 10px; border-left: 1px solid var(--line); }
-.sb-hit small { flex: none; font-size: 12px; font-weight: 400; color: var(--muted); }
-.sb-none { margin: 0; padding: 10px; font-size: 13px; color: var(--muted); }
 
 /* counts */
 .sb-count { flex: none; min-width: 20px; height: 18px; padding: 0 6px; border-radius: 999px; background: var(--accent); color: var(--accent-ink); font-size: 11px; font-style: normal; font-weight: 600; font-variant-numeric: tabular-nums; display: inline-grid; place-items: center; }
-.sb .on .sb-count { background: var(--accent-ink); color: var(--accent); }
 
 /* ---------- footer: pinned */
 .sb .sb-foot { flex: none; display: flex; align-items: center; gap: 4px; padding: 8px 10px; padding-bottom: max(8px, env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--surface); }
@@ -64,7 +53,7 @@
 .sb.sb-rail .sb-row { position: relative; justify-content: center; width: 42px; height: 42px; padding: 0; }
 .sb.sb-rail .sb-row svg { width: 18px; height: 18px; }
 .sb.sb-rail .sb-row[aria-expanded="true"] { background: var(--sb-active); color: var(--ink); }
-.sb.sb-rail .sb-row.has { background: var(--accent); color: var(--accent-ink); }
+.sb.sb-rail .sb-row.has { background: var(--sb-active); color: var(--ink); }
 .sb.sb-rail .sb-row .sb-count { position: absolute; top: 5px; right: 5px; min-width: 0; width: 8px; height: 8px; padding: 0; border: 2px solid var(--surface); box-sizing: content-box; font-size: 0; background: #D92D20; }
 .shell.collapsed .sb-rail { z-index: 31; }   /* above the top bar, so the panel is never covered */
 .sb-fly:not([hidden]) { position: fixed; left: 72px; z-index: 32; display: flex; flex-direction: column; gap: 1px; width: 216px; max-height: calc(100vh - 16px); overflow-y: auto; padding: 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: 0 16px 40px -8px rgba(0, 0, 0, .18); }
@@ -84,8 +73,6 @@
   .collapsed .sb .brand-logo { display: block; }
   .collapsed .sb .brand-sym { display: none; }
   .collapsed .sb .nav-text { display: initial; }
-  .sb-find { height: 44px; }
-  .sb-find input { font-size: 16px; }   /* 16px stops iOS zooming in */
   .shell .sb .sb-row { height: 46px; font-size: 15px; }
   .shell .sb .sb-item { height: 44px; font-size: 15px; }
   .sb-foot-btn { height: 44px; font-size: 14px; }

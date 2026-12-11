@@ -106,8 +106,7 @@ export function Sidebar({ path, collapsed, onToggle, unread, onCloseMobile }: { 
   const rail = collapsed && !phone;   // phones always get the full, labelled menu
   const [open, setOpen] = useState<string | null>(rail ? null : here);
   const [flyTop, setFlyTop] = useState(0);
-  const [q, setQ] = useState('');
-  useEffect(() => { setQ(''); setOpen(rail ? null : here); }, [path, here, rail]);
+  useEffect(() => { setOpen(rail ? null : here); }, [path, here, rail]);
 
   // collapsed: the panel beside the icons closes with Escape or a click anywhere else
   const asideRef = useRef<HTMLElement>(null);
@@ -125,7 +124,7 @@ export function Sidebar({ path, collapsed, onToggle, unread, onCloseMobile }: { 
   const bubble = (n: number, what: string) => n > 0 ? <em className="sb-count"><span aria-hidden="true">{n > 99 ? '99+' : n}</span><span className="sr-only"> {n} {what}</span></em> : null;
   const badge = (i: NavItem) => { const c = count(i); return bubble(c.n, c.what); };
 
-  const line = (i: NavItem, cls: string, icon?: string, tip?: boolean) => { const on = isOn(i); return <Link key={i.to} to={i.to} className={`${cls}${on ? ' on' : ''}`} aria-current={on ? 'page' : undefined} aria-label={tip ? i.label : undefined} title={tip ? i.label : undefined} onClickCapture={() => { setQ(''); if (rail) setOpen(null); }}>
+  const line = (i: NavItem, cls: string, icon?: string, tip?: boolean) => { const on = isOn(i); return <Link key={i.to} to={i.to} className={`${cls}${on ? ' on' : ''}`} aria-current={on ? 'page' : undefined} aria-label={tip ? i.label : undefined} title={tip ? i.label : undefined} onClickCapture={() => { if (rail) setOpen(null); }}>
     {icon && <NavIcon n={icon} />}{!tip && <span className="sb-text">{i.label}</span>}{badge(i) ?? (i.key && !tip && <kbd className="sb-kbd" aria-hidden="true" title={`Shortcut: G then ${i.key.toUpperCase()}`}>G {i.key.toUpperCase()}</kbd>)}
   </Link>; };
 
@@ -146,9 +145,6 @@ export function Sidebar({ path, collapsed, onToggle, unread, onCloseMobile }: { 
     </div>;
   };
 
-  const term = q.trim().toLowerCase();
-  const found = term ? groups.flatMap((g) => g.items.filter((i) => `${i.label} ${g.group}`.toLowerCase().includes(term)).map((i) => ({ i, group: g.icon ? g.group : '' }))) : [];
-
   return <><div className="sb-scrim" aria-hidden="true" onClick={onCloseMobile} />
   <aside className={`side sb${rail ? ' sb-rail' : ''}`} ref={asideRef} aria-label="Studio navigation">
     <div className="sb-head">
@@ -159,16 +155,8 @@ export function Sidebar({ path, collapsed, onToggle, unread, onCloseMobile }: { 
       <div className="sb-ws"><span className="sb-ws-name">Studio</span><span className="sb-ws-role" title="Your role">{me.user.roleLabel}</span>{LOCAL && <span className="sb-env" title="Studio is running on this computer">Local</span>}</div>
     </div>
 
-    {!rail && <form className="sb-find" role="search" onSubmit={(e) => { e.preventDefault(); if (found[0]) { setQ(''); navigate(found[0].i.to); } }}>
-      <NavIcon n="find" />
-      <input type="search" value={q} placeholder="Find a page" aria-label="Find a page" autoComplete="off" onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape' && q) { e.stopPropagation(); setQ(''); } }} />
-    </form>}
-
     <nav className="sb-nav" aria-label="Sections">
-      {term && !rail ? <>
-        {found.map(({ i, group: where }) => <Link key={i.to} to={i.to} className="sb-row sb-hit" onClickCapture={() => setQ('')}><NavIcon n={i.icon} /><span className="sb-text">{i.label}</span>{where && <small>{where}</small>}</Link>)}
-        <p className={found.length ? 'sr-only' : 'sb-none'} role="status">{found.length ? `${found.length} found` : 'No page with that name.'}</p>
-      </> : groups.map(group)}
+      {groups.map(group)}
     </nav>
 
     <div className="side-foot sb-foot">

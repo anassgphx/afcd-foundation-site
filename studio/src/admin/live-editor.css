@@ -1,0 +1,93 @@
+/* Live editor (Homepage, Contact, Get Involved): a dark editing panel on the left, in the style of Elementor, and the
+   real page on the right. Everything else (top bar, dialogs, review) keeps Studio's own styles. */
+.le .b-bar { position: relative; z-index: 6; }
+.le-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 340px minmax(0, 1fr); }
+.le-panel {
+  --le-bg: #1C1917; --le-up: #292524; --le-hi: #3A3532; --le-ln: #44403C; --le-tx: #FAFAF9; --le-mu: #B5AFA9;
+  display: flex; flex-direction: column; min-height: 0; background: var(--le-bg); color: var(--le-tx); font-size: 14.5px;
+}
+.le-panel :focus-visible { outline: 2px solid #93B4FF; outline-offset: 2px; }
+.le-ph { display: flex; align-items: center; gap: 6px; min-height: 56px; padding: 6px 16px; border-bottom: 1px solid var(--le-ln); }
+.le-ph h2 { flex: 1; min-width: 0; margin: 0; font-size: 17px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.le-ic { display: inline-grid; place-items: center; flex: none; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 10px; background: none; color: inherit; cursor: pointer; }
+.le-ic:hover { background: var(--le-hi); }
+.le-tabs { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; border-bottom: 1px solid var(--le-ln); }
+.le-tabs button { display: grid; justify-items: center; gap: 3px; padding: 9px 0 8px; border: 0; border-bottom: 3px solid transparent; background: none; color: var(--le-mu); font: 500 14px/1.2 inherit; cursor: pointer; }
+.le-tabs button[aria-selected="true"] { border-color: #fff; color: #fff; }
+.le-pb { flex: 1; min-height: 0; overflow-y: auto; margin: 0; padding: 16px; border: 0; min-width: 0; scrollbar-color: var(--le-ln) transparent; }
+.le-hint { margin: 0 0 14px; color: var(--le-mu); font-size: 14px; line-height: 1.5; }
+.le-panel h3.le-g { margin: 22px 0 10px; font-size: 14px; font-weight: 600; }
+.le-search { width: 100%; min-height: 46px; padding: 0 14px; border: 1px solid var(--le-ln); border-radius: 10px; background: var(--le-up); color: inherit; font: inherit; }
+.le-search::placeholder { color: var(--le-mu); }
+.le-lib { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.le-tile { display: grid; justify-items: center; align-content: center; gap: 9px; width: 100%; min-height: 98px; padding: 12px 8px; border: 1px solid transparent; border-radius: 12px; background: var(--le-up); color: inherit; font: 500 14px/1.25 inherit; text-align: center; cursor: grab; touch-action: none; }
+.le-tile:hover { background: var(--le-hi); border-color: #78716C; }
+.le-tile svg { width: 28px; height: 28px; }
+.le-tile:disabled { cursor: default; opacity: .5; }
+
+/* section list */
+.le-panel .b-layers { padding: 0; display: grid; gap: 6px; }
+.le-panel .b-layer { border: 0; border-radius: 10px; background: var(--le-up); }
+.le-panel .b-layer:hover { background: var(--le-hi); }
+.le-panel .b-layer.on { box-shadow: inset 0 0 0 2px #6E9BFF; }
+.le-panel .b-layer.drop { box-shadow: 0 -3px 0 #6E9BFF; }
+.le-panel .b-layer-main { min-height: 52px; color: inherit; }
+.le-panel .b-layer-main b { font-size: 14px; }
+.le-panel .b-layer-main small, .le-panel .hp-num, .le-panel .b-grip { color: var(--le-mu); }
+.le-panel .b-layer-act { opacity: 1; }
+.le-panel .b-more { width: 40px; height: 40px; border: 0; border-radius: 9px; background: none; color: inherit; font-size: 18px; cursor: pointer; }
+.le-panel .b-more:hover { background: var(--le-bg); }
+
+/* the inspector, in dark */
+.le-panel .stack { gap: 18px; }
+.le-panel .field > span, .le-panel .field > label { color: var(--le-tx); font-size: 14px; font-weight: 600; }
+.le-panel small, .le-panel .muted { color: var(--le-mu) !important; }
+.le-panel .input, .le-panel .textarea, .le-panel .select, .le-panel select {
+  min-height: 46px; border: 1px solid var(--le-ln); border-radius: 10px; background: var(--le-up); color: var(--le-tx); font-size: 15px;
+}
+.le-panel .textarea { padding: 11px 13px; line-height: 1.5; }
+.le-panel .input:focus, .le-panel .textarea:focus, .le-panel select:focus { border-color: #6E9BFF; box-shadow: 0 0 0 3px rgba(110, 155, 255, .25); }
+.le-panel .btn { min-height: 44px; border-color: var(--le-ln); background: var(--le-up); color: var(--le-tx); font-size: 14px; }
+.le-panel .btn:hover { background: var(--le-hi); }
+.le-panel .btn-primary { border-color: #fff; background: #fff; color: var(--le-bg); }
+.le-panel .btn-primary:hover { background: #E7E5E4; }
+.le-panel .btn-ghost { border-color: transparent; background: none; }
+.le-panel .seg { display: flex; padding: 3px; border: 0; border-radius: 12px; background: var(--le-up); }
+.le-panel .seg button { flex: 1; min-height: 40px; color: var(--le-mu); font-size: 14px; }
+.le-panel .seg button.on { background: #fff; color: var(--le-bg); box-shadow: none; font-weight: 600; }
+.le-panel .check { font-size: 14.5px; }
+.le-panel .check input { width: 18px; height: 18px; accent-color: #6E9BFF; }
+.le-panel .card, .le-panel details.hp-group { border: 1px solid var(--le-ln); border-radius: 12px; background: var(--le-up); color: inherit; }
+.le-panel details.hp-group > summary { padding: 12px 14px; font-weight: 600; cursor: pointer; }
+.le-panel details.hp-group > .stack { padding: 0 14px 14px; }
+.le-panel .thumb { border-color: var(--le-ln); background: var(--le-up); border-radius: 12px; }
+.le-panel .hp-dot { background: #6E9BFF; color: #fff; }
+.le-panel .hp-changed > span:first-child { color: #fff; }
+.le-panel .hp-flash { animation: le-flash 1.2s ease-out; }
+@keyframes le-flash { 0% { box-shadow: 0 0 0 3px rgba(110, 155, 255, .7); } 100% { box-shadow: 0 0 0 3px rgba(110, 155, 255, 0); } }
+.le-panel .ed-slug { background: var(--le-up); border-color: var(--le-ln); color: var(--le-mu); }
+.le-note { padding: 16px; border-radius: 12px; background: var(--le-up); color: var(--le-mu); font-size: 14px; line-height: 1.5; }
+.le-note b { display: block; margin-bottom: 6px; color: #fff; font-size: 15px; }
+
+/* bottom bar of the panel */
+.le-foot { padding: 6px 10px 10px; border-top: 1px solid var(--le-ln); background: #141110; }
+.le-bb { display: grid; grid-template-columns: repeat(5, 1fr); }
+.le-bb button, .le-dev button { display: grid; justify-items: center; gap: 3px; padding: 8px 0 6px; border: 0; border-radius: 10px; background: none; color: var(--le-tx); font: 500 12.5px/1.1 inherit; cursor: pointer; }
+.le-bb button:hover, .le-dev button:hover { background: var(--le-hi); }
+.le-bb button:disabled { opacity: .35; background: none; cursor: default; }
+.le-bb button[aria-pressed="true"], .le-bb button[aria-expanded="true"] { background: var(--le-hi); }
+.le-bb svg, .le-dev svg { width: 20px; height: 20px; }
+.le-dev { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; margin-bottom: 6px; padding: 4px; border-radius: 12px; background: var(--le-up); }
+.le-dev button[aria-pressed="true"] { background: #fff; color: var(--le-bg); }
+
+/* canvas */
+.le-canvas { background: #DDDAD7; padding: 14px 14px 24px; }
+.le-canvas .b-device { border: 0; border-radius: 8px; box-shadow: 0 0 40px -12px rgba(0, 0, 0, .35); }
+.le-ghost { position: fixed; z-index: 1000; padding: 10px 16px; border-radius: 10px; background: #1C1917; color: #fff; font-weight: 600; box-shadow: 0 10px 30px rgba(0, 0, 0, .45); pointer-events: none; }
+
+@media (max-width: 1100px) { .le-body { grid-template-columns: 300px minmax(0, 1fr); } }
+@media (max-width: 860px) {
+  .le-body { grid-template-columns: 1fr; grid-template-rows: 60vh auto; }
+  .le-canvas { order: -1; height: auto; }
+  .le-panel { min-height: 70vh; }
+}

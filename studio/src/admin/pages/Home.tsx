@@ -9,6 +9,7 @@ import { EditorBar } from '../PageShell.tsx';
 import { stateOf } from '../pageStatus.tsx';
 import { MediaPicker, type MediaItem } from './Media.tsx';
 import { DesignFields, FieldEditor, type BlockDef, type Design } from './Builder.tsx';
+import '../live-editor.css';
 /** Longest plain text a homepage field takes; matches TEXT_MAX in modules/home/service.ts. */
 const TEXT_MAX = 800;
 import { Loading } from './Dashboard.tsx';
@@ -54,6 +55,16 @@ export function HomeEditor({ path = '/home' }: { path?: string }) {
   const actionsRef = useRef<(id: string) => Act[]>(() => []); const runActRef = useRef<(id: string, a: string) => void>(() => {});
   const labelRef = useRef<(id: string) => string>((id) => id); const scaleRef = useRef(1);   // canvas scroll, kept across reloads so typing never jumps the page back to the top
   const box = useRef<HTMLDivElement>(null);
+  // live editor: the panel shows the library or the section list when nothing is selected
+  const [panel, setPanel] = useState<'add' | 'sections'>('add');
+  const [addAt, setAddAt] = useState<number | undefined>(undefined);
+  const [find, setFind] = useState(''); const [screens, setScreens] = useState(false);
+  // typing straight on the page: the canvas is not reloaded while a text is being typed (it already shows it)
+  const typing = useRef<null | { key: string; pushed: boolean; stale: boolean }>(null);
+  const [tick, setTick] = useState(0);
+  const stRef = useRef(st); stRef.current = st;
+  const moveRef = useRef<(from: number, to: number) => void>(() => {});
+  const justDragged = useRef(false);
   const [size, setSize] = useState({ w: 900, h: 700 });
   useEffect(() => { const el = box.current; if (!el) return; const ro = new ResizeObserver(([e]) => setSize({ w: e.contentRect.width, h: e.contentRect.height })); ro.observe(el); return () => ro.disconnect(); });
 
@@ -119,39 +130,139 @@ export function HomeEditor({ path = '/home' }: { path?: string }) {
   // ---- live canvas: the real page with the unsaved working copy (debounced)
   useEffect(() => {
     if (!d) return;
+    if (typing.current) { typing.current.stale = true; return; }
     const t = setTimeout(() => { post<{ html: string }>(`${path}/canvas`, { values: st.values, layout: st.layout }).then((r) => setHtml(r.html)).catch((e) => setErrs([e.message])); }, 250);
     return () => clearTimeout(t);
-  }, [st, d]);
+  }, [st, d, tick]);
+  /** A text typed on the page: one undo step per typing session, unsaved until autosave. */
+  const typeValue = (key: string, v: string) => {
+    const f = d?.fields.find((x) => x.key === key); if (!f || !v) return;
+    const t = typing.current; if (t && !t.pushed) { t.pushed = true; setPast((p) => [...p.slice(-80), stRef.current]); setFuture([]); }
+    if (t) t.stale = true;
+    setSt((s) => { const n = { ...s.values }; if (same(v, f.default)) delete n[key]; else n[key] = v; return { ...s, values: n }; });
+    setSave('unsaved');
+  };
+  const startTyping = (el: HTMLElement, e: MouseEvent) => {
+    const doc = el.ownerDocument; const key = el.dataset.sf!;
+    const head = key.match(/\.head\.(num|label|meta)$/)?.[1]; const max = head ? HEAD_MAX[head] : key.endsWith('.value') ? 24 : TEXT_MAX;
+    typing.current = { key, pushed: false, stale: false };
+    el.setAttribute('contenteditable', 'plaintext-only'); el.focus({ preventScroll: true });
+    const r = (doc as Document & { caretRangeFromPoint?: (x: number, y: number) => Range | null }).caretRangeFromPoint?.(e.clientX, e.clientY);
+    if (r && el.contains(r.startContainer)) { const s = doc.getSelection(); s?.removeAllRanges(); s?.addRange(r); }
+    el.oninput = () => {
+      let v = el.innerText.replace(/\s*\n\s*/g, ' ');
+      if (v.length > max) { v = v.slice(0, max); el.innerText = v; }
+      doc.querySelectorAll<HTMLElement>(`[data-sf="${CSS.escape(key)}"]`).forEach((o) => { if (o !== el) o.textContent = v; });   // copies of this text on the page
+      typeValue(key, v.trim());
+    };
+    el.onkeydown = (ev) => {
+      if (ev.key === 'Enter' || ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); el.blur(); }
+      if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === 'a') { ev.preventDefault(); const s = doc.getSelection(); const r = doc.createRange(); r.selectNodeContents(el); s?.removeAllRanges(); s?.addRange(r); }
+    };
+    el.onblur = () => {
+      el.removeAttribute('contenteditable'); el.oninput = null; el.onkeydown = null; el.onblur = null;
+      if (!el.innerText.trim()) el.innerText = String(stRef.current.values[key] ?? d?.fields.find((x) => x.key === key)?.default ?? '');   // a text is never left empty
+      const t = typing.current; typing.current = null; if (t?.stale) setTick((x) => x + 1);
+    };
+  };
+  /** Drag a section by its handle on the page; a blue line shows where it goes. */
+  const startSectionDrag = (ev: PointerEvent, id: string) => {
+    const fr = frame.current; const doc = fr?.contentDocument; const win = fr?.contentWindow; if (!doc || !win) return;
+    ev.preventDefault(); ev.stopPropagation();
+    const R = doc.documentElement; const line = doc.createElement('div'); line.className = 'le-line'; doc.body.append(line); doc.body.classList.add('le-dragging');
+    let y = ev.clientY; let to: number | null = null;
+    const place = () => {
+      const l = [...doc.querySelectorAll<HTMLElement>('main > [data-block-id]')]; if (!l.length) return;
+      let i = l.findIndex((w) => { const r = w.getBoundingClientRect(); return y < r.top + r.height / 2; }); if (i < 0) i = l.length;
+      to = i; const ref = l[Math.min(i, l.length - 1)].getBoundingClientRect();
+      line.style.top = `${(i < l.length ? ref.top : ref.bottom) + win.scrollY - 3}px`;
+    };
+    const tm = setInterval(() => { if (y < 90) win.scrollBy(0, -24); else if (y > win.innerHeight - 90) win.scrollBy(0, 24); place(); }, 40);
+    const mv = (m: PointerEvent) => { y = m.clientY; place(); };
+    const done = (ok: boolean) => {
+      clearInterval(tm); R.removeEventListener('pointermove', mv); R.removeEventListener('pointerup', up); R.removeEventListener('pointercancel', no);
+      line.remove(); doc.body.classList.remove('le-dragging');
+      const from = stRef.current.layout.findIndex((x) => x.id === id);
+      if (ok && to !== null && from >= 0) { const t = to > from ? to - 1 : to; if (t !== from) { moveRef.current(from, t); toast('Section moved. Undo brings it back.'); } }
+    };
+    const up = () => done(true); const no = () => done(false);
+    R.addEventListener('pointermove', mv); R.addEventListener('pointerup', up); R.addEventListener('pointercancel', no);
+    try { R.setPointerCapture(ev.pointerId); } catch { /* the pointer already left */ }
+    place();
+  };
+  /** Drag a section from the library onto the page. */
+  const startLibraryDrag = (e: React.PointerEvent<HTMLButtonElement>, type: string, name: string) => {
+    if (e.button !== 0 || e.pointerType === 'touch' || !editable) return;
+    const b = e.currentTarget; const x0 = e.clientX, y0 = e.clientY; let live = false; let to: number | null = null; let cy = 0;
+    const fr = frame.current; const doc = fr?.contentDocument; const win = fr?.contentWindow; if (!fr || !doc || !win) return;
+    const ghost = document.createElement('div'); ghost.className = 'le-ghost'; ghost.textContent = name;
+    const line = doc.createElement('div'); line.className = 'le-line';
+    let tm = 0;
+    const place = () => {
+      const l = [...doc.querySelectorAll<HTMLElement>('main > [data-block-id]')]; if (!l.length) return;
+      let i = l.findIndex((w) => { const r = w.getBoundingClientRect(); return cy < r.top + r.height / 2; }); if (i < 0) i = l.length;
+      to = i; const ref = l[Math.min(i, l.length - 1)].getBoundingClientRect();
+      line.style.top = `${(i < l.length ? ref.top : ref.bottom) + win.scrollY - 3}px`;
+    };
+    b.setPointerCapture(e.pointerId);
+    b.onpointermove = (m) => {
+      if (!live && Math.hypot(m.clientX - x0, m.clientY - y0) < 6) return;
+      if (!live) { live = true; document.body.append(ghost); tm = window.setInterval(() => { if (to === null) return; if (cy < 90) win.scrollBy(0, -24); else if (cy > win.innerHeight - 90) win.scrollBy(0, 24); place(); }, 40); }
+      ghost.style.left = `${m.clientX + 14}px`; ghost.style.top = `${m.clientY + 10}px`;
+      const r = fr.getBoundingClientRect(); const inside = m.clientX >= r.left && m.clientX <= r.right && m.clientY >= r.top && m.clientY <= r.bottom;
+      if (!inside) { to = null; line.remove(); return; }
+      cy = (m.clientY - r.top) / scaleRef.current; if (!line.isConnected) doc.body.append(line); place();
+    };
+    const off = () => { b.onpointermove = null; b.onpointerup = null; b.onpointercancel = null; clearInterval(tm); ghost.remove(); line.remove(); };
+    b.onpointerup = () => { off(); if (!live) return; justDragged.current = true; setTimeout(() => { justDragged.current = false; }, 60); if (to !== null) { addBlock(type, to); setAddAt(undefined); } };
+    b.onpointercancel = off;
+  };
   const wire = useCallback(() => {
     const doc = frame.current?.contentDocument; if (!doc) return;
+    if (!doc.getElementById('le-css')) { const css = doc.createElement('style'); css.id = 'le-css'; css.textContent = LE_CANVAS_CSS; doc.head.append(css); }
+    const fieldOf = new Map((d?.fields ?? []).map((f) => [f.key, f]));
     doc.querySelectorAll<HTMLElement>('[data-block-id]').forEach((el) => {
       el.classList.toggle('is-selected', el.dataset.blockId === sel);
       el.onclick = (e) => {
+        const t = e.target as HTMLElement;
+        if (t.closest('[contenteditable]')) return;   // typing: the click only moves the caret
         e.preventDefault(); e.stopPropagation();
-        // a click on a text or photo of the page opens that exact field in the inspector
-        const f = (e.target as HTMLElement).closest<HTMLElement>('[data-sf]');
-        if (el.dataset.blockId !== sel) fromCanvas.current = true; setSel(el.dataset.blockId!);
-        if (f && el.contains(f)) setFocusKey((x) => ({ key: f.dataset.sf!, n: (x?.n ?? 0) + 1 }));
+        if (t.closest('.le-ui')) return;
+        // a click on a text or photo of the page opens that exact field; a plain text can be typed right there
+        const f = t.closest<HTMLElement>('[data-sf]');
+        if (el.dataset.blockId !== sel) fromCanvas.current = true; setSel(el.dataset.blockId!); setTab('content');
+        if (f && el.contains(f)) { setFocusKey((x) => ({ key: f.dataset.sf!, n: (x?.n ?? 0) + 1 })); if (f.classList.contains('le-type')) startTyping(f, e); }
       };
     });
-    // toolbar on the selected section in the canvas (same actions as the ⋯ menu)
-    doc.querySelectorAll('.sx-bar').forEach((x) => x.remove());
+    doc.querySelectorAll<HTMLElement>('[data-sf]').forEach((el) => { const f = fieldOf.get(el.dataset.sf!);
+      el.classList.toggle('le-type', !!(editable && f && f.type === 'text' && !el.children.length && el.tagName !== 'IMG' && !el.closest('[data-hidden]'))); });
+    // the blue tool bar on the selected section, and "Add here" below it (same actions as the ⋯ menu)
+    doc.querySelectorAll('.sx-bar,.le-ui').forEach((x) => x.remove());
     const host = sel ? doc.querySelector<HTMLElement>(`[data-block-id="${sel}"]`) : null;
-    if (host) {
-      const bar = doc.createElement('div'); bar.className = 'sx-bar'; bar.style.zoom = String(1 / scaleRef.current);
-      const name = doc.createElement('span'); name.className = 'sx-name'; name.textContent = labelRef.current(sel!); bar.append(name);
-      for (const a of actionsRef.current(sel!).filter((x) => x.id !== 'edit')) {
-        const b = doc.createElement('button'); b.type = 'button'; b.className = `sx-btn${a.danger ? ' sx-danger' : ''}`; b.textContent = SX_GLYPH[a.id] ?? '•';
-        b.title = a.off ?? `${a.label}${a.kbd ? ` (${a.kbd})` : ''}`; b.setAttribute('aria-label', a.label); if (a.off) b.setAttribute('aria-disabled', 'true');
+    if (host && layoutOn) {
+      const z = String(1 / scaleRef.current);
+      const top = doc.createElement('div'); top.className = 'le-ui le-wrap le-top';
+      const bar = doc.createElement('div'); bar.className = 'le-bar'; bar.style.zoom = z; top.append(bar);
+      const tool = (ic: string, text: string, off?: string) => { const b = doc.createElement('button'); b.type = 'button'; b.innerHTML = `${LE_ICON[ic] ?? ''}<span>${text}</span>`; b.title = off ?? text; b.setAttribute('aria-label', text); if (off) b.setAttribute('aria-disabled', 'true'); bar.append(b); return b; };
+      if (editable) { const g = tool('drag', 'Drag'); g.classList.add('le-grip'); g.onpointerdown = (ev) => startSectionDrag(ev, sel!); g.onclick = (ev) => { ev.preventDefault(); ev.stopPropagation(); }; }
+      for (const a of actionsRef.current(sel!)) {
+        const text = ({ up: 'Up', down: 'Down', dup: 'Copy', hide: a.label.startsWith('Hide') ? 'Hide' : 'Show', del: 'Remove' } as Record<string, string>)[a.id]; if (!text) continue;
+        if ((a.id === 'del' || a.id === 'dup') && st.layout.find((x) => x.id === sel)?.kind === 'section') continue;   // the website's own sections are hidden, not removed or copied
+        const b = tool(a.id === 'hide' && text === 'Show' ? 'eye' : a.id, text, a.off);
         b.onclick = (ev) => { ev.preventDefault(); ev.stopPropagation(); runActRef.current(sel!, a.id); };
-        bar.append(b);
       }
-      host.append(bar);
+      host.append(top);
+      if (editable && addOn) {
+        const bot = doc.createElement('div'); bot.className = 'le-ui le-wrap le-bot';
+        const add = doc.createElement('button'); add.type = 'button'; add.className = 'le-add'; add.style.zoom = z; add.innerHTML = `${LE_ICON.plus}<span>Add here</span>`;
+        add.onclick = (ev) => { ev.preventDefault(); ev.stopPropagation(); const i = stRef.current.layout.findIndex((x) => x.id === sel); setAddAt(i + 1); setSel(null); setPanel('add'); toast(`Choose a section. It goes below “${labelRef.current(sel!)}”.`); };
+        bot.append(add); host.append(bot);
+      }
     }
-    doc.onkeydown = (ev) => keysRef.current(ev, /INPUT|TEXTAREA|SELECT/.test((ev.target as HTMLElement)?.tagName ?? ''));
+    doc.onkeydown = (ev) => { if ((ev.target as HTMLElement)?.isContentEditable) return; keysRef.current(ev, /INPUT|TEXTAREA|SELECT/.test((ev.target as HTMLElement)?.tagName ?? '')); };
     doc.querySelectorAll<HTMLElement>('[data-sf]').forEach((el) => el.classList.toggle('sf-on', el.dataset.sf === focusKey?.key && !!el.closest(`[data-block-id="${sel}"]`)));
     const win = frame.current?.contentWindow; if (win) win.onscroll = () => { scrollY.current = win.scrollY; };
-  }, [sel, focusKey, st.layout, editable]);
+  }, [sel, focusKey, st.layout, editable, d]);
   const pending = useRef(false);   // a section picked before the canvas finished loading
   const reveal = useCallback(() => {
     const el = frame.current?.contentDocument?.querySelector<HTMLElement>(`[data-block-id="${sel}"]`); const win = frame.current?.contentWindow;
@@ -160,6 +271,7 @@ export function HomeEditor({ path = '/home' }: { path?: string }) {
     win.scrollTo({ top, behavior: 'instant' as ScrollBehavior }); scrollY.current = top;   // smooth scrolling stalls inside the scaled canvas
   }, [sel]);
   useEffect(() => { wire(); }, [wire]);
+  useEffect(() => { const t = setTimeout(wire, 0); return () => clearTimeout(t); }, [size.w, size.h, device]);   // the page's tool bar keeps its size when the canvas is scaled
   // scroll to a section picked in the list; a click on the page itself leaves the view where it is
   useEffect(() => { if (fromCanvas.current) fromCanvas.current = false; else reveal(); }, [sel]);
   const onFrameLoad = useCallback(() => { const w = frame.current?.contentWindow; const y = scrollY.current;
@@ -172,8 +284,8 @@ export function HomeEditor({ path = '/home' }: { path?: string }) {
     const t = setTimeout(() => {
       const box = document.querySelector<HTMLElement>(`[data-field="${CSS.escape(focusKey.key)}"]`); if (!box) return;
       box.closest('details')?.setAttribute('open', '');
-      box.scrollIntoView({ block: 'center', behavior: 'smooth' });
-      box.querySelector<HTMLElement>('input,textarea,button')?.focus({ preventScroll: true });
+      box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      if (!typing.current) box.querySelector<HTMLElement>('input,textarea,button')?.focus({ preventScroll: true });
       box.classList.remove('hp-flash'); void box.offsetWidth; box.classList.add('hp-flash');
     }, 60);
     return () => clearTimeout(t);
@@ -227,7 +339,7 @@ export function HomeEditor({ path = '/home' }: { path?: string }) {
   }
   async function preview() { if (save !== 'saved' && !(await doSave(true))) return; setBusy('preview'); try { const r = await post<{ url: string }>(`${path}/preview`); setUrl(r.url); setDialog({ kind: 'preview' }); } catch (e) { showErr(e); } finally { setBusy(''); } }
 
-  actionsRef.current = actionsFor; runActRef.current = runAct; labelRef.current = (id) => { const e = st.layout.find((x) => x.id === id); return e ? label(e) : id; };
+  actionsRef.current = actionsFor; runActRef.current = runAct; moveRef.current = move; labelRef.current = (id) => { const e = st.layout.find((x) => x.id === id); return e ? label(e) : id; };
   if (!d) return <Loading />;
   // one quiet status chip in the header instead of a banner; banners are kept for things that need action
   const reviewable = d.content && ['draft', 'changes_requested'].includes(status);
@@ -261,18 +373,16 @@ export function HomeEditor({ path = '/home' }: { path?: string }) {
   const nChanges = Object.keys(st.values).length + (!layoutOn || same(st.layout, d.siteSections.map((s) => ({ kind: 'section', id: s.id, hidden: false }))) ? 0 : 1);
   const saveLabel = { saved: 'All changes saved', saving: 'Saving…', unsaved: 'Unsaved changes', failed: 'Save failed' }[save];
 
-  return <div className="builder">
+  const tiles = (d.catalog ?? []).filter((b) => !find || `${b.label} ${b.description}`.toLowerCase().includes(find.toLowerCase()));
+  const pick = (type: string) => { if (justDragged.current) return; addBlock(type, addAt); setAddAt(undefined); };
+  const panelTitle = selEntry ? label(selEntry) : panel === 'sections' ? 'Sections on this page' : addOn ? 'Add to the page' : 'Edit this page';
+  return <div className="builder le">
     <EditorBar title={P.label.replace(/ page$/, '')} route={(P.route ?? '/')} state={{ ...stateOf(status, live, { alwaysOnSite: true, hasDraft: !!d.content }), publishedAt: d.content?.publishedAt }}
       saveState={<span className={`hp-save is-${save}`}>{saveLabel}</span>}
       chips={chip && (chip.tone === 'warn'
         ? <span className="b-issues"><button className="b-chip is-warn" aria-expanded={issuesOpen} aria-haspopup="dialog" onClick={() => setIssuesOpen(!issuesOpen)}><Icon n="alert" width={13} height={13} />{chip.text}</button>
           {issuesOpen && <IssueList issues={issues} where={where} onGo={goTo} onClose={() => setIssuesOpen(false)} />}</span>
         : <span className={`b-chip is-${chip.tone}`} title={chip.tip}>{chip.text}</span>)}
-      tools={<>
-        <div className="seg" role="group" aria-label="Device">{DEVICES.map(([w, ic, l]) => <button key={w} className={device === w ? 'on' : ''} onClick={() => setDevice(w)} title={l} aria-label={l}><Icon n={ic} width={15} height={15} style={{ verticalAlign: -3 }} /></button>)}</div>
-        <button className="btn btn-ghost icon-btn" onClick={undo} disabled={!past.length || !editable} title="Undo (⌘Z)" aria-label="Undo"><Icon n="undo" /></button>
-        <button className="btn btn-ghost icon-btn" onClick={redo} disabled={!future.length || !editable} title="Redo (⇧⌘Z)" aria-label="Redo"><Icon n="undo" style={{ transform: 'scaleX(-1)' }} /></button>
-      </>}
       onPreview={preview} previewBusy={busy === 'preview'}
       save={editable ? { run: () => { void doSave(); }, disabled: save === 'saved', busy: save === 'saving' } : null}
       primary={<>
@@ -289,53 +399,76 @@ export function HomeEditor({ path = '/home' }: { path?: string }) {
     {errs.length > 0 && <div className="notice n-warn b-notice" role="alert"><div><ul style={{ margin: 0 }}>{errs.map((x) => <li key={x}>{x}</li>)}</ul></div><button className="btn btn-ghost icon-btn btn-sm" onClick={() => setErrs([])} aria-label="Dismiss"><Icon n="x" /></button></div>}
     {status === 'changes_requested' && <div className="notice n-warn b-notice" role="status"><div><b>Changes requested.</b> Update the {P.noun}, then submit it for review again.{d.history.comments.filter((x) => x.kind === 'request_changes' && x.body).slice(-1).map((x) => <q key={x.id} style={{ marginLeft: 6 }}>{x.body}</q>)}</div></div>}
 
-    <div className="b-body">
-      <aside className="b-left">
-        <div className="between" style={{ padding: '10px 12px 6px' }}><b style={{ fontSize: 13 }}>Sections</b>
-          {editable && addOn && <button className="btn btn-sm btn-primary" onClick={() => setDialog({ kind: 'library' })}><Icon n="plus" /><span className="b-add-t">Add section</span></button>}</div>
-        <ol className="b-scroll b-layers" aria-label={`${P.label} sections`}>{st.layout.map((e, i) => (
-          <li key={e.id} className={`b-layer${sel === e.id ? ' on' : ''}${e.hidden ? ' off' : ''}`} draggable={editable && layoutOn}
-            onDragStart={(ev) => { ev.dataTransfer.setData('text/plain', String(i)); ev.dataTransfer.effectAllowed = 'move'; }}
-            onDragOver={(ev) => { if (editable && layoutOn) { ev.preventDefault(); ev.currentTarget.classList.add('drop'); } }} onDragLeave={(ev) => ev.currentTarget.classList.remove('drop')}
-            onDrop={(ev) => { ev.preventDefault(); ev.currentTarget.classList.remove('drop'); move(Number(ev.dataTransfer.getData('text/plain')), i); }}>
-            {issuesIn(e.id) > 0 && <i className="b-warn" title={`${issuesIn(e.id)} to fix in this section`} aria-label={`${issuesIn(e.id)} to fix`} />}
-            <button className="b-layer-main" data-tip={label(e)} onClick={() => { if (sel === e.id) reveal(); else setSel(e.id); }} aria-current={sel === e.id}>
-              <span className="b-grip" aria-hidden="true">⋮⋮</span>
-              <span className="hp-num" aria-hidden="true">{String(i + 1).padStart(2, '0')}</span>
-              <Icon n={e.kind === 'section' ? SECTION_ICON[e.id] ?? 'layers' : 'plus'} width={15} height={15} />
-              <span className="min-w-0"><b>{label(e)}</b><small>{e.kind === 'section' ? `${P.label} section` : 'Added section'}{e.hidden ? ' · hidden' : ''}{e.kind === 'section' && d.fields.some((f) => f.sectionId === e.id && f.key in st.values) ? ' · edited' : ''}</small></span>
-            </button>
-            {layoutOn && <span className="b-layer-act">
-              <button className="b-more" aria-label={`More actions for ${label(e)}`} aria-haspopup="menu" aria-expanded={menu?.id === e.id}
-                onClick={(ev) => { const r = ev.currentTarget.getBoundingClientRect(); setMenu(menu?.id === e.id ? null : { id: e.id, x: r.right, y: r.bottom + 4 }); }}>⋯</button>
-            </span>}
-          </li>))}
-        </ol>
+    <div className="le-body">
+      <aside className="le-panel" aria-label="Editing panel">
+        <div className="le-ph">
+          {(selEntry || panel === 'sections') && <button className="le-ic" onClick={() => { setSel(null); setPanel('add'); }} aria-label="Back"><Icon n="chev" width={20} height={20} style={{ transform: 'rotate(180deg)' }} /></button>}
+          <h2>{panelTitle}</h2>
+        </div>
+        {selEntry && <div className="le-tabs" role="tablist">{([['content', 'Content', 'edit'], ['design', 'Style', 'spark']] as const).map(([t, l, ic]) =>
+          <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}><Icon n={ic} width={20} height={20} />{l}</button>)}</div>}
+        {!selEntry && panel === 'add' && <div className="le-pb">
+          {addOn ? <>
+            <label className="sr-only" htmlFor="le-find">Search sections</label>
+            <input id="le-find" className="le-search" type="search" placeholder="Search" value={find} onChange={(e) => setFind(e.target.value)} />
+            {GROUPS.map((g) => { const l = tiles.filter((b) => b.group === g); return l.length ? <Fragment key={g}><h3 className="le-g">{GROUP_NAME[g] ?? g}</h3>
+              <ul className="le-lib">{l.map((b) => <li key={b.type}><button className="le-tile" disabled={!editable} title={b.description}
+                onPointerDown={(e) => startLibraryDrag(e, b.type, b.label)} onClick={() => pick(b.type)}><Icon n={GROUP_ICON[b.group] ?? 'plus'} />{b.label}</button></li>)}</ul></Fragment> : null; })}
+            {!tiles.length && <p className="le-hint" style={{ marginTop: 16 }}>Nothing found. Try another word.</p>}
+            <p className="le-hint" style={{ marginTop: 18 }}>Drag a section onto the page, or click it to add it {addAt !== undefined ? 'where you chose' : 'below the selected section'}.</p>
+          </> : <div className="le-note"><b>Click anything on the page to change it</b>This page keeps its own sections. You can type in them, change photos, and {layoutOn ? 'move or hide them.' : 'edit their text in this panel.'}</div>}
+        </div>}
+        {!selEntry && panel === 'sections' && <div className="le-pb">
+          <p className="le-hint">Click one to go to it{editable && layoutOn ? ', or drag to reorder' : ''}.</p>
+          <ol className="b-layers" aria-label={`${P.label} sections`}>{st.layout.map((e, i) => (
+            <li key={e.id} className={`b-layer${sel === e.id ? ' on' : ''}${e.hidden ? ' off' : ''}`} draggable={editable && layoutOn}
+              onDragStart={(ev) => { ev.dataTransfer.setData('text/plain', String(i)); ev.dataTransfer.effectAllowed = 'move'; }}
+              onDragOver={(ev) => { if (editable && layoutOn) { ev.preventDefault(); ev.currentTarget.classList.add('drop'); } }} onDragLeave={(ev) => ev.currentTarget.classList.remove('drop')}
+              onDrop={(ev) => { ev.preventDefault(); ev.currentTarget.classList.remove('drop'); move(Number(ev.dataTransfer.getData('text/plain')), i); }}>
+              {issuesIn(e.id) > 0 && <i className="b-warn" title={`${issuesIn(e.id)} to fix in this section`} aria-label={`${issuesIn(e.id)} to fix`} />}
+              <button className="b-layer-main" onClick={() => setSel(e.id)}>
+                <span className="b-grip" aria-hidden="true">⋮⋮</span>
+                <Icon n={e.kind === 'section' ? SECTION_ICON[e.id] ?? 'layers' : 'plus'} width={17} height={17} />
+                <span className="min-w-0"><b>{label(e)}</b><small>{e.kind === 'section' ? 'From the website' : 'Added section'}{e.hidden ? ' · hidden' : ''}{e.kind === 'section' && d.fields.some((f) => f.sectionId === e.id && f.key in st.values) ? ' · edited' : ''}</small></span>
+              </button>
+              {layoutOn && <span className="b-layer-act">
+                <button className="b-more" aria-label={`More actions for ${label(e)}`} aria-haspopup="menu" aria-expanded={menu?.id === e.id}
+                  onClick={(ev) => { const r = ev.currentTarget.getBoundingClientRect(); setMenu(menu?.id === e.id ? null : { id: e.id, x: r.right + 250, y: r.bottom + 4 }); }}>⋯</button>
+              </span>}
+            </li>))}
+          </ol>
+        </div>}
+        {selEntry && <fieldset className="le-pb stack" disabled={!editable}>
+          {tab === 'design'
+            ? selEntry.kind === 'block'
+              ? <DesignFields value={selEntry.design} onChange={(x) => setLayout(st.layout.map((y) => (y.id === selEntry.id && y.kind === 'block' ? { ...y, design: x } : y)))} />
+              : <div className="le-note"><b>This section follows the website’s design</b>Its colours and spacing come from the website, so they stay consistent on every page. You can move it, hide it and change its text and photos.</div>
+            : <>
+              {selEntry.kind === 'block' && <p className="le-hint" style={{ margin: 0 }}>{defs.get(selEntry.type)?.description}</p>}
+              {layoutOn && <label className="check"><input type="checkbox" checked={!selEntry.hidden} onChange={() => toggle(selEntry.id)} /><span>Show on the {P.noun}</span></label>}
+              {selEntry.kind === 'section'
+                ? <>{d.fields.some((f) => f.sectionId === selEntry.id && f.type === 'text') && <p className="le-hint" style={{ margin: 0 }}>Tip: click a text on the page and type. Press Enter when you are done.</p>}
+                  <SectionFields fields={d.fields.filter((f) => f.sectionId === selEntry.id)} values={st.values} media={media} editable={editable} onChange={setField} onPickImage={(key, story) => setDialog({ kind: 'image', key, story })} /></>
+                : (defs.get(selEntry.type)?.fields ?? []).map((f) => <div key={f.key} data-field={f.key}><FieldEditor f={f} value={selEntry.props[f.key]} links={links} onChange={(v) => setProps(selEntry.id, { ...selEntry.props, [f.key]: v })} /></div>)}
+            </>}
+        </fieldset>}
+        <footer className="le-foot">
+          {screens && <div className="le-dev" role="group" aria-label="Screen size">{DEVICES.map(([w, ic, l]) => <button key={w} aria-pressed={device === w} onClick={() => setDevice(w)}><Icon n={ic} />{l === 'Desktop' ? 'Computer' : l === 'Mobile' ? 'Phone' : l}</button>)}</div>}
+          <div className="le-bb">
+            <button aria-pressed={!selEntry && panel === 'sections'} onClick={() => { setSel(null); setPanel(panel === 'sections' && !selEntry ? 'add' : 'sections'); }}><Icon n="layers" />Sections</button>
+            <button onClick={undo} disabled={!past.length || !editable} title="Undo (⌘Z)"><Icon n="undo" />Undo</button>
+            <button onClick={redo} disabled={!future.length || !editable} title="Redo (⇧⌘Z)"><Icon n="undo" style={{ transform: 'scaleX(-1)' }} />Redo</button>
+            <button aria-expanded={screens} onClick={() => setScreens(!screens)}><Icon n={device === 390 ? 'phone' : device === 820 ? 'tablet' : 'monitor'} />Screen</button>
+            <button onClick={preview} disabled={busy === 'preview'}><Icon n="eye" />Preview</button>
+          </div>
+        </footer>
       </aside>
 
-      <div className="b-canvas" ref={box} onClick={() => setSel(null)}>
+      <div className="b-canvas le-canvas" ref={box} onClick={() => setSel(null)}>
         <div className="b-device" style={{ width: device * scale, height: canvasH }} onClick={(ev) => ev.stopPropagation()}>
           <iframe ref={frame} title={`${P.label} canvas`} srcDoc={html} onLoad={onFrameLoad} style={{ width: device, height: canvasH / scale, zoom: scale }} />
         </div>
-        <span className="b-zoom">{device}px · {Math.round(scale * 100)}% · click any text or photo to edit it</span>
       </div>
-
-      <aside className="b-right">
-        {!selEntry ? <div className="b-scroll" style={{ padding: 16 }}><p className="muted">Select a section in the list or on the page.</p>
-          <p className="muted" style={{ fontSize: 12.5 }}>{nChanges ? `${nChanges} change${nChanges === 1 ? '' : 's'} from the original ${P.noun}.` : `No changes from the original ${P.noun}.`}</p>
-</div>
-        : <fieldset className="b-scroll b-insp stack" disabled={!editable}>
-          <div><small className="muted">{selEntry.kind === 'section' ? `${P.label} section` : defs.get(selEntry.type)?.group}</small><h3 style={{ margin: '2px 0 0', fontSize: 16 }}>{label(selEntry)}</h3>
-            {selEntry.kind === 'block' && <p className="muted" style={{ fontSize: 12.5, margin: '4px 0 0' }}>{defs.get(selEntry.type)?.description}</p>}</div>
-          {layoutOn && <label className="check"><input type="checkbox" checked={!selEntry.hidden} onChange={() => toggle(selEntry.id)} /><span>Show on the {P.noun}</span></label>}
-          {selEntry.kind === 'section'
-            ? <SectionFields fields={d.fields.filter((f) => f.sectionId === selEntry.id)} values={st.values} media={media} editable={editable} onChange={setField} onPickImage={(key, story) => setDialog({ kind: 'image', key, story })} />
-            : <>
-              <div className="seg ds-tabs" role="tablist">{(['content', 'design'] as const).map((t) => <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{t === 'content' ? 'Content' : 'Design'}</button>)}</div>
-              {tab === 'design' ? <DesignFields value={selEntry.design} onChange={(d) => setLayout(st.layout.map((x) => (x.id === selEntry.id && x.kind === 'block' ? { ...x, design: d } : x)))} />
-                : (defs.get(selEntry.type)?.fields ?? []).map((f) => <div key={f.key} data-field={f.key}><FieldEditor f={f} value={selEntry.props[f.key]} links={links} onChange={(v) => setProps(selEntry.id, { ...selEntry.props, [f.key]: v })} /></div>)}</>}
-        </fieldset>}
-      </aside>
     </div>
 
     {dialog?.kind === 'library' && <SectionLibrary catalog={d.catalog} onPick={(t) => addBlock(t, dialog.at)} onClose={() => setDialog(null)} />}
@@ -354,6 +487,34 @@ export function HomeEditor({ path = '/home' }: { path?: string }) {
     {dialog?.kind === 'unpublish' && <Modal size="sm" title={`Show the original ${P.noun}?`} onClose={() => !busy && setDialog(null)} footer={<><button className="btn" disabled={!!busy} onClick={() => setDialog(null)}>Cancel</button><button className="btn btn-primary" disabled={!!busy} onClick={() => deliver('unpublish')}>{busy ? 'Rebuilding…' : 'Show original'}</button></>}><div className="modal-b"><p style={{ margin: 0 }}>The {P.noun} is rebuilt exactly as written in the website. Your changes stay here as a draft.</p></div></Modal>}
   </div>;
 }
+
+/** Library groups as the panel names them, and their icons. */
+const GROUP_NAME: Record<string, string> = { Live: 'Live from Studio', Text: 'Text', Media: 'Photos', Content: 'Content', Action: 'Buttons and calls to action', Structure: 'Layout' };
+const GROUP_ICON: Record<string, string> = { Live: 'spark', Text: 'edit', Media: 'image', Content: 'folder', Action: 'send', Structure: 'layers' };
+/** Icons drawn inside the page (the canvas has no React). */
+const svgI = (d: string) => `<svg viewBox="0 0 20 20" aria-hidden="true"><path d="${d}"/></svg>`;
+const LE_ICON: Record<string, string> = {
+  drag: svgI('M8 5h.01M12 5h.01M8 10h.01M12 10h.01M8 15h.01M12 15h.01'), up: svgI('M10 16V5M5.5 9.5 10 5l4.5 4.5'), down: svgI('M10 4v11M5.5 10.5 10 15l4.5-4.5'),
+  dup: svgI('M7 7h9v9H7zM4 13V4h9'), hide: svgI('M3 3l14 14M8 5.3A8 8 0 0 1 18 10a14 14 0 0 1-2 2.6M12 14.7A8 8 0 0 1 2 10a14 14 0 0 1 3-3.4'),
+  eye: svgI('M2 10s3-5 8-5 8 5 8 5-3 5-8 5-8-5-8-5zM10 8a2 2 0 1 0 0 4 2 2 0 0 0 0-4'), del: svgI('M4 6h12M8 6V4h4v2M6 6l.7 10h6.6L14 6'), plus: svgI('M10 4v12M4 10h12'),
+};
+/** Styles of the editing tools inside the page: the blue section bar, "Add here", typing and the drop line. */
+const LE_CANVAS_CSS = `.sx-bar{display:none!important}
+[data-block-id]:hover{outline:2px dashed rgba(37,99,235,.55)}
+[data-block-id].is-selected{outline:3px solid #2563EB!important;outline-offset:-3px}
+.le-wrap{position:absolute;left:0;right:0;z-index:70;display:flex;justify-content:center;pointer-events:none}
+.le-top{top:10px}.le-bot{bottom:0;height:0;align-items:center}
+.le-bar{display:flex;padding:3px;border-radius:10px;background:#2563EB;box-shadow:0 8px 24px -8px rgba(0,0,0,.55);font:500 12.5px/1.1 Inter,system-ui,sans-serif}
+[data-block-id] .le-bar button,[data-block-id] .le-add{pointer-events:auto!important}
+.le-bar button{display:grid;justify-items:center;align-content:center;gap:3px;min-width:58px;height:52px;padding:0 6px;border:0;border-radius:8px;background:none;color:#fff;font:inherit;cursor:pointer}
+.le-bar button:hover{background:rgba(255,255,255,.18)}.le-bar button[aria-disabled]{opacity:.45;cursor:not-allowed}.le-bar .le-grip{cursor:grab;touch-action:none}
+.le-ui svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.le-add{display:flex;align-items:center;gap:6px;height:42px;padding:0 18px;border:0;border-radius:99px;background:#2563EB;color:#fff;font:600 13.5px/1 Inter,system-ui,sans-serif;cursor:pointer;box-shadow:0 6px 18px -6px rgba(0,0,0,.5)}
+.le-add:hover{background:#1D4ED8}
+.le-type{cursor:text!important}.le-type:hover{outline:1.5px dashed #2563EB;outline-offset:3px}
+[contenteditable]{outline:2px solid #2563EB!important;outline-offset:3px;background:rgba(37,99,235,.07);cursor:text!important}
+.le-line{position:absolute;left:0;right:0;height:6px;border-radius:3px;background:#2563EB;z-index:99999;pointer-events:none}
+.le-dragging,.le-dragging *{user-select:none!important;cursor:grabbing!important}`;
 
 // panel sub-group headings (fields.ts gives these sections sub-groups)
 const GROUP_LABEL: Record<string, string> = { purpose: 'Section header', 'purpose.mission': 'Our mission', 'purpose.vision': 'Our vision', 'purpose.values': 'Our values' };

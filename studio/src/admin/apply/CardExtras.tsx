@@ -6,6 +6,7 @@ import { post, ApiError } from '../api.ts';
 import { Icon, Link, useToast } from '../ui.tsx';
 import { useDialogFocus } from '../focus.ts';
 import { colourOf } from './Pie.tsx';
+import { Menu } from './Menu.tsx';
 
 type Leaf = { key: string; op: string; value?: unknown; value2?: unknown };
 export type ChartType = 'bars' | 'pie' | 'numbers';
@@ -79,37 +80,31 @@ export function CardMenu({ q, mode, subtitle, splitOptions, split, onSplit, onRe
   /** the chart types this card can take, and which one it has */ types?: ChartType[]; type?: ChartType; onType?: (t: ChartType) => void;
 }) {
   const toast = useToast();
-  const [open, setOpen] = useState(false); const [pick, setPick] = useState(false); const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => { if (!open) return; const m = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) { setOpen(false); setPick(false); } }; const k = (e: KeyboardEvent) => { if (e.key === 'Escape') { setOpen(false); setPick(false); } };
-    document.addEventListener('mousedown', m); document.addEventListener('keydown', k); return () => { document.removeEventListener('mousedown', m); document.removeEventListener('keydown', k); }; }, [open]);
+  const [pick, setPick] = useState(false);
   const name = `${q.label.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 60) || 'chart'}.png`;
   async function copy() {
-    setOpen(false);
     try { const blob = await chartPng(q, mode, subtitle); await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]); toast('Chart copied. Paste it into a document or slides.'); }
     catch { toast('Your browser did not allow copying images: use Download instead.', true); }
   }
   async function download() {
-    setOpen(false);
     try { const blob = await chartPng(q, mode, subtitle); const u = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = u; a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 5000); }
     catch (e) { toast(errText(e), true); }
   }
   const canImg = imageable(q);
   if (!canImg && !splitOptions.length && !onRead && !types.length) return null;
-  return <div className="cx-menu" ref={ref}>
-    <button type="button" className="cx-dots" aria-label={`More for ${q.label}`} aria-haspopup="menu" aria-expanded={open} onClick={() => { setOpen((v) => !v); setPick(false); }}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01" /></svg></button>
-    {open && <div className="cx-pop" role="menu">
-      {!pick ? <>
-        {canImg && types.map((t) => <button key={t} type="button" role="menuitemradio" aria-checked={type === t} className={type === t ? 'on' : ''} onClick={() => { onType?.(t); setOpen(false); }}>{TYPE[t]}{type === t && <Icon n="check" width={14} height={14} />}</button>)}
-        {canImg && types.length > 0 && <hr />}
-        {canImg && <button type="button" role="menuitem" onClick={copy}><Icon n="layers" width={15} height={15} />Copy chart as image</button>}
-        {canImg && <button type="button" role="menuitem" onClick={download}><Icon n="upload" width={15} height={15} style={{ transform: 'rotate(180deg)' }} />Download PNG</button>}
-        {splitOptions.length > 0 && (split ? <button type="button" role="menuitem" onClick={() => { onSplit(null); setOpen(false); }}><Icon n="x" width={15} height={15} />Stop splitting</button>
-          : <button type="button" role="menuitem" onClick={() => setPick(true)}><Icon n="dash" width={15} height={15} />Split by another question…</button>)}
-        {onRead && <button type="button" role="menuitem" onClick={() => { setOpen(false); onRead(); }}><Icon n="eye" width={15} height={15} />Read the answers</button>}
-      </> : <><div className="cx-pick-h">Split “{q.label}” by</div>
-        {splitOptions.map((o) => <button key={o.key} type="button" role="menuitem" onClick={() => { onSplit(o.key); setOpen(false); setPick(false); }}>{o.label}</button>)}</>}
-    </div>}
-  </div>;
+  return <Menu label={pick ? `Split “${q.label}” by` : undefined} onToggle={() => setPick(false)}
+    button={{ className: 'cx-dots', 'aria-label': `More for ${q.label}`, children: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01" /></svg> }}>
+    {!pick ? <>
+      {canImg && types.map((t) => <button key={t} type="button" role="menuitemradio" aria-checked={type === t} className={type === t ? 'on' : ''} onClick={() => onType?.(t)}>{TYPE[t]}{type === t && <Icon n="check" width={14} height={14} />}</button>)}
+      {canImg && types.length > 0 && <hr />}
+      {canImg && <button type="button" role="menuitem" onClick={copy}><Icon n="layers" width={15} height={15} />Copy chart as image</button>}
+      {canImg && <button type="button" role="menuitem" onClick={download}><Icon n="upload" width={15} height={15} style={{ transform: 'rotate(180deg)' }} />Download PNG</button>}
+      {splitOptions.length > 0 && (split ? <button type="button" role="menuitem" onClick={() => onSplit(null)}><Icon n="x" width={15} height={15} />Stop splitting</button>
+        : <button type="button" role="menuitem" data-stay onClick={() => setPick(true)}><Icon n="dash" width={15} height={15} />Split by another question…</button>)}
+      {onRead && <button type="button" role="menuitem" onClick={onRead}><Icon n="eye" width={15} height={15} />Read the answers</button>}
+    </> : <><small className="apm-h" role="presentation">Split “{q.label}” by</small>
+      {splitOptions.map((o) => <button key={o.key} type="button" role="menuitem" onClick={() => onSplit(o.key)}>{o.label}</button>)}</>}
+  </Menu>;
 }
 
 // ---------------------------------------------------------------- split by another question

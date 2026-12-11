@@ -14,6 +14,7 @@ import { FIELD_TYPES, applicantField, evaluate, optionLabel, t } from '../../ser
 import { StatusBadge, stageLabel } from './badges.tsx';
 import { MessagesTable } from './Communications.tsx';
 import { Composer } from './Composer.tsx';
+import { Menu } from './Menu.tsx';
 import { ChipTitle, toneOf, type Tone } from './kit.tsx';
 import './drawer.css';
 import { DECISIONS, ELIGIBILITY_STATES, OUTCOMES, STAGES } from '../../server/modules/apply/stages.ts';
@@ -165,21 +166,18 @@ export function ApplicationDrawer({ id, ids, onClose, onNav, onChanged }: { id: 
 /** Change status: every stage the application can move to now, then the decisions it can get (they open the Decision
  *  tab: a decision is proposed and approved, or approved at once by a Super Administrator). */
 function MoveMenu({ moves, outcomes, onPick, onDecide }: { moves: string[]; outcomes: string[]; onPick: (to: string) => void; onDecide: (outcome: string) => void }) {
-  const [open, setOpen] = useState(false); const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => { if (!open) return; const m = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); }; document.addEventListener('mousedown', m); return () => document.removeEventListener('mousedown', m); }, [open]);
-  return <div className="adr-menu" ref={ref}>
-    <button type="button" className="btn" disabled={!moves.length && !outcomes.length} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)} title={moves.length || outcomes.length ? undefined : 'No status change from here: use the Decision tab'}>Change status<Icon n="chev" width={13} height={13} style={{ transform: 'rotate(90deg)' }} /></button>
-    {open && <div className="adr-menu-pop" role="menu">
-      {moves.filter((m) => m !== 'withdrawn').length > 0 && <small className="adr-menu-h" role="presentation">Move to a stage</small>}
-      {moves.filter((m) => m !== 'withdrawn').map((m) => <button key={m} type="button" role="menuitem" onClick={() => { setOpen(false); onPick(m); }}>
-        <StatusBadge category="stage" status={m} size="sm" /><span>{MOVE_LABEL[m] ?? stageLabel(m)}</span></button>)}
-      {outcomes.length > 0 && <small className="adr-menu-h" role="presentation">Decision</small>}
-      {outcomes.map((o) => <button key={o} type="button" role="menuitem" onClick={() => { setOpen(false); onDecide(o); }}>
-        <StatusBadge category="decision" status={o} size="sm" /><span>{DECIDE_LABEL[o]}</span></button>)}
-      {moves.includes('withdrawn') && <><span className="adr-menu-sep" role="separator" /><button type="button" role="menuitem" className="danger" onClick={() => { setOpen(false); onPick('withdrawn'); }}>
-        <StatusBadge category="stage" status="withdrawn" size="sm" /><span>{MOVE_LABEL.withdrawn}</span></button></>}
-    </div>}
-  </div>;
+  const stages = moves.filter((m) => m !== 'withdrawn');
+  return <Menu start button={{ className: 'btn', disabled: !moves.length && !outcomes.length, title: moves.length || outcomes.length ? undefined : 'No status change from here: use the Decision tab',
+    children: <>Change status<Icon n="chev" width={13} height={13} style={{ transform: 'rotate(90deg)' }} /></> }}>
+    {stages.length > 0 && <small className="apm-h" role="presentation">Move to a stage</small>}
+    {stages.map((m) => <button key={m} type="button" role="menuitem" onClick={() => onPick(m)}>
+      <StatusBadge category="stage" status={m} size="sm" /><span>{MOVE_LABEL[m] ?? stageLabel(m)}</span></button>)}
+    {outcomes.length > 0 && <small className="apm-h" role="presentation">Decision</small>}
+    {outcomes.map((o) => <button key={o} type="button" role="menuitem" onClick={() => onDecide(o)}>
+      <StatusBadge category="decision" status={o} size="sm" /><span>{DECIDE_LABEL[o]}</span></button>)}
+    {moves.includes('withdrawn') && <><hr /><button type="button" role="menuitem" className="danger" onClick={() => onPick('withdrawn')}>
+      <StatusBadge category="stage" status="withdrawn" size="sm" /><span>{MOVE_LABEL.withdrawn}</span></button></>}
+  </Menu>;
 }
 
 function MoveDialog({ d, to, onClose, onDone }: { d: Detail; to: string; onClose: () => void; onDone: (msg: string) => void }) {

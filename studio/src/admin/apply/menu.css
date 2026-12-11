@@ -1,0 +1,17 @@
+/* AFCD Apply: the module's one menu (Menu.tsx). */
+.apm { position: relative; }
+.apm > button > svg:last-child:not(:first-child) { margin-left: 2px; }
+.apm-pop { position: absolute; z-index: 50; top: calc(100% + 6px); right: 0; display: grid; gap: 1px; width: max-content; min-width: 220px; max-width: min(380px, calc(100vw - 32px)); max-height: min(70vh, 560px); overflow: auto; padding: 6px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--shadow-2); outline: none; }
+.apm-pop.start { right: auto; left: 0; }
+.apm-pop.up { top: auto; bottom: calc(100% + 6px); }
+.apm-pop :is(button, a) { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border: 0; border-radius: var(--r-sm); background: none; font: inherit; font-size: var(--fs-md); color: var(--ink); text-align: left; text-decoration: none; cursor: pointer; }
+.apm-pop :is(button, a) svg { flex: none; }
+.apm-pop :is(button, a):hover { background: var(--hover); }
+.apm-pop :is(button, a):focus-visible { outline: none; background: var(--hover); box-shadow: inset 0 0 0 2px rgba(24, 24, 27, .62); }
+.apm-pop button:disabled { opacity: .45; cursor: not-allowed; background: none; }
+.apm-pop .danger { color: var(--bad, #B91C1C); }
+.apm-pop button em { margin-inline-start: auto; font-style: normal; font-size: var(--fs-xs); color: var(--muted); white-space: nowrap; }
+.apm-pop .on { font-weight: 600; } .apm-pop .on > svg:last-child { margin-inline-start: auto; }
+.apm-pop hr { width: auto; margin: 4px 6px; border: 0; border-top: 1px solid var(--line); }
+.apm-h { padding: 8px 10px 2px; font-size: var(--fs-xs); font-weight: 600; color: var(--muted); }

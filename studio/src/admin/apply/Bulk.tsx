@@ -6,6 +6,7 @@ import { api, post, postDownload, ApiError } from '../api.ts';
 import { Icon, Modal, useCan, useMe, useToast } from '../ui.tsx';
 import { StatusBadge, stageLabel } from './badges.tsx';
 import { Composer } from './Composer.tsx';
+import { Menu } from './Menu.tsx';
 
 export type BulkRow = { id: string; reference: string; applicantName: string; applicantEmail: string; status: string; eligibility: string; callId: string; callTitle: string };
 type Kind = 'review' | 'shortlist' | 'eligibility' | 'assign' | 'email' | 'withdraw' | 'move' | 'decide';
@@ -65,20 +66,15 @@ export function BulkBar({ rows, onClear, onDone }: { rows: BulkRow[]; onClear: (
 
 /** "Move to…": every stage, the three decisions and Withdraw, each with how many of the selection it applies to. */
 function MoveTo({ rows, decide, onPick }: { rows: BulkRow[]; decide: boolean; onPick: (kind: Kind, to: string) => void }) {
-  const [open, setOpen] = useState(false); const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => { if (!open) return; const m = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); }; document.addEventListener('mousedown', m); return () => document.removeEventListener('mousedown', m); }, [open]);
   const item = (kind: Kind, t: string, badge: 'stage' | 'decision', label: string) => { const n = split(kind, rows, t).ok.length;
-    return <button key={t} type="button" role="menuitem" disabled={!n} className={t === 'withdrawn' ? 'danger' : ''} onClick={() => { setOpen(false); onPick(kind, t); }}>
+    return <button key={t} type="button" role="menuitem" disabled={!n} className={t === 'withdrawn' ? 'danger' : ''} onClick={() => onPick(kind, t)}>
       <StatusBadge category={badge} status={t} size="sm" />{label && <span>{label}</span>}{n !== rows.length && <em>{n} of {rows.length}</em>}</button>; };
-  return <div className="adr-menu bk-move" ref={ref}>
-    <button type="button" className="btn btn-sm" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)}>Move to…<Icon n="chev" width={12} height={12} style={{ transform: 'rotate(90deg)' }} /></button>
-    {open && <div className="adr-menu-pop" role="menu">
-      <small className="adr-menu-h" role="presentation">Stage</small>
-      {OPEN.map((t) => item('move', t, 'stage', ''))}
-      {decide && <><small className="adr-menu-h" role="presentation">Decision</small>{DECIDED.map((t) => item('decide', t, 'decision', DECIDE_LABEL[t]))}</>}
-      <span className="adr-menu-sep" role="separator" />{item('move', 'withdrawn', 'stage', 'Withdraw')}
-    </div>}
-  </div>;
+  return <Menu start button={{ className: 'btn btn-sm', children: <>Move to…<Icon n="chev" width={12} height={12} style={{ transform: 'rotate(90deg)' }} /></> }}>
+    <small className="apm-h" role="presentation">Stage</small>
+    {OPEN.map((t) => item('move', t, 'stage', ''))}
+    {decide && <><small className="apm-h" role="presentation">Decision</small>{DECIDED.map((t) => item('decide', t, 'decision', DECIDE_LABEL[t]))}</>}
+    <hr />{item('move', 'withdrawn', 'stage', 'Withdraw')}
+  </Menu>;
 }
 
 function BulkDialog({ kind, to, rows, onClose, onDone }: { kind: Kind; to: string; rows: BulkRow[]; onClose: () => void; onDone: () => void }) {

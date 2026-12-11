@@ -60,13 +60,12 @@
 .sf-type-btn:focus-visible { outline: none; box-shadow: var(--focus); }
 .sf-type-btn > svg { color: var(--ink-2); flex: none; }
 .sf-type-btn:hover:not(:disabled) { border-color: color-mix(in srgb, var(--bar, #2563EB) 45%, var(--line-strong)); }
-.sf-type-pop { position: absolute; z-index: 50; right: 0; top: calc(100% + 4px); width: 260px; max-height: min(70vh, 560px); overflow: auto; padding: 6px 0; background: var(--surface); border-radius: 8px; box-shadow: var(--shadow-3); }
 .sf-type-g + .sf-type-g { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 6px; }
-.sf-type-pop button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 7px 14px; border: 0; background: none; font: inherit; font-size: var(--fs-md); color: var(--ink); cursor: pointer; text-align: left; }
-.sf-type-pop button:hover { background: var(--hover); }
-.sf-type-pop button:disabled { color: var(--muted, #A8A29E); cursor: not-allowed; background: none; } .sf-type-pop button:disabled .sf-kchip { opacity: .45; }
+.apm-pop.sf-type-pop { width: 260px; gap: 0; padding: 6px 0; }
+.apm-pop.sf-type-pop button { gap: 12px; padding: 7px 14px; border-radius: 0; }
+.apm-pop.sf-type-pop button:disabled .sf-kchip { opacity: .45; }
+.apm-pop.sf-type-pop button.on { background: color-mix(in srgb, var(--bar) 9%, #fff); box-shadow: inset 3px 0 0 var(--bar); }
 .sf-type-note { margin: 2px 14px 8px; padding: 8px 10px; border-radius: 6px; background: var(--hover, #F5F5F4); font-size: 12px; line-height: 1.45; color: var(--ink-2, #57534E); }
-.sf-type-pop button.on { background: color-mix(in srgb, var(--bar) 9%, #fff); font-weight: 600; box-shadow: inset 3px 0 0 var(--bar); }
 
 /* answers */
 .sf-opts { display: flex; flex-direction: column; gap: 2px; }
@@ -122,12 +121,6 @@
 .sf-req input:checked + i::after { transform: translateX(20px); background: #2563EB; }
 .sf-req input:focus-visible + i { box-shadow: var(--focus); }
 
-.sf-menu { position: relative; }
-.sf-menu-pop { position: absolute; z-index: 50; right: 0; bottom: calc(100% + 4px); min-width: 260px; padding: 6px 0; background: var(--surface); border-radius: 8px; box-shadow: var(--shadow-3); }
-.sf-head-tools .sf-menu-pop { bottom: auto; top: calc(100% + 4px); }
-.sf-menu-pop button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 9px 16px; border: 0; background: none; font: inherit; font-size: var(--fs-md); color: var(--ink); cursor: pointer; text-align: left; }
-.sf-menu-pop button:hover:not(:disabled) { background: var(--hover); }
-.sf-menu-pop button:disabled { color: var(--faint); cursor: not-allowed; }
 .sf-tick { width: 16px; color: #2563EB; font-weight: 700; }
 
 .sf-empty { padding: 22px; text-align: center; border: 1px dashed var(--line-strong); border-radius: 10px; color: var(--muted); font-size: var(--fs-sm); background: color-mix(in srgb, var(--surface) 60%, transparent); }
@@ -143,13 +136,13 @@
 .sf-preview-wrap { flex: 1; min-height: 0; overflow: auto; background: color-mix(in srgb, var(--canvas) 70%, #e8eaf6); padding: 20px 16px 80px; }
 
 @media (max-width: 760px) {
-  .sf { padding: 12px 8px 100px; flex-direction: column; align-items: center; }
+  .sf { padding: 12px 8px 100px; flex-direction: column; align-items: center; justify-content: flex-start; }
   .sf-rail { position: fixed; top: auto; bottom: 16px; left: 50%; transform: translateX(-50%); flex-direction: row; z-index: 40; }
   .sf-q { padding: 16px 14px 6px; }
   .sf-head { padding: 16px 14px; }
   .sf-q-row { flex-direction: column; align-items: stretch; }
   .sf-type-btn { width: 100%; }
-  .sf-type-pop { left: 0; right: auto; width: 100%; }
+  .apm-pop.sf-type-pop { left: 0; right: auto; width: 100%; }
   .sf-sep { margin: 0 4px; }
 }
 
@@ -158,17 +151,18 @@
 .sf-grid-list > b { font-size: var(--fs-sm); color: var(--muted); font-weight: 600; margin-bottom: 4px; }
 
 /* end of each section: add a question (type first) or a new section */
+.apm.sf-add { position: static; flex: 1; }
 .sf-addbar { position: relative; display: flex; gap: 8px; align-items: center; }
-.sf-add-q { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 46px; border: 1.5px dashed var(--line-strong, #CFCBC6); border-radius: 10px; background: var(--surface); color: var(--ink-2); font: inherit; font-size: var(--fs-md); font-weight: 500; cursor: pointer; }
+.sf-add-q { width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 46px; border: 1.5px dashed var(--line-strong, #CFCBC6); border-radius: 10px; background: var(--surface); color: var(--ink-2); font: inherit; font-size: var(--fs-md); font-weight: 500; cursor: pointer; }
 .sf-add-q svg { color: #2563EB; }
 .sf-add-q:hover, .sf-add-q[aria-expanded="true"] { border-color: #2563EB; color: #1D4ED8; background: #EFF6FF; }
 .sf-add-sec { display: inline-flex; align-items: center; gap: 6px; min-height: 46px; padding: 0 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
 .sf-add-sec:hover { color: var(--ink); background: var(--hover); }
-.sf-add-q:focus-visible, .sf-add-sec:focus-visible, .sf-add-pop button:focus-visible { outline: none; box-shadow: var(--focus); }
-.sf-add-pop { position: absolute; left: 0; right: 0; top: calc(100% + 6px); z-index: 20; padding: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 32px rgba(0,0,0,.14); }
+.sf-add-q:focus-visible, .sf-add-sec:focus-visible { outline: none; box-shadow: var(--focus); }
+.apm-pop.sf-add-pop { left: 0; width: auto; max-width: none; padding: 8px; }
+.apm-pop.sf-add-pop button { font-size: var(--fs-sm); }
+.apm-pop.sf-add-pop button:hover { background: color-mix(in srgb, var(--bar, #A8A29E) 9%, #fff); }
 .sf-add-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; }
-.sf-add-pop button { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border: 0; border-radius: 8px; background: none; font: inherit; font-size: var(--fs-sm); color: var(--ink); text-align: left; cursor: pointer; }
-.sf-add-pop button:hover { background: color-mix(in srgb, var(--bar, #A8A29E) 9%, #fff); }
 .sf-add-more { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
 @media (max-width: 640px) { .sf-add-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .sf-addbar { flex-wrap: wrap; } .sf-add-sec { flex: 1; justify-content: center; } }
 

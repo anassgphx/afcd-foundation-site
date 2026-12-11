@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from './api.ts';
-import { Avatar, Icon, Link, ago, navigate, useCan, useMe } from './ui.tsx';
+import { Avatar, Icon, Link, ago, navigate, useCan, useMe, siteLink } from './ui.tsx';
 import './account-menu.css';
 import './account.css';
 import './topbar.css';
@@ -206,7 +206,7 @@ export function UserMenu({ onLogout }: { onLogout: () => void }) {
         <div className="am-sep" role="separator" />
         {/* the public website opens in a new tab, so it stands apart from Studio's own pages */}
         <div className="am-foot">
-          {me.siteUrl && <a role="menuitem" tabIndex={-1} className="am-site" href={me.siteUrl} target="_blank" rel="noopener" onClick={() => close(false)}><Icon n="globe" /><span><b>View the website</b><small>{me.siteUrl.replace(/^https?:\/\//, '').replace(/\/$/, '')}</small></span><Icon n="ext" className="am-ext" aria-hidden="true" /><span className="sr-only"> (opens in a new tab)</span></a>}
+          {me.siteUrl && <a role="menuitem" tabIndex={-1} className="am-site" href={siteLink(me.siteUrl)} target="_blank" rel="noopener" onClick={() => close(false)}><Icon n="globe" /><span><b>View the website</b><small>{me.siteUrl.replace(/^https?:\/\//, '').replace(/\/$/, '')}</small></span><Icon n="ext" className="am-ext" aria-hidden="true" /><span className="sr-only"> (opens in a new tab)</span></a>}
           <button role="menuitem" tabIndex={-1} className="am-item am-danger" onClick={() => { close(false); onLogout(); }}><Icon n="logout" /><span>Sign out</span></button>
         </div>
       </div>

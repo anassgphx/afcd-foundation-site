@@ -4,7 +4,7 @@
 // Counts come from the server only: the review queue (items waiting on this user) and the Inbox unread total.
 import { useEffect, useRef, useState } from 'react';
 import { api } from './api.ts';
-import { Link, navigate, useCan, useMe } from './ui.tsx';
+import { Link, navigate, useCan, useMe, siteLink } from './ui.tsx';
 import { NavIcon } from './navIcons.tsx';
 import './sidebar.css';
 
@@ -160,7 +160,7 @@ export function Sidebar({ path, collapsed, onToggle, unread, onCloseMobile }: { 
     </nav>
 
     <div className="side-foot sb-foot">
-      <a href={me.siteUrl} target="_blank" rel="noopener" className="sb-foot-btn" title={collapsed ? 'View website (opens in a new tab)' : undefined}>
+      <a href={siteLink(me.siteUrl)} target="_blank" rel="noopener" className="sb-foot-btn" title={collapsed ? 'View website (opens in a new tab)' : undefined}>
         <NavIcon n="globe" /><span className="nav-text">View website</span><NavIcon n="ext" className="sb-ext" /><span className="sr-only"> (opens in a new tab)</span>
       </a>
       <button type="button" className="sb-toggle" onClick={onToggle} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} aria-pressed={collapsed}>

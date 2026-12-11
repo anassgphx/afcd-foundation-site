@@ -52,6 +52,9 @@ export async function usage(db: DB, ids: string[]): Promise<Record<string, Use[]
     for (const m of ids.filter((id) => JSON.stringify(r.items ?? null).includes(id))) add(m, { kind: 'Project', title: r.name, href: `/studio/projects/${r.id}`, where: 'Activity photos', live: false });
   for (const r of await db.select({ key: t.seoSettings.key, draft: t.seoSettings.draft }).from(t.seoSettings).where(like(t.seoSettings.key, 'settings:%')))
     for (const m of ids.filter((id) => JSON.stringify(r.draft ?? null).includes(id))) add(m, { kind: 'Settings', title: `Site settings: ${r.key.slice(9)}`, href: '/studio/settings', where: 'Logo or share image', live: false });
+  const [share] = await db.select({ p: t.seoSettings.published }).from(t.seoSettings).where(eq(t.seoSettings.key, 'seo:share'));
+  for (const [file, c] of Object.entries((share?.p as { pages?: Record<string, { mediaId: string | null }> } | null)?.pages ?? {}))
+    add(c.mediaId, { kind: 'SEO', title: file, href: '/studio/seo/share', where: 'Share image', live: true });
   // photos placed inside a story's text (drafts; the published versions are covered below)
   for (const r of await db.select({ id: t.articles.id, name: t.articles.title, body: t.articles.body }).from(t.articles))
     for (const m of ids.filter((id) => r.body.includes(`media:${id}`))) add(m, { kind: 'Story', title: r.name, href: `/studio/news/${r.id}`, where: 'In the story text', live: false });

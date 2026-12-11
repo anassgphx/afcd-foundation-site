@@ -13,6 +13,7 @@ import { eq, like } from 'drizzle-orm';
 import { z } from 'zod';
 import type { DB } from '../../db/client.ts';
 import type { Config } from '../../config.ts';
+import { generalOnPurpose, savedChoices } from './share.ts';
 import { seoSettings, users } from '../../db/schema.ts';
 import { AppError } from '../../http.ts';
 import { audit, type Actor } from '../../audit.ts';
@@ -272,7 +273,7 @@ export function pageChecklist(ctx: Ctx, p: PageScan, st: PageState) {
 
   // 15. Link previews
   if (!is404) {
-    fromAudit('og', 'social', 'Open Graph title, description and image', ['meta.og-missing'], 'All three present.', 'The build adds Open Graph tags; check the page’s title, description and share image.');
+    fromAudit('og', 'social', 'Open Graph title, description and image', ['meta.og-missing', 'meta.og-general'], 'All three present.', 'Give the page its own photo under SEO → Share images.');
     add({ id: 'twitter', group: 'social', label: 'X (Twitter) card', status: f.twitter ? 'pass' : 'info', detail: f.twitter ? `twitter:card “${f.twitter}”.` : 'No twitter:card; X falls back to Open Graph.', fix: 'Optional: add twitter:card “summary_large_image” to the page template.' });
   }
 
@@ -319,7 +320,7 @@ async function states(db: DB) {
   return new Map(rows.map((r) => [r.key.slice(7), { ...EMPTY, ...(r.p as Partial<PageState> ?? {}) } as PageState]));
 }
 async function context(db: DB, cfg: Config, all: Map<string, PageState>): Promise<Ctx> {
-  const a = runBuildAudit(cfg.siteRoot, new Date(), await siteUrl(db));
+  const a = runBuildAudit(cfg.siteRoot, new Date(), await siteUrl(db), generalOnPurpose(await savedChoices(db)));
   const robots = existsSync(resolve(cfg.siteRoot, 'robots.txt')) ? readFileSync(resolve(cfg.siteRoot, 'robots.txt'), 'utf8') : '';
   const focusOf = new Map<string, string[]>();
   for (const [file, s] of all) if (s.keyphrase.trim()) { const k = norm(s.keyphrase); focusOf.set(k, [...(focusOf.get(k) ?? []), file]); }

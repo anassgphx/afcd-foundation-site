@@ -10,6 +10,7 @@ import { DataTable, EmptyState, FilterTabs, ListToolbar, type Column } from '../
 import { MasterOverview, SearchConsoleView } from './SeoPro.tsx';
 import { AnalyticsView, Integrations } from './SeoGoogle.tsx';
 import { OnPageList, OnPagePage } from './SeoOnPage.tsx';
+import { ShareImages } from './SeoShare.tsx';
 
 type Owner = { kind: string; id?: string; label: string };
 const EDIT: Record<string, (o: Owner) => string | null> = {
@@ -29,16 +30,16 @@ export function SeoPage() {
 }
 
 // ---------------------------------------------------------------- SEO Intelligence workspace
-type Tab = 'overview' | 'audit' | 'onpage' | 'issues' | 'indexability' | 'links' | 'schema' | 'redirects' | 'pages' | 'search-console' | 'analytics' | 'integrations';
+type Tab = 'overview' | 'audit' | 'onpage' | 'issues' | 'indexability' | 'links' | 'schema' | 'redirects' | 'pages' | 'share' | 'search-console' | 'analytics' | 'integrations';
 // workspaces grouped by job: diagnose (Studio's checks), measure (Google), optimize (what Studio publishes), settings
 const GROUPS: [string, [Tab, string][]][] = [
   ['', [['overview', 'Overview']]],
   ['Diagnose', [['audit', 'Site audit'], ['onpage', 'On-page'], ['issues', 'Issues'], ['indexability', 'Indexability'], ['links', 'Links']]],
-  ['Optimize', [['schema', 'Structured data'], ['redirects', 'Redirects'], ['pages', 'Page settings']]],
+  ['Optimize', [['share', 'Share images'], ['schema', 'Structured data'], ['redirects', 'Redirects'], ['pages', 'Page settings']]],
   ['Google', [['search-console', 'Search Console'], ['analytics', 'Analytics'], ['integrations', 'Integrations']]],
 ];
 const TABS: [Tab, string][] = GROUPS.flatMap(([, t]) => t);
-const NO_AUDIT: Tab[] = ['search-console', 'analytics', 'integrations', 'redirects', 'onpage'];
+const NO_AUDIT: Tab[] = ['search-console', 'analytics', 'integrations', 'redirects', 'onpage', 'share'];
 export type Sev = 'critical' | 'high' | 'medium' | 'low' | 'info';
 type Rule = { code: string; severity: Sev; category: string; kind: 'standard' | 'heuristic'; title: string; why: string; fix: string };
 export type Issue = { id: string; code: string; file: string; severity: Sev; category: string; evidence: string[]; status: 'open' | 'reviewed' | 'resolved'; firstSeen: string; lastSeen: string; resolvedAt: string | null; note: string; reviewer: string | null; rule: Rule | null; owner: Owner };
@@ -68,6 +69,7 @@ function SeoHome({ tab, page }: { tab: Tab; page?: string }) {
       {tabs.map(([k, l]) => <Link key={k} to={k === 'overview' ? '/studio/seo' : `/studio/seo/${k}`} className={tab === k ? 'on' : ''} aria-current={tab === k ? 'page' : undefined}>{l}</Link>)}</div>)}</nav>
     {a && !NO_AUDIT.includes(tab) && tab !== 'overview' && <div className="seo-kind"><span className="seo-kind-tag">Build audit</span><span>{ago(a.at)} · {v2 && !a.production ? 'preview build, noindex on purpose' : 'production build'} · Studio’s checks, not Google’s view</span></div>}
     {tab === 'onpage' ? (page ? <OnPagePage key={page} file={page} /> : <OnPageList />)
+      : tab === 'share' ? <ShareImages />
       : tab === 'redirects' ? <Redirects />
       : tab === 'search-console' ? <SearchConsoleView />
       : tab === 'analytics' ? <AnalyticsView />

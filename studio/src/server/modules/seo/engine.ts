@@ -72,6 +72,7 @@ const R: Record<string, Omit<Finding, 'file' | 'evidence'>> = {
   'link.orphan': { code: 'link.orphan', severity: 'medium', category: 'linking', kind: 'heuristic', title: 'No other page links here', why: 'Pages without internal links are hard for visitors and crawlers to find.', fix: 'Link to it from a related page (its pillar, project or listing).' },
   'site.preview-build': { code: 'site.preview-build', severity: 'info', category: 'technical', kind: 'standard', title: 'Preview build: every page is noindex', why: 'Preview builds are kept out of search on purpose. This audit cannot judge indexability for the public site.', fix: 'Production builds (npm run build:production) are indexable; audit the public site after deployment.' },
 };
+R['meta.og-general'] = { code: 'meta.og-general', severity: 'low', category: 'metadata', kind: 'heuristic', title: 'Shares the general picture', why: 'On WhatsApp, Facebook or LinkedIn this link looks like every other AFCD link.', fix: 'Choose its own photo under SEO → Share images, or keep the general picture there.' };
 R['link.via-redirect'] = { code: 'link.via-redirect', severity: 'low', category: 'linking', kind: 'standard', title: 'Links to a redirected address', why: 'Visitors and search engines take an extra hop through the redirect page before reaching the content.', fix: 'Point the link straight at the new page.' };
 export const RULES = R;
 /** HTML helpers shared with the on-page checklist (onpage.ts). */
@@ -106,7 +107,7 @@ function scanPage(root: string, file: string, pageUrl: (f: string) => string) {
 
 /** Runs the build audit over every built page in `root`. */
 /** `site` is the canonical address pages should declare (Settings → General; afcdfoundation.org by default). */
-export function runBuildAudit(root: string, now = new Date(), site = DEFAULT_SITE): BuildAudit {
+export function runBuildAudit(root: string, now = new Date(), site = DEFAULT_SITE, generalOk: Set<string> = new Set()): BuildAudit {
   const pageUrl = pageUrlFor(site);
   const all = readdirSync(root).filter((f) => /^[a-z0-9][a-z0-9-]*\.html$/.test(f)).sort();
   // redirect pages are not content: list them separately and leave them out of the page checks
@@ -129,6 +130,8 @@ export function runBuildAudit(root: string, now = new Date(), site = DEFAULT_SIT
   const nav = (() => { const first = scanned[0]?.html ?? ''; const chrome = (first.match(/<header[\s\S]*?<\/header>/i)?.[0] ?? '') + (first.match(/<footer[\s\S]*?<\/footer>/i)?.[0] ?? '');
     return new Set([...chrome.matchAll(/\shref="([^"#?]+)/gi)].map((m) => linkTarget(m[1])).filter((h) => /\.html$/.test(h))); })();
 
+  // the picture pages share when they have none of their own: the error page never gets one, so it shows which it is
+  const general = byFile.get('404.html')?.og.image || scanned.map((s) => s.scan.og.image).find((x) => /\/og-default\.jpg$/.test(x)) || '';
   const findings: Finding[] = [];
   const add = (code: string, file: string, evidence: string[] = [], over: Partial<Finding> = {}) => findings.push({ ...R[code], ...over, file, evidence });
   if (!production) add('site.preview-build', 'robots.txt', ['robots.txt: Disallow: /', 'Every page has <meta name="robots" content="noindex, nofollow">']);
@@ -157,6 +160,7 @@ export function runBuildAudit(root: string, now = new Date(), site = DEFAULT_SIT
     if (p.title.length > 70) add('meta.title-long', p.file, [`${p.title.length} characters: “${clip(p.title, 80)}”`]);
     const ogMissing = [!p.og.title && 'og:title', !p.og.description && 'og:description', !p.og.image && 'og:image'].filter(Boolean) as string[];
     if (ogMissing.length && !is404) add('meta.og-missing', p.file, ogMissing.map((x) => `Missing ${x}`));
+    if (!is404 && general && p.og.image === general && !generalOk.has(p.file)) add('meta.og-general', p.file);
     if (!is404) {
       if (!p.h1.length) add('content.h1-missing', p.file);
       if (p.h1.length > 1) add('content.h1-many', p.file, p.h1.map((h) => `h1: ${h}`));
@@ -216,7 +220,7 @@ export const CHECKS: CheckDef[] = [
   { id: 'indexable', group: 'advanced', label: 'Search engines may index it', codes: ['tech.noindex'], pass: (p) => /noindex/i.test(p.robots) ? 'Preview build: noindex on purpose' : 'No noindex' },
   { id: 'canonical', group: 'advanced', label: 'Canonical link', codes: ['tech.canonical-missing', 'tech.canonical-mismatch'], pass: (p) => p.canonical, skip404: true },
   { id: 'sitemap', group: 'advanced', label: 'Listed in the sitemap', codes: ['tech.not-in-sitemap'], pass: () => 'sitemap.xml lists it', skip404: true },
-  { id: 'og', group: 'advanced', label: 'Link preview (Open Graph)', codes: ['meta.og-missing'], pass: () => 'Title, description and image', skip404: true },
+  { id: 'og', group: 'advanced', label: 'Link preview (Open Graph)', codes: ['meta.og-missing', 'meta.og-general'], pass: () => 'Title, description and image', skip404: true },
   { id: 'schema', group: 'advanced', label: 'Structured data', codes: ['schema.invalid', 'schema.org-missing', 'schema.article-suggest'], pass: (p) => p.schema.types.length ? p.schema.types.join(', ') : 'None needed on this page' },
   { id: 'escaping', group: 'advanced', label: 'Text in search results', codes: ['tech.double-escaped'], pass: () => 'Nothing escaped twice' },
   { id: 'placeholder', group: 'content', label: 'No sample or placeholder text', codes: ['content.placeholder'], pass: () => 'None found', skip404: true },

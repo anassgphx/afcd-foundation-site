@@ -88,14 +88,41 @@
   .sb .on .sb-kbd { display: none; }
 }
 
-/* an open group: its name becomes a small grey heading, and each page under it has its own icon, with no indent line */
-.sb:not(.sb-rail) .sb-sub:not([hidden]) { margin: 0 0 8px; padding-left: 0; border-left: 0; gap: 2px; }
-.sb:not(.sb-rail) .sb-row.sb-cap { height: 30px; margin-top: 6px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
-.sb:not(.sb-rail) .sb-row.sb-cap > svg:first-child { display: none; }
-.sb:not(.sb-rail) .sb-row.sb-cap:hover { background: none; color: var(--ink); }
-@media (min-width: 861px) { .sb:not(.sb-rail) .sb-item { height: 38px; font-size: 13.5px; } }
-.sb:not(.sb-rail) .sb-item { gap: 11px; }
-.sb:not(.sb-rail) .sb-item svg { flex: none; width: 17px; height: 17px; color: var(--ink-2); }
-.sb:not(.sb-rail) .sb-item.on svg { color: var(--ink); }
-.sb:not(.sb-rail) .sb-item .sb-count { background: #E8E6E3; color: var(--ink); }
-.sb:not(.sb-rail) .sb-item.on .sb-count { background: var(--accent); color: var(--accent-ink); }
+/* ---------- full sidebar (not the icon bar): groups are section headings, pages are icon rows.
+   Open or closed, a group looks the same: a small heading with a chevron, so the menu never changes shape. */
+.sb:not(.sb-rail) .sb-nav { gap: 1px; padding: 10px 10px 14px; }
+.sb:not(.sb-rail) .sb-group { display: flex; flex-direction: column; }
+.sb:not(.sb-rail) .sb-nav > a + .sb-group { margin-top: 9px; padding-top: 9px; border-top: 1px solid var(--line); }
+.sb:not(.sb-rail) .sb-group + .sb-group { margin-top: 2px; }
+.sb:not(.sb-rail) .sb-row.sb-grp { height: 32px; gap: 8px; padding: 0 10px; border-radius: 8px; font-size: 12.5px; font-weight: 600; letter-spacing: .005em; color: var(--muted); }
+.sb:not(.sb-rail) .sb-row.sb-grp > svg:first-child { display: none; }
+.sb:not(.sb-rail) .sb-row.sb-grp:hover { background: var(--sb-hover); color: var(--ink); }
+.sb:not(.sb-rail) .sb-row.sb-grp.has { color: var(--ink); }
+.sb:not(.sb-rail) .sb-row.sb-grp .sb-chev { width: 13px; height: 13px; color: var(--faint); }
+.sb:not(.sb-rail) .sb-row.sb-grp:hover .sb-chev { color: var(--ink); }
+.sb:not(.sb-rail) .sb-row.sb-grp .sb-count { order: 0; background: #E8E6E3; color: var(--ink); }
+
+/* pages: one height and one icon size everywhere; the open group's pages slide in gently */
+.sb:not(.sb-rail) .sb-sub:not([hidden]) { margin: 1px 0 6px; padding-left: 0; border-left: 0; gap: 1px; animation: sb-in .18s ease-out both; }
+@keyframes sb-in { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
+.sb:not(.sb-rail) :is(.sb-nav > .sb-row, .sb-item) { position: relative; height: 36px; gap: 11px; padding: 0 10px; border-radius: 8px; font-size: 13.5px; font-weight: 500; color: var(--ink-2); }
+.sb:not(.sb-rail) :is(.sb-nav > .sb-row, .sb-item) svg { flex: none; width: 16px; height: 16px; color: var(--muted); transition: color .15s; }
+.sb:not(.sb-rail) :is(.sb-nav > .sb-row, .sb-item):hover svg { color: var(--ink); }
+
+/* the current page: a soft fill and a short black bar at the left edge, never a box */
+.sb:not(.sb-rail) :is(.sb-nav > .sb-row, .sb-item).on { background: var(--sb-active); color: var(--ink); font-weight: 600; }
+.sb:not(.sb-rail) :is(.sb-nav > .sb-row, .sb-item).on svg { color: var(--ink); }
+.sb:not(.sb-rail) :is(.sb-nav > .sb-row, .sb-item).on::before { content: ''; position: absolute; left: 0; top: 9px; bottom: 9px; width: 3px; border-radius: 0 3px 3px 0; background: var(--ink); }
+
+/* counts: quiet grey, black on the current page */
+.sb:not(.sb-rail) .sb-item .sb-count, .sb:not(.sb-rail) .sb-nav > .sb-row .sb-count { background: #E8E6E3; color: var(--ink); }
+.sb:not(.sb-rail) :is(.sb-nav > .sb-row, .sb-item).on .sb-count { background: var(--accent); color: var(--accent-ink); }
+
+/* keyboard focus: a clear ring only when moving with the keyboard (a click never draws a box) */
+.sb :where(a, button):focus-visible { box-shadow: none; outline: 2px solid var(--ink); outline-offset: -2px; }
+
+@media (max-width: 860px) {
+  .shell .sb:not(.sb-rail) .sb-row.sb-grp { height: 40px; font-size: 14px; }
+  .shell .sb:not(.sb-rail) :is(.sb-nav > .sb-row, .sb-item) { height: 44px; font-size: 15px; }
+}
+@media (prefers-reduced-motion: reduce) { .sb .sb-sub { animation: none !important; } }

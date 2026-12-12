@@ -134,7 +134,7 @@ export function Sidebar({ path, collapsed, onToggle, unread, onCloseMobile }: { 
     if (g.items.length === 1) return line(g.items[0], 'sb-row', g.items[0].icon, rail);
     const isOpen = open === g.group; const id = `sb-${g.group}`; const sum = g.items.reduce((n, i) => n + count(i).n, 0);
     return <div className="sb-group" key={g.group}>
-      <button type="button" className={`sb-row${g.group === here ? ' has' : ''}${isOpen && !rail ? ' sb-cap' : ''}`} aria-expanded={isOpen} aria-controls={id} aria-label={rail ? g.group : undefined} title={rail ? g.group : undefined}
+      <button type="button" className={`sb-row sb-grp${g.group === here ? ' has' : ''}`} aria-expanded={isOpen} aria-controls={id} aria-label={rail ? g.group : undefined} title={rail ? g.group : undefined}
         onClick={(e) => { if (rail) setFlyTop(Math.max(8, Math.min(e.currentTarget.getBoundingClientRect().top - 8, innerHeight - (g.items.length * 37 + 64)))); setOpen(isOpen ? null : g.group); }}>
         <NavIcon n={g.icon} />{!rail && <span className="sb-text">{g.group}</span>}{(rail || !isOpen) && bubble(sum, 'waiting')}{!rail && <NavIcon n="chevRight" className="sb-chev" />}
       </button>

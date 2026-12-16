@@ -46,6 +46,15 @@ export function Empty({ icon, tone = 'neutral', title, children, action }: { ico
   return <section className="card apk-empty"><span className={`apo-ico apo-t-${tone}`}><Icon n={icon} /></span><div><b>{title}</b>{children && <p>{children}</p>}</div>{action}</section>;
 }
 
+/** The one thing that needs attention on a page: a tinted strip with an icon, a line in bold, a sentence, one action. */
+export function Attention({ tone, icon, title, children, action }: { tone: Tone; icon: string; title: ReactNode; children?: ReactNode; action?: ReactNode }) {
+  return <div className={`cw-next apo-t-${tone}`} role="status">
+    <span className="cw-next-i" aria-hidden="true"><Icon n={icon} /></span>
+    <span className="cw-next-t"><b>{title}</b>{children && <span>{children}</span>}</span>
+    {action}
+  </div>;
+}
+
 /** A status badge's colour (stages.ts) as a kit tone. */
 const BADGE_TONE: Record<string, Tone> = { blue: 'info', amber: 'warn', green: 'ok', red: 'bad', teal: 'teal', violet: 'violet', neutral: 'neutral', dark: 'neutral' };
 export const toneOf = (badgeTone: string | undefined): Tone => BADGE_TONE[badgeTone ?? ''] ?? 'neutral';

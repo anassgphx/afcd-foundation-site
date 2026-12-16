@@ -7,6 +7,7 @@ import { Link } from '../ui.tsx';
 import { Loading } from '../pages/Dashboard.tsx';
 import { CallBadge } from './shared.tsx';
 import { programsReport } from './reports.ts';
+import './apply.css';
 import './analytics.css';
 import './program-analytics.css';
 import { ChartSwitch, Pie, SERIES, colourOf } from './Pie.tsx';
@@ -55,16 +56,16 @@ export function ProgramAnalyticsPage() {
   const maxTown = Math.max(1, ...d.towns.map((x) => x.n));
   const langTotal = Object.values(d.byLang).reduce((a, b) => a + b, 0);
   return <>
-    <div className="page-h"><div><h1>Analytics across programs</h1><p>Every call’s applications side by side, grouped by program. Counts only: nobody is listed here.</p></div></div>
-    <section className="card pa-bar">
-      <div className="rs-seg" role="radiogroup" aria-label="Period" onKeyDown={radioKeys}>{([['all', 'All time'], ['year', 'This year'], ['12m', 'Last 12 months'], ['custom', 'Dates…']] as const).map(([k, l]) =>
+    <div className="page-h pa-head"><div><small className="apo2-eyebrow">Applications</small><h1>Analytics</h1><p>Every call side by side, grouped by program. Counts only: nobody is named here.</p></div>
+      <div className="pa-head-r">
+        <div className="rs-seg" role="radiogroup" aria-label="Period" onKeyDown={radioKeys}>{([['all', 'All time'], ['year', 'This year'], ['12m', 'Last 12 months'], ['custom', 'Dates…']] as const).map(([k, l]) =>
         <button key={k} type="button" role="radio" aria-checked={range === k} tabIndex={radioTab(range === k)} className={range === k ? 'on' : ''} onClick={() => setRange(k)}>{l}</button>)}</div>
+        <button type="button" className="btn" onClick={() => d && programsReport(d, range === 'all' ? 'All time' : range === 'year' ? `This year (since 1 January ${new Date().getFullYear()})` : range === '12m' ? 'The last 12 months' : `From ${from || 'the start'} to ${to || 'today'}`, LANG)}>Report (PDF)</button></div></div>
+    <div className="pa-opts">
       {range === 'custom' && <><label className="pa-date">From <input className="input" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
         <label className="pa-date">to <input className="input" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label></>}
-      <span className="an-sp" />
       <label className="ap-check"><input type="checkbox" checked={archived} onChange={(e) => setArchived(e.target.checked)} />Include archived calls</label>
-      <button type="button" className="btn btn-sm" onClick={() => d && programsReport(d, range === 'all' ? 'All time' : range === 'year' ? `This year (since 1 January ${new Date().getFullYear()})` : range === '12m' ? 'The last 12 months' : `From ${from || 'the start'} to ${to || 'today'}`, LANG)}>Report (PDF)</button>
-    </section>
+    </div>
 
     <div className="pa-kpis"><Stats label="Totals" items={[
       { label: 'Applications', n: t.applications, sub: `across ${t.calls} call${t.calls === 1 ? '' : 's'}`, tone: 'info', icon: 'inbox' },
@@ -75,28 +76,32 @@ export function ProgramAnalyticsPage() {
     ]} />
     </div>
 
-    {intake && intake.length > 0 && <section className="card an-card"><header><h3>Calls taking applications</h3><small>Applications against each call’s target, and where the pace leads by the deadline</small></header>
-      <ul className="pa-in">{intake.map((c) => { const scale = Math.max(1, c.target ?? 0, c.forecast ?? 0, c.total); const st = ISTATE[c.state]; const days = c.daysLeft === null ? null : Math.ceil(c.daysLeft);
-        return <li key={c.id}><Link to={`/studio/apply/calls/${c.id}/analytics`} className="pa-in-name"><b>{c.title}</b><small>{c.program} · <span className="mono">{c.reference}</span></small></Link>
-          <span className="pa-in-bar" role="img" aria-label={`${c.total} applications${c.target ? ` of ${c.target}` : ''}${c.forecast !== null ? `, forecast ${c.forecast}` : ''}`}>
-            {c.forecast !== null && c.forecast > c.total && <span className="mo-fc" style={{ width: `${(c.forecast / scale) * 100}%` }} />}
-            <span className={`mo-now ${st[1]}`} style={{ width: `${(c.total / scale) * 100}%` }} />{c.target ? <i className="mo-target" style={{ left: `${(c.target / scale) * 100}%` }} /> : null}</span>
-          <span className="pa-in-n"><b>{c.total}</b>{c.target ? <small> / {c.target}</small> : null}</span>
-          <span className={`mo-state ${st[1]}`}>{c.status === 'scheduled' ? 'Opens soon' : st[0]}</span>
-          <small className="pa-in-d">{c.status === 'scheduled' ? '' : days === null ? 'No deadline' : `${days} day${days === 1 ? '' : 's'} left · ${c.pace} a day`}</small></li>; })}</ul>
-      <p className="an-note">Set a call’s target in its Analytics tab (Target & alerts). Hatched: forecast at the deadline.</p></section>}
+    <div className="pa-two">
+      {intake && intake.length > 0 && <section className="card an-card"><header><h3>Open calls against their target</h3><small>Solid: received so far. Hatched: forecast by the deadline. Line: target.</small></header>
+        <ul className="pa-in2">{intake.map((c) => {
+          const soon = c.status === 'scheduled'; const st = ISTATE[c.state]; const days = c.daysLeft === null ? null : Math.ceil(c.daysLeft);
+          const scale = Math.max(1, c.target ?? 0, c.forecast ?? 0, c.total) * 1.08;
+          const line = soon ? (c.target ? `Target ${c.target}` : 'No target set') : [`${c.total} received`, c.open && c.forecast !== null ? `forecast ${c.forecast}` : '', c.target ? `target ${c.target}` : '',
+            !c.open ? 'closed' : days === null ? 'no deadline' : `${days} day${days === 1 ? '' : 's'} left`].filter(Boolean).join(' · ');
+          return <li key={c.id}><div className="pa-in2-h"><Link to={`/studio/apply/calls/${c.id}/analytics`}>{c.title}</Link><span className={`pa-in2-st ${soon ? 'mo-none' : st[1]}`}>{soon ? 'Opens soon' : st[0]}</span></div>
+            <span className="pa-in2-bar" role="img" aria-label={`${c.title}: ${line}`}>
+              {!soon && c.open && c.forecast !== null && c.forecast > c.total && <span className="pa-fc" style={{ width: `${(c.forecast / scale) * 100}%` }} />}
+              {!soon && c.total > 0 && <span className="pa-got" style={{ width: `${(c.total / scale) * 100}%` }} />}
+              {c.target ? <i className={`pa-tg ${soon ? 'mo-none' : st[1]}`} style={{ left: `${(c.target / scale) * 100}%` }} /> : null}</span>
+            <small>{line}</small></li>; })}</ul>
+        <p className="an-note">Set a call’s target in its Analytics tab (Target &amp; alerts).</p></section>}
+      <section className="card an-card"><header><h3>Applications per month</h3><small>Morocco time</small></header>
+        {!d.months.length ? <p className="muted">No application in this period.</p> : (() => {
+          const rows = d.months.map((m) => ({ m, n: Object.values(m.byProgram).reduce((a, b) => a + b, 0) })); const peak = Math.max(1, ...rows.map((r) => r.n));
+          return <div className="pa-mo" role="img" aria-label={rows.map((r) => `${MONTH(r.m.month)}: ${r.n}`).join(', ')}>{rows.map(({ m, n }) =>
+            <div key={m.month} className="pa-mo-c" title={[`${MONTH(m.month)}: ${n}`, ...d.programs.filter((p) => m.byProgram[p.key]).map((p) => `${p.name}: ${m.byProgram[p.key]}`)].join('\n')}>
+              <small className="pa-mo-v">{n || ''}</small><i className={n === peak ? 'pk' : ''} style={{ height: `${Math.max(2, (n / peak) * 160)}px` }} /><small>{MONTH(m.month)}</small></div>)}</div>; })()}
+      </section>
+    </div>
 
     <section className="card an-card"><header><h3>By program</h3><small>Click a program to see its calls</small></header>
       {!d.programs.length ? <p className="muted">No calls in this period.</p> : <div className="sb-scroll"><table className="pa-t"><thead><tr><th>Program</th><th className="r">Calls</th><th className="r">Applications</th><th className="r">Per place</th><th className="r">Eligible</th><th className="r">Selected</th><th className="r">Acceptance</th><th className="r">Mean score</th></tr></thead>
         <tbody>{d.programs.map((p) => <ProgRow key={p.key} p={p} colour={colour.get(p.key)!} open={open === p.key} onToggle={() => setOpen(open === p.key ? null : p.key)} />)}</tbody></table></div>}
-    </section>
-
-    <section className="card an-card"><header><h3>Applications per month</h3><small>Morocco time, by program</small></header>
-      {!d.months.length ? <p className="muted">No application in this period.</p> : <>
-        <div className="pa-months" role="img" aria-label="Applications per month by program">{d.months.map((m) => { const tot = Object.values(m.byProgram).reduce((a, b) => a + b, 0); return <div key={m.month} className="pa-col" title={`${MONTH(m.month)}: ${tot}`}>
-          <div className="pa-stack" style={{ height: `${(tot / maxMonth) * 100}%` }}>{d.programs.filter((p) => m.byProgram[p.key]).map((p) => <i key={p.key} style={{ flexGrow: m.byProgram[p.key], background: colour.get(p.key) }} title={`${p.name}: ${m.byProgram[p.key]}`} />)}</div>
-          <small>{MONTH(m.month)}</small></div>; })}</div>
-        <ul className="pa-legend">{d.programs.filter((p) => p.applications).map((p) => <li key={p.key}><i style={{ background: colour.get(p.key) }} />{p.name}</li>)}</ul></>}
     </section>
 
     <div className="an-grid">

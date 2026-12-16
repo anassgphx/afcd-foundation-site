@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Icon } from '../ui.tsx';
 import type { Answers, Field, FieldType, FormDef, Issue, Lang } from '../../server/modules/apply/engine.ts';
-import { FIELD_TYPES, allFields, analyze, brokenRuleIds, evaluate, optionLabel, rulesUsing, t, validate } from '../../server/modules/apply/engine.ts';
+import { FIELD_TYPES, allFields, analyze, brokenRuleIds, estimateMinutes, evaluate, optionLabel, rulesUsing, t, validate } from '../../server/modules/apply/engine.ts';
 import { FieldView, type Lng } from './FieldView.tsx';
 import { FieldInspector, PageInspector, RuleInspector, SettingsInspector, findField, ruleSummary, slugId, type Sel } from './Inspector.tsx';
 import { SimpleEditor, newField } from './SimpleForm.tsx';
@@ -222,8 +222,14 @@ export function Builder({ initial, rev: rev0, locked, kept, reserved, title, sub
 
     {view === 'simple' ? (mode === 'translate' ? <Translate d={d} change={change} lang={lang} setLang={setLang} /> : mode === 'test'
       ? <div className="sf-preview-wrap"><div className="fb-sheet"><TestRun key={JSON.stringify(d)} d={d} lang={lang} /></div></div>
-      : <SimpleEditor d={d} change={change} locked={locked} kept={kept} reserved={reserved} onLocked={setKeepId} sel={sel} setSel={setSel} issues={issues} ruled={new Set([...shownByRule, ...hiddenByRule])}
-          onAdvanced={(s) => { setSel(s); setMode('edit'); setView('advanced'); }} />) :
+      : <div className="fb-simple">
+        <StepsRail d={d} sel={sel} onPick={(id) => { setSel({ kind: 'page', id }); document.getElementById(`sf-sec-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}
+          onAdd={() => { addPage(); setTimeout(() => document.querySelector('.sf-section:last-of-type')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60); }} />
+        <SimpleEditor d={d} change={change} locked={locked} kept={kept} reserved={reserved} onLocked={setKeepId} sel={sel} setSel={setSel} issues={issues} ruled={new Set([...shownByRule, ...hiddenByRule])}
+          onAdvanced={(s) => { setSel(s); setMode('edit'); setView('advanced'); }} />
+        <QuestionPanel d={d} field={selField} ruled={shownByRule.has(selField?.id ?? '') || hiddenByRule.has(selField?.id ?? '')}
+          onTranslate={(l) => { setLang(l); setMode('translate'); }} onMore={() => { setMode('edit'); setView('advanced'); }} />
+      </div>) :
     <div className="fb-body">
       <nav className="fb-nav" aria-label="Pages, questions and rules">
         <div className="fb-nav-h"><b>Pages</b><button type="button" className="btn btn-ghost btn-sm" onClick={addPage}><Icon n="plus" />Page</button></div>
@@ -345,3 +351,46 @@ const show = (v: unknown, f: Field, lang: Lng) => {
   if (Array.isArray(v)) return v.map((x) => typeof x === 'string' ? opt(x) : (x as { name: string }).name).join(', ');
   return typeof v === 'string' && f.config?.options ? opt(v) : String(v);
 };
+
+const LNAME: Record<string, string> = { en: 'English', fr: 'French', ar: 'Arabic' };
+const asked = (p: FormDef['pages'][number]) => p.fields.filter((f) => f.type !== 'statement').length;
+
+/** Left of the form (the design's step list): each step with its number of questions, the time the form takes, add a step. */
+function StepsRail({ d, sel, onPick, onAdd }: { d: FormDef; sel: Sel; onPick: (id: string) => void; onAdd: () => void }) {
+  const at = sel?.kind === 'page' ? sel.id : sel?.kind === 'field' ? d.pages.find((p) => p.fields.some((f) => f.id === sel.id))?.id : undefined;
+  const mins = estimateMinutes(d);
+  return <nav className="fb-rail fb-steps" aria-label="Form steps">
+    <small className="fb-rail-h">{d.pages.length} step{d.pages.length === 1 ? '' : 's'} · about {mins} minute{mins === 1 ? '' : 's'}</small>
+    <ol>{d.pages.map((p, i) => { const n = asked(p); return <li key={p.id}><button type="button" className={at === p.id ? 'on' : ''} aria-current={at === p.id ? 'step' : undefined} onClick={() => onPick(p.id)}>
+      <span className="fb-step-n">{i + 1}</span><span className="fb-step-t">{t(p.title) || `Step ${i + 1}`}</span><span className="fb-step-c">{n}</span></button></li>; })}</ol>
+    <button type="button" className="btn btn-sm fb-step-add" onClick={onAdd}><Icon n="plus" />Add a step</button>
+  </nav>;
+}
+
+/** Right of the form (the design's "Selected question"): what the question is, whether it is required or ruled, and which
+ *  languages it still misses, with the way to the translation view and to its logic. Without a selection: the whole form. */
+function QuestionPanel({ d, field: f, ruled, onTranslate, onMore }: { d: FormDef; field: Field | null; ruled: boolean; onTranslate: (l: Lng) => void; onMore: () => void }) {
+  const langs = d.settings.languages as Lng[];
+  if (!f) {
+    const qs = allFields(d).filter((x) => x.type !== 'statement');
+    const gaps = langs.filter((l) => l !== 'en').map((l) => [l, qs.filter((x) => !x.label[l]?.trim()).length] as const).filter(([, n]) => n > 0);
+    return <aside className="fb-rail fb-qp" aria-label="About the form">
+      <h2>This form</h2>
+      <p className="muted">{qs.length} question{qs.length === 1 ? '' : 's'} in {d.pages.length} step{d.pages.length === 1 ? '' : 's'}, in {langs.map((l) => LNAME[l]).join(', ')}.</p>
+      {gaps.length ? <div className="fb-qp-gap"><b>Translations missing</b>{gaps.map(([l, n]) => <button key={l} type="button" className="fb-qp-lang miss" onClick={() => onTranslate(l)}>{LNAME[l]} · {n} question{n === 1 ? '' : 's'}</button>)}</div>
+        : langs.length > 1 ? <p className="fb-qp-ok"><Icon n="check" width={13} height={13} />Every question is translated.</p> : null}
+      <p className="muted fb-qp-tip">Select a question to see its details here.</p>
+    </aside>;
+  }
+  const miss = langs.filter((l) => !f.label[l]?.trim());
+  return <aside className="fb-rail fb-qp" aria-label="Selected question">
+    <h2>Selected question</h2>
+    <b className="fb-qp-q">{t(f.label) || (f.type === 'statement' ? 'Text block' : 'Untitled question')}</b>
+    <div className="fb-qp-tags"><span>{FIELD_TYPES[f.type]?.label ?? f.type}</span>{f.type !== 'statement' && <span className={f.required ? 'req' : ''}>{f.required ? 'Required' : 'Optional'}</span>}
+      {ruled && <span>Shown or hidden by a rule</span>}{f.private && <span>Sensitive</span>}</div>
+    {langs.length > 1 && <div className="fb-qp-langs"><small>Languages</small>{langs.map((l) => <button key={l} type="button" className={`fb-qp-lang${miss.includes(l) ? ' miss' : ''}`} disabled={l === 'en'} onClick={() => onTranslate(l)}>
+      {miss.includes(l) ? '' : '✓ '}{LNAME[l]}{miss.includes(l) ? ' missing' : ''}</button>)}</div>}
+    <button type="button" className="btn btn-sm" onClick={onMore}>Logic and more settings</button>
+    <small className="muted">Edit the wording and answers on the card itself.</small>
+  </aside>;
+}

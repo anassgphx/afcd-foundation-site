@@ -4,14 +4,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, post, put, ApiError } from '../api.ts';
 import { radioKeys, radioTab } from '../focus.ts';
-import { Icon, Link, Modal, fmtDate, useCan, useToast } from '../ui.tsx';
+import { Icon, Link, Modal, ago, fmtDate, useCan, useToast } from '../ui.tsx';
 import { Loading } from '../pages/Dashboard.tsx';
 import type { Answers, Field, FormDef } from '../../server/modules/apply/engine.ts';
 import { FIELD_TYPES, evaluate, optionLabel, t } from '../../server/modules/apply/engine.ts';
 import { APP_STATUS, EligBadge } from './Submissions.tsx';
 import './evaluation.css';
 import { StatusBadge } from './badges.tsx';
-import { ChipTitle, Empty, Stats, type Tone } from './kit.tsx';
+import { Attention, ChipTitle, Empty, Stats, type Tone } from './kit.tsx';
 
 type Criterion = { id: string; label: string; description?: string; weight: number; min: number; max: number; commentRequired?: boolean };
 type Settings = { mode: 'single' | 'double' | 'committee' | 'panel' | 'consensus'; reviewersPerApplication: number; blind: boolean; disagreementPoints: number };
@@ -28,39 +28,84 @@ export function CallPicker({ value, onChange, withSubmissions = true }: { value:
 /** A call's Reviews tab: who reviews what and how far they are, and the scoring rubric. */
 export function CallReviews({ callId }: { callId: string }) {
   const [tab, setTab] = useState(() => { const q = new URLSearchParams(location.search).get('tab'); return q === 'rubric' || q === 'ranking' ? q : 'progress'; });
-  return <section className="card ev-card">
+  // whether reviewers can score yet: the rubric must be published; how many applications already wait for it
+  const [state, setState] = useState<{ published: boolean; waiting: number } | null>(null);
+  const check = useCallback(() => Promise.all([api(`/apply/calls/${callId}/rubric`), api<Prog>(`/apply/calls/${callId}/evaluation`).catch(() => null)])
+    .then(([r, p]) => setState({ published: !!r.publishedVersionId, waiting: p ? p.applications.filter((a) => a.reviews.length > 0).length : 0 })).catch(() => {}), [callId]);
+  useEffect(() => { void check(); }, [check]);
+  return <>
+  {state && !state.published && <Attention tone="violet" icon="eye"
+    title={state.waiting ? 'Reviewers are waiting: the scoring rubric isn’t published' : 'Publish the scoring rubric before reviews start'}
+    action={tab !== 'rubric' ? <button type="button" className="btn btn-primary" onClick={() => setTab('rubric')}>Open the rubric</button> : undefined}>
+    {state.waiting ? `${state.waiting} application${state.waiting === 1 ? ' is' : 's are'} assigned, but nobody can score until you publish the criteria.` : 'Reviewers score each application on these criteria. Set them and their weights, then publish.'}
+  </Attention>}
+  <section className="card ev-card">
     <div className="ev-bar"><div className="in-tabs ev-tabs" role="tablist">{[['progress', 'Reviewers & progress'], ['ranking', 'Ranking'], ['rubric', 'Scoring rubric']].map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div></div>
-    {tab === 'rubric' ? <RubricEditor key={callId} callId={callId} /> : tab === 'ranking' ? <Ranking key={callId} callId={callId} /> : <Progress key={callId} callId={callId} />}
-  </section>;
+    {tab === 'rubric' ? <RubricEditor key={callId} callId={callId} onPublished={check} /> : tab === 'ranking' ? <Ranking key={callId} callId={callId} /> : <Progress key={callId} callId={callId} />}
+  </section></>;
 }
 
-type Mine = { id: string; status: string; reference: string; callTitle: string; createdAt: string; reviewStatus: string | null };
+export type Mine = { id: string; status: string; reference: string; callId?: string; callTitle: string; createdAt: string; updatedAt?: string; reviewStatus: string | null; scored?: number; criteria?: number };
+type MyRubric = { callId: string; callTitle: string; criteria: { label: string; weight: number; min: number; max: number }[]; reviewers: number; disagreement: number; blind: boolean };
 const mineLabel = (r: Mine) => r.status === 'conflict' ? 'Conflict declared' : r.status === 'final' ? 'Final' : r.reviewStatus === 'draft' ? 'Draft saved' : r.status === 'in_progress' ? 'Started' : 'To do';
+const isDone = (r: Mine) => ['final', 'conflict'].includes(r.status);
+
+/** What My reviews sums up: counts, what is left, and the review to pick up first (the one last worked on, else the oldest not started). */
+export function reviewProgress(rows: Mine[]) {
+  const open = rows.filter((r) => !isDone(r));
+  const started = open.filter((r) => mineLabel(r) !== 'To do');
+  const notStarted = open.filter((r) => mineLabel(r) === 'To do');
+  const last = (r: Mine) => new Date(r.updatedAt ?? r.createdAt).getTime();
+  const next = [...started].sort((a, b) => last(b) - last(a))[0] ?? [...notStarted].sort((a, b) => last(a) - last(b))[0] ?? null;
+  const calls = [...new Set(open.map((r) => r.callTitle))];
+  return { total: rows.length, done: rows.length - open.length, left: open.length, started: started.length, notStarted: notStarted.length, next, oneCall: calls.length === 1 ? calls[0] : null };
+}
 
 /** Reviews assigned to the signed-in user, across calls. Blind calls show the reference only. */
 export function MyReviewsPage() {
-  const [rows, setRows] = useState<Mine[] | null>(null); const [show, setShow] = useState<'open' | 'done'>('open');
-  useEffect(() => { api<Mine[]>('/apply/my-reviews').then(setRows).catch(() => setRows([])); }, []);
-  const isDone = (r: Mine) => ['final', 'conflict'].includes(r.status);
-  const todo = (rows ?? []).filter((r) => !isDone(r) && mineLabel(r) === 'To do').length, started = (rows ?? []).filter((r) => !isDone(r) && mineLabel(r) !== 'To do').length, done = (rows ?? []).filter(isDone).length;
-  const list = (rows ?? []).filter((r) => (show === 'done') === isDone(r));
-  return <>
-    <div className="page-h"><div><h1>My reviews</h1><p>Applications assigned to you. Opening one first asks whether you have a conflict of interest. Final reviews are locked.</p></div></div>
-    {!rows ? <Loading /> : !rows.length ? <Empty icon="checkcircle" tone="ok" title="Nothing assigned to you">When a manager assigns you applications to review, they appear here.</Empty> : <>
-      <Stats label="My reviews" items={([['To do', todo, 'open', 'warn', 'clock', 'Not started yet'], ['Started', started, 'open', 'info', 'edit', 'Draft saved or in progress'], ['Finished', done, 'done', 'ok', 'checkcircle', 'Final or conflict declared']] as const).map(([label, n, k, tone, icon, sub]) => ({ label, n, sub, tone, icon, on: show === k, onClick: () => setShow(k) }))} />
-      <section className="card">
-        <div className="ev-bar"><div className="in-tabs ev-tabs" role="tablist">{([['open', `To finish (${todo + started})`], ['done', `Finished (${done})`]] as const).map(([k, l]) => <button key={k} role="tab" aria-selected={show === k} className={show === k ? 'on' : ''} onClick={() => setShow(k)}>{l}</button>)}</div></div>
-        {!list.length ? <p className="sb-empty">{show === 'open' ? 'All done. Nothing left to review.' : 'No finished reviews yet.'}</p> :
-          <table className="ap-t mr-t"><tbody>{list.map((r) => <tr key={r.id}><td><Link to={`/studio/apply/reviews/${r.id}`}>Application {r.reference.slice(-4)}</Link><small>{r.callTitle} · assigned {fmtDate(r.createdAt)}</small></td>
-            <td className="r"><span className={`badge ev-r-${r.status}`}>{mineLabel(r)}</span></td>
-            <td className="r mr-go">{!isDone(r) ? <Link className="btn btn-sm btn-primary" to={`/studio/apply/reviews/${r.id}`}>{mineLabel(r) === 'To do' ? 'Start review' : 'Continue'}</Link> : <Link className="btn btn-sm" to={`/studio/apply/reviews/${r.id}`}>Open</Link>}</td></tr>)}</tbody></table>}
-      </section>
-    </>}
-  </>;
+  const [rows, setRows] = useState<Mine[] | null>(null); const [rubrics, setRubrics] = useState<MyRubric[]>([]);
+  useEffect(() => { api<Mine[]>('/apply/my-reviews').then(setRows).catch(() => setRows([])); api<MyRubric[]>('/apply/my-reviews/rubrics').then(setRubrics).catch(() => {}); }, []);
+  const p = reviewProgress(rows ?? []);
+  const open = (rows ?? []).filter((r) => !isDone(r)); const done = (rows ?? []).filter(isDone);
+  const blind = rubrics.some((r) => r.blind);
+  const pct = p.total ? Math.round((p.done / p.total) * 100) : 0;
+  const conflictNote = <section className="card mr-side"><h2>Know this applicant?</h2><p>If you recognise someone, declare a conflict when the application opens. It goes to another reviewer and nobody sees why.</p></section>;
+  return <div className="mr2">
+    <div className="page-h"><div><small className="apo2-eyebrow">Applications</small><h1>My reviews</h1><p>Applications assigned to you. You confirm you have no conflict of interest before each one opens.</p></div>
+      {p.next && <Link className="btn btn-primary" to={`/studio/apply/reviews/${p.next.id}`}>{mineLabel(p.next) === 'To do' ? 'Start the next review' : 'Continue where I stopped'} →</Link>}</div>
+    {!rows ? <Loading /> : !rows.length ? <div className="mr2-cols"><Empty icon="checkcircle" tone="ok" title="Nothing assigned to you">When a manager assigns you applications to review, they appear here.</Empty><aside>{conflictNote}</aside></div> : <div className="mr2-cols">
+      <div className="mr2-main">
+        <section className="card mr2-prog">
+          <div className="mr2-ring" style={{ '--p': pct } as React.CSSProperties} role="img" aria-label={`${p.done} of ${p.total} reviews finished`}><span><b>{p.done}</b>/{p.total}</span></div>
+          <div className="mr2-pt"><b>{p.left ? `${p.left} review${p.left === 1 ? '' : 's'} left${p.oneCall ? ` for ${p.oneCall}` : ''}` : 'All your reviews are finished'}</b>
+            <small>{blind ? 'Blind review: names and contact details are hidden' : 'Scores are saved as you go; a review is locked once final'}</small></div>
+          <dl className="mr2-counts"><div><dd>{p.notStarted}</dd><dt>Not started</dt></div><div><dd>{p.started}</dd><dt>In progress</dt></div><div><dd>{p.done}</dd><dt>Finished</dt></div></dl>
+        </section>
+        <section className="card mr2-list"><h2>To review</h2>
+          {!open.length ? <p className="muted">All done. Nothing left to review.</p> : <ul>{open.map((r) => { const todo = mineLabel(r) === 'To do'; const n = r.criteria ?? 0, s = Math.min(r.scored ?? 0, n);
+            return <li key={r.id}><span className={`mr2-ref${todo ? ' todo' : ''}`}>{r.reference.slice(-4)}</span>
+              <span className="mr2-t"><b>Application {r.reference.slice(-4)}</b><small>{r.callTitle} · {todo ? 'not opened yet' : `${mineLabel(r).toLowerCase()} ${ago(r.updatedAt ?? r.createdAt)}`}{n && !todo ? ` · ${s} of ${n} criteria scored` : ''}</small>
+                {n > 0 && <span className="mr2-steps" aria-hidden="true">{Array.from({ length: Math.min(n, 10) }, (_, i) => <i key={i} className={i < Math.round((s / n) * Math.min(n, 10)) ? 'on' : ''} />)}</span>}</span>
+              <Link className={`btn btn-sm${todo ? '' : ' btn-primary'}`} to={`/studio/apply/reviews/${r.id}`}>{todo ? 'Start review' : 'Continue'}</Link></li>; })}</ul>}
+        </section>
+        {done.length > 0 && <details className="card mr2-done"><summary><b>Finished ({done.length})</b> · locked once final</summary>
+          <p className="muted">Your finished reviews stay readable. Ask a manager to reopen one if you need to change it.</p>
+          <ul>{done.map((r) => <li key={r.id}><span className="mr2-t"><b>Application {r.reference.slice(-4)}</b><small>{r.callTitle} · {mineLabel(r)}</small></span>
+            <Link className="btn btn-sm" to={`/studio/apply/reviews/${r.id}`}>{r.status === 'final' ? 'Read' : 'Open'}</Link></li>)}</ul></details>}
+      </div>
+      <aside className="mr2-aside">
+        {rubrics.map((rb) => <section key={rb.callId} className="card mr-side"><h2>How you score {rubrics.length > 1 ? rb.callTitle : 'this call'}</h2>
+          <ul className="mr2-rub">{rb.criteria.map((c) => <li key={c.label}><span>{c.label}</span><b>{c.weight}%</b><span className="mr2-w" aria-hidden="true"><i style={{ width: `${(c.weight / Math.max(...rb.criteria.map((x) => x.weight), 1)) * 100}%` }} /></span></li>)}</ul>
+          <small className="muted">Each criterion {rb.criteria[0] ? `${rb.criteria[0].min}–${rb.criteria[0].max}` : ''}. {rb.reviewers > 1 ? `${rb.reviewers} reviewers per application; differences above ${rb.disagreement} points are flagged to the manager.` : 'One reviewer per application.'}</small></section>)}
+        {conflictNote}
+      </aside>
+    </div>}
+  </div>;
 }
 
 // ---------------------------------------------------------------- Rubric
-function RubricEditor({ callId }: { callId: string }) {
+const WEIGHT_TONES = ['#5B7FB8', '#9C88D6', '#6FAF8A', '#C9A24B', '#D98C8C', '#6AA9A3'];
+function RubricEditor({ callId, onPublished }: { callId: string; onPublished?: () => void }) {
   const toast = useToast();
   const [r, setR] = useState<{ criteria: Criterion[]; settings: Settings; rev: number; versions: { number: number; createdAt: string }[]; publishedVersionId: string | null } | null>(null);
   const [dirty, setDirty] = useState(false); const [busy, setBusy] = useState(false);
@@ -70,7 +115,7 @@ function RubricEditor({ callId }: { callId: string }) {
   const set = (fn: (x: NonNullable<typeof r>) => void) => { setR((x) => { const n = JSON.parse(JSON.stringify(x)); fn(n); return n; }); setDirty(true); };
   const W = r.criteria.reduce((s, c) => s + (c.weight || 0), 0);
   async function save() { setBusy(true); try { const x = await put<{ rev: number }>(`/apply/calls/${callId}/rubric`, { criteria: r!.criteria, settings: r!.settings, rev: r!.rev }); setR({ ...r!, rev: x.rev }); setDirty(false); toast('Rubric saved. Publish it to use it for new assignments.'); } catch (e) { toast(errText(e), true); } finally { setBusy(false); } }
-  async function publish() { setBusy(true); try { if (dirty) await save(); const x = await post<{ version: number }>(`/apply/calls/${callId}/rubric/publish`); toast(`Rubric version ${x.version} published. New assignments use it.`); await load(); } catch (e) { toast(errText(e), true); } finally { setBusy(false); } }
+  async function publish() { setBusy(true); try { if (dirty) await save(); const x = await post<{ version: number }>(`/apply/calls/${callId}/rubric/publish`); toast(`Rubric version ${x.version} published. New assignments use it.`); await load(); onPublished?.(); } catch (e) { toast(errText(e), true); } finally { setBusy(false); } }
   return <div className="ev-pad stack">
     <div className="ev-settings">
       <label className="field"><span>Mode</span><select className="select" value={r.settings.mode} onChange={(e) => set((x) => { x.settings.mode = e.target.value as Settings['mode']; x.settings.reviewersPerApplication = e.target.value === 'single' ? 1 : e.target.value === 'double' ? 2 : Math.max(3, x.settings.reviewersPerApplication); })}>{MODES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
@@ -86,6 +131,12 @@ function RubricEditor({ callId }: { callId: string }) {
         <td><label className="ap-check"><input type="checkbox" checked={!!c.commentRequired} onChange={(e) => set((x) => { x.criteria[i].commentRequired = e.target.checked || undefined; })} />Required</label></td>
         <td><button className="btn btn-ghost icon-btn btn-sm" aria-label="Remove criterion" disabled={r.criteria.length < 2} onClick={() => set((x) => { x.criteria.splice(i, 1); })}><Icon n="x" /></button></td></tr>)}
     </tbody></table>
+    {W > 0 && <div className="ev-weights">
+      <div className="ev-wbar" role="img" aria-label={`Weights: ${r.criteria.map((c) => `${c.label} ${Math.round((c.weight / W) * 100)}%`).join(', ')}`}>
+        {r.criteria.map((c, i) => <i key={i} style={{ width: `${(c.weight / W) * 100}%`, background: WEIGHT_TONES[i % WEIGHT_TONES.length] }} />)}</div>
+      <ul className="ev-wkey">{r.criteria.map((c, i) => <li key={i}><span style={{ background: WEIGHT_TONES[i % WEIGHT_TONES.length] }} />{c.label || 'Untitled'} <b>{Math.round((c.weight / W) * 100)}%</b></li>)}</ul>
+      <small className="muted">Weights are shares of the total, so they always add up to 100%.</small>
+    </div>}
     <div className="ap-row"><button className="btn btn-sm" onClick={() => set((x) => { let n = x.criteria.length + 1; while (x.criteria.some((c) => c.id === `criterion_${n}`)) n++; x.criteria.push({ id: `criterion_${n}`, label: 'New criterion', weight: 10, min: 1, max: 5 }); })}><Icon n="plus" />Add criterion</button>
       <span style={{ flex: 1 }} /><button className="btn" disabled={!dirty || busy} onClick={save}>Save</button><button className="btn btn-primary" disabled={busy} onClick={publish}>Publish version {(r.versions[0]?.number ?? 0) + 1}</button></div>
     <small className="muted">{r.versions.length ? `Published: ${r.versions.map((v) => `v${v.number} (${fmtDate(v.createdAt)})`).join(', ')}. Existing assignments keep the version they started with.` : 'Not published yet: reviewers can be assigned once a version is published.'}</small>

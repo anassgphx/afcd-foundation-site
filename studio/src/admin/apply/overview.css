@@ -121,3 +121,58 @@
   .apo .ap-bycall td:first-child { width: 50%; }
 }
 @media (prefers-reduced-motion: reduce) { .apo-kpi, .apo-meter i { transition: none; } }
+
+/* ---------- the redesigned overview (design canvas: Applications → Overview) */
+.apo2 { display: flex; flex-direction: column; gap: 20px; }
+.apo2-h { align-items: flex-end; }
+.apo2-h h1 { font-size: 26px; letter-spacing: -0.02em; }
+.apo2-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.apo2-go { font-weight: 600; white-space: nowrap; }
+.apo2-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 20px; align-items: start; }
+.apo2 .apo-panel { border-radius: 16px; padding: 20px; }
+.apo2-ph { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.apo2-ph h2, .apo2-feed h2 { margin: 0; font-size: 15px; font-weight: 600; }
+.apo2-ph p { margin: 4px 0 0; font-size: 12.5px; color: var(--ink-2); }
+.apo2-ph > small { font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.apo2-ph > a { font-size: 12.5px; }
+.apo2-todo { padding-bottom: 8px; }
+.apo2-todo ul, .apo2-calls ul, .apo2-feed ol { list-style: none; margin: 0; padding: 0; }
+.apo2-todo li { display: flex; align-items: center; gap: 14px; padding: 14px 0; border-top: 1px solid var(--line); }
+.apo2-n { flex: none; width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; background: var(--t-bg, #F4F4F3); color: var(--t-fg, var(--ink)); }
+.apo2-tt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.apo2-tt b { font-size: 14px; font-weight: 600; }
+.apo2-tt small { font-size: 12.5px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.apo2-clear { display: flex; align-items: center; gap: 8px; margin: 0; padding: 14px 0 12px; border-top: 1px solid var(--line); font-size: 13.5px; color: #1F6B43; }
+.apo2-calls ul { display: flex; flex-direction: column; gap: 12px; }
+.apo2-call { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; color: var(--ink); text-decoration: none; transition: border-color .15s, background-color .15s; }
+.apo2-call:hover { border-color: var(--line-strong, #D7D4D0); background: var(--sunken); }
+.apo2-call-t { display: flex; align-items: center; gap: 10px; }
+.apo2-call-t b { flex: 1; min-width: 0; font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.apo2-call-m { display: flex; justify-content: space-between; gap: 10px; font-size: 12.5px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.apo2-call-m b { color: var(--ink); }
+.apo2-bar { display: block; height: 6px; border-radius: 999px; background: #EFEFED; overflow: hidden; }
+.apo2-bar i { display: block; height: 100%; border-radius: 999px; background: #5B7FB8; }
+.apo2-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.apo2-tile { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: 12px; background: var(--t-bg, #F4F4F3); color: var(--ink); text-decoration: none; transition: filter .15s; }
+.apo2-tile:hover { filter: brightness(.98); }
+.apo2-tile > span:first-child { font-size: 12.5px; color: var(--ink-2); }
+.apo2-tile b { font-size: 26px; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.apo2-tbar { display: block; height: 4px; border-radius: 999px; background: rgba(255,255,255,.75); }
+.apo2-tbar i { display: block; height: 100%; border-radius: 999px; background: var(--t-fg, var(--ink)); }
+.apo2-tile small { font-size: 12px; color: var(--muted); }
+.apo2-feed h2 { margin-bottom: 8px; }
+.apo2-feed li { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); font-size: 13.5px; }
+.apo2-feed li > i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--t-fg, var(--muted)); }
+.apo2-feed li > span { flex: 1; min-width: 0; }
+.apo2-feed li > small { font-size: 12.5px; color: var(--muted); white-space: nowrap; }
+/* soft tones for the new pieces */
+.apo2 .apo-t-info { --t-bg: #EEF4FC; --t-fg: #1D4E89; }
+.apo2 .apo-t-warn { --t-bg: #FBF4E4; --t-fg: #8A5A00; }
+.apo2 .apo-t-violet { --t-bg: #F2EFFB; --t-fg: #5B3FA0; }
+.apo2 .apo-t-ok { --t-bg: #EAF6EF; --t-fg: #1F6B43; }
+.apo2 .apo-t-bad { --t-bg: #FCEFEF; --t-fg: #9F2F2F; }
+.apo2 .apo-t-teal { --t-bg: #E9F4F3; --t-fg: #1F5F5B; }
+.apo2 .apo-t-neutral { --t-bg: #F4F4F3; --t-fg: #3F3F46; }
+@media (max-width: 700px) { .apo2-h h1 { font-size: 22px; } .apo2-todo li { flex-wrap: wrap; } .apo2-todo li .btn { margin-left: 58px; } }
+.apo2-clear svg { flex: none; width: 18px; height: 18px; }
+.apo2-todo { align-self: start; }

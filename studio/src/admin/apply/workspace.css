@@ -1,20 +1,22 @@
 /* AFCD Apply: the call workspace (header, tabs, overview), the Applicants pipeline, the New call dialog and My reviews.
    Built on the design-system tokens only. */
 
-/* Call tabs: one line under the call's header; they scroll sideways on a phone instead of wrapping */
-.cw-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin: 0 0 18px; overflow-x: auto; scrollbar-width: none; }
+/* Call tabs: a segmented bar under the call's card; it scrolls sideways on a phone instead of wrapping */
+.cw-tabs { display: flex; gap: 4px; margin: 0 0 18px; overflow-x: auto; scrollbar-width: none; }
 .cw-tabs::-webkit-scrollbar { display: none; }
-.cw-tabs a { display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 12px; margin-bottom: -1px; border-bottom: 2px solid transparent; color: var(--muted); font-size: var(--fs-md); font-weight: 500; text-decoration: none; white-space: nowrap; }
-.cw-tabs a:hover { color: var(--ink); }
-.cw-tabs a.on { color: var(--ink); font-weight: 600; border-bottom-color: var(--ink); }
-.cw-tabs a:focus-visible { outline: none; box-shadow: var(--focus); border-radius: var(--r-xs); }
-.cw-tabs em { font-style: normal; font-size: var(--fs-xs); font-weight: 600; color: var(--muted); background: var(--selected); border-radius: 999px; padding: 1px 7px; font-variant-numeric: tabular-nums; }
+.cw-tabs a { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 13px; border-radius: 9px; color: var(--ink-2); font-size: 13px; font-weight: 500; text-decoration: none; white-space: nowrap; }
+.cw-tabs a:hover { color: var(--ink); background: rgba(255,255,255,.6); }
+.cw-tabs a.on { color: var(--ink); font-weight: 600; background: var(--surface); box-shadow: 0 1px 2px rgba(16,16,18,.08); }
+.cw-tabs a:focus-visible { outline: none; box-shadow: var(--focus); }
+.cw-seg { align-self: flex-start; max-width: 100%; box-sizing: border-box; padding: 4px; border-radius: 12px; background: #EFEFED; }
+.cw-tabs em { font-style: normal; min-width: 22px; height: 18px; padding: 0 6px; box-sizing: border-box; display: inline-grid; place-items: center; border-radius: 999px; font-size: 11px; font-weight: 600; background: #EEF4FC; color: #1D4E89; font-variant-numeric: tabular-nums; }
+.cw-tabs a.on em { background: var(--ink); color: var(--surface); }
 .cw-head .ed-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: var(--fs-sm); color: var(--muted); }
 /* the Form tab: the shared call header, then the builder filling the rest of the screen */
 .cw-full { display: flex; flex-direction: column; height: calc(100vh - 56px); min-height: 620px; }
-.cw-full-head { flex: none; padding: 18px 24px 0; background: var(--surface); border-bottom: 1px solid var(--line); }
+.cw-full-head { flex: none; padding: 18px 24px 0; background: var(--canvas); border-bottom: 1px solid var(--line); }
 .cw-full-head .ch { margin: 0; }
-.cw-full-head .cw-tabs { border-bottom: 0; }
+.cw-full-head .ch { padding-bottom: 12px; }
 .cw-full-ph { height: 150px; }
 .cw-full > .fb, .cw-full > .fb-start { flex: 1; min-height: 0; height: auto; }
 .cw-full .fb-start { padding: 20px 24px; overflow: auto; }
@@ -23,7 +25,7 @@
 /* Call overview */
 .cw-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
 .cw-grid .cw-kpis { grid-column: 1 / -1; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0; }
-.cw-card { padding: 0 0 6px; }
+.cw-card { padding: 4px 4px 8px; border-radius: 16px; }
 .cw-card .ap-h { padding: 14px 16px 6px; }
 .cw-pad { padding: 4px 16px 12px; margin: 0; }
 .cw-checks { list-style: none; margin: 0; padding: 0 16px; }
@@ -31,16 +33,16 @@
 .cw-checks li:first-child { border-top: 0; }
 .cw-checks li > span:nth-child(2) { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .cw-checks b { font-size: var(--fs-md); font-weight: 500; }
-.cw-checks small { font-size: var(--fs-xs); color: var(--warn); }
+.cw-checks small { font-size: var(--fs-xs); color: #8A5A00; }
 .cw-checks li.opt small { color: var(--muted); }
 .cw-checks a { font-size: var(--fs-sm); }
-.cw-mark { flex: none; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; box-sizing: border-box; border: 1.5px solid var(--warn); }
-.cw-checks li.done .cw-mark { background: var(--ok); border-color: var(--ok); color: #fff; }
+.cw-mark { flex: none; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; box-sizing: border-box; border: 2px solid #C9A24B; }
+.cw-checks li.done .cw-mark { background: #1F6B43; border-color: #1F6B43; color: #fff; }
 .cw-checks li.opt .cw-mark { border-style: dashed; border-color: var(--faint); }
 .cw-pipe { list-style: none; margin: 0; padding: 4px 16px 10px; display: flex; flex-direction: column; gap: 10px; }
 .cw-pipe li { display: grid; grid-template-columns: 96px minmax(0, 1fr) 36px; align-items: center; gap: 12px; font-size: var(--fs-sm); }
 .cw-pipe b { text-align: right; font-variant-numeric: tabular-nums; }
-.cw-bar { height: 8px; border-radius: 4px; background: var(--selected); overflow: hidden; }
+.cw-bar { height: 10px; border-radius: 999px; background: #F4F4F3; overflow: hidden; }
 .cw-bar > span { display: block; height: 100%; background: var(--ink); border-radius: 4px; min-width: 0; transition: width .3s var(--ease); }
 /* How applications are taken */
 .cw-span { grid-column: 1 / -1; }
@@ -49,7 +51,7 @@
 .cw-rule small { display: block; margin-top: 2px; color: var(--muted); font-size: var(--fs-sm); line-height: 1.45; }
 .cw-tog { grid-template-columns: minmax(0, 1fr) auto; }
 .cw-rule .input { width: 100%; }
-.cw-warn { margin: 0 16px 10px; padding: 8px 12px; border-radius: var(--r-sm); background: #FEF6E4; color: #92400E; font-size: var(--fs-sm); }
+.cw-warn { margin: 0 16px 10px; padding: 8px 12px; border-radius: var(--r-sm); background: #FBF4E4; color: #8A5A00; font-size: var(--fs-sm); }
 .cw-rules-f { display: flex; gap: 8px; padding: 10px 16px 8px; border-top: 1px solid var(--line); }
 @media (max-width: 560px) { .cw-rule:not(.cw-tog) { grid-template-columns: minmax(0, 1fr); gap: 8px; } }
 @media (max-width: 900px) { .cw-grid { grid-template-columns: minmax(0, 1fr); } .cw-grid .cw-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
@@ -140,3 +142,33 @@
 .bk-revs { border: 0; margin: 0; padding: 0; display: grid; gap: 6px; max-height: 220px; overflow: auto; }
 .bk-revs legend { font-size: var(--fs-sm); font-weight: 500; color: var(--ink-2); padding-bottom: 6px; }
 .bk-report { margin: 0; padding-left: 18px; display: grid; gap: 6px; }
+
+/* soft tones inside a call: the same colour families, gentler (sky new, sand to check, lilac in review, mint done, rose problems) */
+:is(.cw-root, .ch, .cw-full) .apo-t-info { --c: #1D4E89; --cb: #EEF4FC; --bar: #5B7FB8; --edge: #D6E3F5; }
+:is(.cw-root, .ch, .cw-full) .apo-t-warn { --c: #8A5A00; --cb: #FBF4E4; --bar: #C9A24B; --edge: #F1E2BC; }
+:is(.cw-root, .ch, .cw-full) .apo-t-violet { --c: #5B3FA0; --cb: #F2EFFB; --bar: #9C88D6; --edge: #E0D9F4; }
+:is(.cw-root, .ch, .cw-full) .apo-t-ok { --c: #1F6B43; --cb: #EAF6EF; --bar: #6FAF8A; --edge: #CDE8D8; }
+:is(.cw-root, .ch, .cw-full) .apo-t-bad { --c: #9F2F2F; --cb: #FCEFEF; --bar: #D98C8C; --edge: #F3D3D3; }
+:is(.cw-root, .ch, .cw-full) .apo-t-teal { --c: #1F5F5B; --cb: #E9F4F3; --bar: #6AA9A3; --edge: #CBE4E1; }
+/* the stat cards of a call: flat tinted tiles */
+.cw-root .apo-kpi { background: var(--cb); border-color: transparent; border-radius: 14px; }
+.cw-root .apo-kpi::before { display: none; }
+.cw-root .apo-kpi .apo-ico { background: var(--surface); box-shadow: none; }
+.cw-root .apo-kpi small { color: var(--c); }
+.cw-root :is(a, button).apo-kpi:hover { border-color: var(--edge); box-shadow: none; }
+
+/* the line above the form builder once the form is live */
+.cw-formstate { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0; padding: 0 0 12px; font-size: 12.5px; color: var(--ink-2); }
+/* inside a call: the pipeline steps, notices and Details steps in the soft colours */
+.cw-root .pl-stage.s-new { --c: #1D4E89; --t: #EEF4FC; }
+.cw-root .pl-stage.s-eligibility { --c: #8A5A00; --t: #FBF4E4; }
+.cw-root .pl-stage.s-review { --c: #5B3FA0; --t: #F2EFFB; }
+.cw-root .pl-stage.s-shortlist { --c: #1F5F5B; --t: #E9F4F3; }
+.cw-root .pl-stage.s-decision { --c: #1F6B43; --t: #EAF6EF; }
+.cw-root .pl-stage.s-withdrawn { --c: #767069; --t: #F4F4F3; }
+.cw-root .pl-stages { border-radius: 14px; border-color: #E8E6E3; }
+.cw-root .apl-chip { background: #FBF4E4; border-color: #F1E2BC; color: #8A5A00; }
+.cw-root .notice.n-info { background: #EEF4FC; border-color: #D6E3F5; color: #1D4E89; }
+.cw-root .notice.n-warn { background: #FBF4E4; border-color: #F1E2BC; color: #6B4700; }
+.cw-root .cdt-dot.ok { background: #1F6B43; border-color: #1F6B43; }
+.cw-root .cdt > .cdt-main, .cw-root .card { border-radius: 16px; }

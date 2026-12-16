@@ -77,3 +77,24 @@
 /* Calls list: plain Edit / Delete buttons on every row instead of the hover-only chevron */
 .ap-rowacts { display: inline-flex; gap: 6px; justify-content: flex-end; white-space: nowrap; }
 .ap-calls .dt-go svg { display: none; }
+
+/* ---------- redesign (design canvas: Applications): small "Applications" line above a page title */
+.apo2-eyebrow { display: block; margin-bottom: 4px; font-size: 12px; letter-spacing: .04em; color: var(--muted); }
+/* Calls list: timeline bar with its dates, applications against the target, one main button and ⋯ */
+.cl-tl { display: flex; flex-direction: column; gap: 6px; min-width: 180px; }
+.cl-tl-bar { display: block; height: 6px; border-radius: 999px; background: #EFEFED; overflow: hidden; }
+.cl-tl-bar i { display: block; height: 100%; border-radius: 999px; background: #5B7FB8; }
+.cl-tl small { font-size: 12px; color: var(--ink-2); white-space: nowrap; }
+.cl-tl small.soon { color: #A16207; font-weight: 600; }
+.cl-in { display: flex; flex-direction: column; gap: 3px; font-variant-numeric: tabular-nums; }
+.cl-in > span b { font-weight: 600; }
+.cl-in small { font-size: 12px; color: var(--muted); }
+.cl-in small.ok { color: #15803D; }
+.cl-in small.warn { color: #A16207; }
+.cl-more { width: 32px; padding: 0; font-size: 16px; line-height: 1; }
+/* Applicants: Pipeline | By call */
+.ac-views { display: inline-flex; gap: 4px; padding: 4px; border-radius: 12px; background: #EFEFED; align-self: flex-end; }
+.ac-views button { min-height: 34px; padding: 0 14px; border: 0; border-radius: 9px; background: none; font: inherit; font-size: 13px; font-weight: 500; color: var(--ink-2); cursor: pointer; }
+.ac-views button.on { background: var(--surface); color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgba(16,16,18,.08); }
+.ac-views button:focus-visible { outline: none; box-shadow: var(--focus); }
+.ac-pipe { border-radius: 16px; }

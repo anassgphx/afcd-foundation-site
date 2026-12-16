@@ -12,64 +12,73 @@ import './alumni.css';
 import { Stats } from './kit.tsx';
 
 type Cohort = { submissionId: string; reference: string; callId: string; callReference: string; callTitle: string; programKey: string; program: string; year: number };
-type Person = { email: string; name: string; lang: string; cohorts: Cohort[]; applications: number; latest: string };
-type Data = { people: Person[]; total: number; repeat: number; programs: { key: string; name: string }[]; years: number[] };
+type Person = { email: string; name: string; lang: string; town: string; cohorts: Cohort[]; applications: number; latest: string };
+type Data = { people: Person[]; total: number; repeat: number; programs: { key: string; name: string }[]; years: number[]; towns: string[]; calls: number; since: number | null };
+/** Initials for the round badge: first letters of the first two words. */
+const initials = (name: string, email: string) => (name.trim() ? name.trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('') : email[0] ?? '?').toUpperCase();
+/** An email shortened until the person is opened: the first letter of each part before the @. */
+const shortMail = (e: string) => { const [u, d] = e.split('@'); return d ? `${u.split(/([._-])/).map((p) => (/^[._-]$/.test(p) ? p : p[0] ?? '')).join('')}…@${d}` : e; };
 const LANG: Record<string, string> = { en: 'English', fr: 'French', ar: 'Arabic' };
 const PAGE = 100;
 
 export function AlumniPage() {
   const can = useCan(); const toast = useToast();
-  const [st, set] = useUrlState({ program: '', year: '', q: '' });
+  const [st, set] = useUrlState({ program: '', year: '', town: '', q: '' });
   const [q, setQ] = useState(st.q);
   const [d, setD] = useState<Data | null>(null); const [err, setErr] = useState(''); const [shown, setShown] = useState(PAGE); const [busy, setBusy] = useState(false);
   // the search waits for a pause in typing
   useEffect(() => { const t = setTimeout(() => set('q', q), 250); return () => clearTimeout(t); }, [q]);
-  const qs = useMemo(() => new URLSearchParams(Object.entries({ program: st.program, year: st.year, q: st.q }).filter(([, v]) => v)).toString(), [st.program, st.year, st.q]);
+  const qs = useMemo(() => new URLSearchParams(Object.entries({ program: st.program, year: st.year, town: st.town, q: st.q }).filter(([, v]) => v)).toString(), [st.program, st.year, st.town, st.q]);
   useEffect(() => { setErr(''); setShown(PAGE); api<Data>(`/apply/alumni${qs ? `?${qs}` : ''}`).then(setD).catch((e) => setErr(e instanceof ApiError ? e.message : (e as Error).message)); }, [qs]);
   if (err) return <div className="notice n-warn"><div>{err}</div></div>;
   if (!d) return <Loading />;
-  const filtered = !!(st.program || st.year || st.q);
+  const filtered = !!(st.program || st.year || st.town || st.q);
   const programName = d.programs.find((p) => p.key === st.program)?.name;
   const cohorts = d.people.reduce((n, p) => n + p.cohorts.length, 0);
 
   async function printList() {
     setBusy(true);
-    try { await post('/apply/alumni/printed', { count: d!.people.length }); printAlumni(d!.people, [programName, st.year, st.q ? `“${st.q}”` : ''].filter(Boolean).join(' · ')); }
+    try { await post('/apply/alumni/printed', { count: d!.people.length }); printAlumni(d!.people, [programName, st.year, st.town, st.q ? `“${st.q}”` : ''].filter(Boolean).join(' · ')); }
     catch (e) { toast(e instanceof ApiError ? e.message : (e as Error).message, true); } finally { setBusy(false); }
   }
 
   return <>
-    <div className="page-h"><div><h1>Alumni</h1><p>Everyone selected in a call, across programs and cohorts. One row per person, matched by email address.</p></div>
+    <div className="page-h"><div><small className="apo2-eyebrow">Applications</small><h1>Alumni</h1><p>Everyone selected in a call, across programs and cohorts. One row per person, matched by email.</p></div>
       {can('apply.export') && d.people.length > 0 && <div className="al-acts">
-        <a className="btn" href={`/studio/api/apply/alumni/export.csv${qs ? `?${qs}` : ''}`} download><Icon n="upload" style={{ transform: 'rotate(180deg)' }} />Export CSV</a>
-        <button type="button" className="btn" disabled={busy} onClick={printList}>{busy ? 'Opening…' : 'Print'}</button></div>}</div>
-
-    <section className="card pa-bar">
-      <label className="search al-q"><Icon n="search" /><span className="sr-only">Search by name or email</span><input className="input" placeholder="Search by name or email" value={q} onChange={(e) => setQ(e.target.value)} /></label>
-      <label className="pa-date">Program <select className="select" value={st.program} onChange={(e) => set('program', e.target.value)}><option value="">All programs</option>{d.programs.map((p) => <option key={p.key} value={p.key}>{p.name}</option>)}</select></label>
-      <label className="pa-date">Year <select className="select" value={st.year} onChange={(e) => set('year', e.target.value)}><option value="">All years</option>{d.years.map((y) => <option key={y} value={y}>{y}</option>)}</select></label>
-      {filtered && <button type="button" className="btn btn-sm btn-ghost" onClick={() => { setQ(''); set('program', ''); set('year', ''); set('q', ''); }}>Clear</button>}
-    </section>
+        <button type="button" className="btn" disabled={busy} onClick={printList}>{busy ? 'Opening…' : 'Print list'}</button>
+        <a className="btn btn-primary" href={`/studio/api/apply/alumni/export.csv${qs ? `?${qs}` : ''}`} download><Icon n="upload" style={{ transform: 'rotate(180deg)' }} />Export CSV</a></div>}</div>
 
     <div className="al-kpis"><Stats label="Alumni" items={[
-      { label: 'Alumni', n: d.total, sub: filtered ? 'matching these filters' : 'people selected at least once', tone: 'ok', icon: 'users' },
-      { label: 'Places taken', n: cohorts, sub: 'selections in all', tone: 'info', icon: 'checkcircle' },
-      { label: 'Selected more than once', n: d.repeat, sub: d.total ? `${Math.round((d.repeat / d.total) * 100)}% of alumni` : '—', tone: 'violet', icon: 'history', meter: d.total ? (d.repeat / d.total) * 100 : 0 },
+      { label: 'Alumni', n: d.total, sub: filtered ? 'matching these filters' : d.since ? `Since ${d.since}, in ${d.calls} call${d.calls === 1 ? '' : 's'}` : 'people selected at least once', tone: 'info', icon: 'users' },
+      { label: 'Places taken', n: cohorts, sub: cohorts > d.total ? 'Some people joined more than one program' : 'one place per person', tone: 'violet', icon: 'checkcircle' },
+      { label: 'Selected more than once', n: d.repeat, sub: d.total ? `${Math.round((d.repeat / d.total) * 100)}% of alumni` : '—', tone: 'warn', icon: 'history' },
+      { label: 'Programs', n: new Set(d.people.flatMap((p) => p.cohorts.map((c) => c.programKey))).size, sub: d.towns.length ? `People from ${d.towns.length} town${d.towns.length === 1 ? '' : 's'}` : 'with someone selected', tone: 'ok', icon: 'pillars' },
     ]} />
     </div>
 
     <section className="card al-list">
+      <div className="al-bar">
+        <label className="search al-q"><Icon n="search" /><span className="sr-only">Search alumni by name or email</span><input className="input" placeholder="Search alumni" value={q} onChange={(e) => setQ(e.target.value)} /></label>
+        <select className="select" aria-label="Program" value={st.program} onChange={(e) => set('program', e.target.value)}><option value="">Program: all</option>{d.programs.map((p) => <option key={p.key} value={p.key}>{p.name}</option>)}</select>
+        <select className="select" aria-label="Cohort year" value={st.year} onChange={(e) => set('year', e.target.value)}><option value="">Cohort year: all</option>{d.years.map((y) => <option key={y} value={y}>{y}</option>)}</select>
+        {(d.towns.length > 0 || st.town) && <select className="select" aria-label="Town" value={st.town} onChange={(e) => set('town', e.target.value)}><option value="">Town: all</option>{[...new Set([...d.towns, st.town].filter(Boolean))].map((x) => <option key={x} value={x}>{x}</option>)}</select>}
+        {filtered && <button type="button" className="btn btn-sm btn-ghost" onClick={() => { setQ(''); set('program', ''); set('year', ''); set('town', ''); set('q', ''); }}>Clear</button>}
+      </div>
       {!d.people.length ? <div className="al-empty"><Icon n="users" /><div><b>{filtered ? 'Nobody matches these filters' : 'No alumni yet'}</b>
-        <p className="muted">{filtered ? 'Try another program, year or name.' : 'People appear here as soon as a “Selected” decision is approved for them in any call.'}</p></div></div>
+        <p className="muted">{filtered ? 'Try another program, year, town or name.' : 'People appear here as soon as a “Selected” decision is approved for them in any call.'}</p></div></div>
         : <><div className="sb-scroll"><table className="pa-t al-t">
-          <thead><tr><th>Name</th><th>Cohorts</th><th className="r">Selected</th><th className="r">Applications</th><th>Language</th></tr></thead>
-          <tbody>{d.people.slice(0, shown).map((p) => <tr key={p.email}>
-            <td><b>{p.name || '—'}</b><small className="al-mail">{p.email}</small></td>
-            <td><ul className="al-coh">{p.cohorts.map((c) => <li key={c.submissionId}><Link to={`/studio/apply/calls/${c.callId}/applicants?view=pipeline&app=${c.submissionId}`} title={`${c.callTitle} · ${c.reference}`}>
-              <span>{c.program}</span><small>{c.callTitle} · {c.year}</small></Link></li>)}</ul></td>
-            <td className="r">{p.cohorts.length}</td><td className="r">{p.applications}</td><td>{LANG[p.lang] ?? p.lang}</td></tr>)}</tbody></table></div>
+          <thead><tr><th>Name</th><th>Cohorts</th><th>Town</th><th className="r">Applications</th><th>Language</th></tr></thead>
+          <tbody>{d.people.slice(0, shown).map((p) => { const last = p.cohorts[p.cohorts.length - 1];
+            return <tr key={p.email}>
+            <td><div className="al-who"><span className="al-av" aria-hidden="true">{initials(p.name, p.email)}</span><span>
+              <Link to={`/studio/apply/calls/${last.callId}/applicants?view=pipeline&app=${last.submissionId}`}><b>{p.name || '—'}</b></Link><small className="al-mail">{shortMail(p.email)}</small></span></div></td>
+            <td><ul className="al-tags">{p.cohorts.map((c) => <li key={c.submissionId}><Link to={`/studio/apply/calls/${c.callId}/applicants?view=pipeline&app=${c.submissionId}`} title={`${c.program} · ${c.callTitle} · ${c.reference}`}>
+              {c.callTitle} · {c.year}</Link></li>)}</ul></td>
+            <td>{p.town || <span className="muted">—</span>}</td>
+            <td className="r" title={`Selected ${p.cohorts.length} time${p.cohorts.length === 1 ? '' : 's'}`}>{p.applications}</td><td>{LANG[p.lang] ?? p.lang}</td></tr>; })}</tbody></table></div>
+          <div className="al-privacy"><Icon n="lock" /><span><b>Personal data.</b> Exports and prints are written to the activity log. Emails are shortened until you open a person.</span></div>
           <div className="sb-foot"><span>{Math.min(shown, d.people.length)} of {d.people.length} shown</span>{shown < d.people.length && <button type="button" className="btn btn-sm" onClick={() => setShown(shown + PAGE)}>Show {Math.min(PAGE, d.people.length - shown)} more</button>}</div>
-          <p className="muted al-foot">Applications counts every application the person made, selected or not, in the programs you can see. Exports and prints are recorded in the activity log.</p></>}
+        </>}
     </section>
   </>;
 }

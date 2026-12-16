@@ -208,9 +208,13 @@ async function mine(db: DB, me: Me, assignmentId: string) {
 }
 
 export async function myAssignments(db: DB, me: Me, calls: string[] | null = null) {
-  return db.select({ id: applyAssignments.id, status: applyAssignments.status, reference: applySubmissions.reference, callTitle: applyCalls.title, callReference: applyCalls.reference, createdAt: applyAssignments.createdAt, reviewStatus: applyReviews.status })
+  const rows = await db.select({ id: applyAssignments.id, status: applyAssignments.status, callId: applyAssignments.callId, rubricVersionId: applyAssignments.rubricVersionId, updatedAt: applyAssignments.updatedAt, scores: applyReviews.scores, reference: applySubmissions.reference, callTitle: applyCalls.title, callReference: applyCalls.reference, createdAt: applyAssignments.createdAt, reviewStatus: applyReviews.status })
     .from(applyAssignments).innerJoin(applySubmissions, eq(applySubmissions.id, applyAssignments.submissionId)).innerJoin(applyCalls, eq(applyCalls.id, applyAssignments.callId))
     .leftJoin(applyReviews, eq(applyReviews.assignmentId, applyAssignments.id)).where(and(eq(applyAssignments.reviewerId, me.id), isNull(applySubmissions.deletedAt), within(applyAssignments.callId, calls))).orderBy(desc(applyAssignments.createdAt)).limit(500);
+  // how far each review is: criteria scored of the criteria its rubric version has (for the progress line on My reviews)
+  const vids = [...new Set(rows.map((r) => r.rubricVersionId))];
+  const sizes = new Map((vids.length ? await db.select({ id: applyRubricVersions.id, criteria: applyRubricVersions.criteria }).from(applyRubricVersions).where(inArray(applyRubricVersions.id, vids)) : []).map((v) => [v.id, v.criteria.length]));
+  return rows.map(({ scores, rubricVersionId, ...r }) => ({ ...r, scored: Object.keys(scores ?? {}).length, criteria: sizes.get(rubricVersionId) ?? 0 }));
 }
 
 /** Conflict of interest, declared before the application is shown. A conflict closes the assignment for this reviewer. */
@@ -340,4 +344,22 @@ export async function reviewerFile(db: DB, me: Me, assignmentId: string, fileId:
   await db.insert(applySubmissionEvents).values({ submissionId: a.submissionId, actorId: me.id, kind: 'download', meta: { file: f.id, name: f.originalName, asReviewer: true } });
   await audit(db, me, 'apply.file.download', { type: 'apply_submission', id: a.submissionId }, 'Downloaded a file as reviewer', { file: f.id });
   return f;
+}
+
+/** The scoring criteria (labels and weights) and review settings of the rubric versions behind this reviewer's open
+ *  assignments, one per call: what "How you score this call" on My reviews shows. No applicant data. */
+export async function myRubrics(db: DB, me: Me, calls: string[] | null = null) {
+  const rows = await db.selectDistinct({ callId: applyAssignments.callId, callTitle: applyCalls.title, vid: applyAssignments.rubricVersionId }).from(applyAssignments)
+    .innerJoin(applyCalls, eq(applyCalls.id, applyAssignments.callId))
+    .where(and(eq(applyAssignments.reviewerId, me.id), inArray(applyAssignments.status, ['assigned', 'in_progress']), within(applyAssignments.callId, calls)));
+  if (!rows.length) return [];
+  const vs = new Map((await db.select().from(applyRubricVersions).where(inArray(applyRubricVersions.id, [...new Set(rows.map((r) => r.vid))]))).map((v) => [v.id, v]));
+  const seen = new Set<string>(); const out = [];
+  for (const r of rows) {
+    const v = vs.get(r.vid); if (!v || seen.has(r.callId)) continue; seen.add(r.callId);
+    const total = v.criteria.reduce((s, c) => s + (c.weight || 0), 0) || 1;
+    out.push({ callId: r.callId, callTitle: r.callTitle, criteria: v.criteria.map((c) => ({ label: c.label, weight: Math.round(((c.weight || 0) / total) * 100), min: c.min, max: c.max })),
+      reviewers: v.settings.reviewersPerApplication, disagreement: v.settings.disagreementPoints, blind: v.settings.blind });
+  }
+  return out;
 }

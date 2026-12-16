@@ -42,9 +42,11 @@ export async function related(db: DB, id: string, calls: string[] | null) {
 }
 
 // ---------------------------------------------------------------- the Alumni page
-const listSchema = z.object({ program: z.string().max(40).optional(), year: z.coerce.number().int().min(2000).max(2100).optional(), q: z.string().trim().max(120).optional() });
+const listSchema = z.object({ program: z.string().max(40).optional(), year: z.coerce.number().int().min(2000).max(2100).optional(), q: z.string().trim().max(120).optional(), town: z.string().trim().max(80).optional() });
 type Cohort = { submissionId: string; reference: string; callId: string; callReference: string; callTitle: string; programKey: string; program: string; year: number };
-export type Alumnus = { email: string; name: string; lang: string; cohorts: Cohort[]; applications: number; latest: string };
+export type Alumnus = { email: string; name: string; lang: string; town: string; cohorts: Cohort[]; applications: number; latest: string };
+/** A town as people type it: spaces tidied, each word capitalised, so "casablanca " and "Casablanca" are one town. */
+const townOf = (s: string) => s.trim().replace(/\s+/g, ' ').toLocaleLowerCase('fr').replace(/(^|[\s-])\p{L}/gu, (m) => m.toUpperCase()).slice(0, 80);
 
 async function alumniRows(db: DB, raw: Record<string, string | undefined>, calls: string[] | null) {
   const p = listSchema.safeParse(raw);
@@ -53,18 +55,28 @@ async function alumniRows(db: DB, raw: Record<string, string | undefined>, calls
   const where = and(eq(S.status, 'selected'), isNull(S.deletedAt), ne(S.applicantEmail, ''), within(S.callId, calls),
     f.program ? (f.program === 'none' ? isNull(applyCalls.projectId) : uuid.safeParse(f.program).success ? eq(applyCalls.projectId, f.program) : sql`false`) : undefined,
     f.year ? sql`${yearOf} = ${f.year}` : undefined);
-  const rows = await db.select({ id: S.id, reference: S.reference, email: S.applicantEmail, name: S.applicantName, lang: S.lang, submittedAt: S.submittedAt, callId: S.callId,
+  const rows = await db.select({ id: S.id, reference: S.reference, email: S.applicantEmail, name: S.applicantName, lang: S.lang, submittedAt: S.submittedAt, callId: S.callId, versionId: S.versionId, answers: S.answers,
     callReference: applyCalls.reference, callTitle: applyCalls.title, projectId: applyCalls.projectId, program: projects.name, year: yearOf })
     .from(S).innerJoin(applyCalls, eq(applyCalls.id, S.callId)).leftJoin(projects, eq(projects.id, applyCalls.projectId)).where(where).orderBy(asc(S.submittedAt)).limit(20000);
+  // the town: each form version's question marked (or recognised) as the applicant's town
+  const vids = [...new Set(rows.map((r) => r.versionId))];
+  const townQ = new Map((vids.length ? await db.select({ id: applyFormVersions.id, definition: applyFormVersions.definition }).from(applyFormVersions).where(inArray(applyFormVersions.id, vids)) : [])
+    .map((v) => [v.id, applicantField(v.definition as FormDef, 'city')]));
+  const townIn = (r: (typeof rows)[number]) => { const q = townQ.get(r.versionId); const v = q ? (r.answers as Record<string, unknown>)[q.id] : undefined; if (typeof v !== 'string' || !v.trim()) return '';
+    return townOf(q!.type === 'single_choice' ? (q!.config?.options?.find((o) => o.value === v)?.label.en ?? v) : v); };
   const people = new Map<string, Alumnus>();
   for (const r of rows) {
-    const a = people.get(r.email) ?? { email: r.email, name: '', lang: r.lang, cohorts: [], applications: 0, latest: '' };
+    const a = people.get(r.email) ?? { email: r.email, name: '', lang: r.lang, town: '', cohorts: [], applications: 0, latest: '' };
     people.set(r.email, a);
     // the most recent application gives the name and language (people correct them over time)
     if (r.name) a.name = r.name; a.lang = r.lang; a.latest = r.submittedAt.toISOString();
+    const town = townIn(r); if (town) a.town = town;
     a.cohorts.push({ submissionId: r.id, reference: r.reference, callId: r.callId, callReference: r.callReference, callTitle: r.callTitle, programKey: r.projectId ?? 'none', program: r.program ?? 'No program', year: r.year });
   }
   let list = [...people.values()];
+  // the towns offered: those of everyone matching the program and year (whatever town or name is searched)
+  const towns = [...new Set(list.map((a) => a.town).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fr'));
+  if (f.town) list = list.filter((a) => a.town === f.town);
   if (f.q) { const q = f.q.toLowerCase(); list = list.filter((a) => a.name.toLowerCase().includes(q) || a.email.includes(q)); }
   // how many applications each person made in all (calls the user can see), to spot people who keep coming back
   if (list.length) {
@@ -76,11 +88,11 @@ async function alumniRows(db: DB, raw: Record<string, string | undefined>, calls
     for (const a of list) a.applications = counts.get(a.email) ?? a.cohorts.length;
   }
   list.sort((a, b) => b.latest.localeCompare(a.latest) || a.name.localeCompare(b.name));
-  return list;
+  return { list, towns };
 }
 
 export async function listAlumni(db: DB, raw: Record<string, string | undefined>, calls: string[] | null) {
-  const people = await alumniRows(db, raw, calls);
+  const { list: people, towns } = await alumniRows(db, raw, calls);
   // the filters offered: every program and year that has someone selected (whatever is filtered now)
   const facets = await db.select({ key: sql<string>`coalesce(${applyCalls.projectId}::text, 'none')`, program: projects.name, year: yearOf, n: sql<number>`count(distinct ${S.applicantEmail})::int` })
     .from(S).innerJoin(applyCalls, eq(applyCalls.id, S.callId)).leftJoin(projects, eq(projects.id, applyCalls.projectId))
@@ -88,15 +100,16 @@ export async function listAlumni(db: DB, raw: Record<string, string | undefined>
   const programs = new Map<string, { key: string; name: string }>(); const years = new Set<number>();
   for (const r of facets) { programs.set(r.key, { key: r.key, name: r.program ?? 'No program' }); years.add(r.year); }
   return { people, total: people.length, repeat: people.filter((p) => p.cohorts.length > 1).length,
-    programs: [...programs.values()].sort((a, b) => a.name.localeCompare(b.name)), years: [...years].sort((a, b) => b - a) };
+    programs: [...programs.values()].sort((a, b) => a.name.localeCompare(b.name)), years: [...years].sort((a, b) => b - a), towns,
+    calls: new Set(people.flatMap((p) => p.cohorts.map((c) => c.callId))).size, since: people.length ? Math.min(...people.flatMap((p) => p.cohorts.map((c) => c.year))) : null };
 }
 
 /** The alumni list as CSV: names and emails of people, so it needs exporting rights and is written to the audit log. */
 export async function exportAlumni(db: DB, me: Me, raw: Record<string, string | undefined>, calls: string[] | null) {
-  const people = await alumniRows(db, raw, calls);
-  const csv = toCsv(['Name', 'Email', 'Language', 'Programs', 'Cohorts', 'Times selected', 'Applications'],
-    people.map((p) => [p.name, p.email, p.lang, [...new Set(p.cohorts.map((c) => c.program))].join('; '), p.cohorts.map((c) => `${c.callTitle} (${c.callReference}, ${c.year})`).join('; '), String(p.cohorts.length), String(p.applications)]));
-  await audit(db, me, 'apply.alumni.export', { type: 'apply_alumni' }, `Exported the alumni list (${people.length} ${people.length === 1 ? 'person' : 'people'})`, { filters: { program: raw.program ?? null, year: raw.year ?? null, q: raw.q ? 'yes' : null } });
+  const { list: people } = await alumniRows(db, raw, calls);
+  const csv = toCsv(['Name', 'Email', 'Language', 'Town', 'Programs', 'Cohorts', 'Times selected', 'Applications'],
+    people.map((p) => [p.name, p.email, p.lang, p.town, [...new Set(p.cohorts.map((c) => c.program))].join('; '), p.cohorts.map((c) => `${c.callTitle} (${c.callReference}, ${c.year})`).join('; '), String(p.cohorts.length), String(p.applications)]));
+  await audit(db, me, 'apply.alumni.export', { type: 'apply_alumni' }, `Exported the alumni list (${people.length} ${people.length === 1 ? 'person' : 'people'})`, { filters: { program: raw.program ?? null, year: raw.year ?? null, town: raw.town ?? null, q: raw.q ? 'yes' : null } });
   return csv;
 }
 export async function recordAlumniPrint(db: DB, me: Me, raw: unknown) {

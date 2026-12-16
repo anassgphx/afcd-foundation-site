@@ -10,7 +10,8 @@ import { DataTable, EmptyState, ListToolbar, TableSkeleton, useUrlState, type Co
 import { MediaPicker, type MediaItem } from '../pages/Media.tsx';
 import { Loading } from '../pages/Dashboard.tsx';
 import { CALL_STATUS, CALL_TYPES, CallBadge, ZONES, inZone, relative, typeLabel } from './shared.tsx';
-import { Stats, thumbTone, type Tone } from './kit.tsx';
+import { thumbTone } from './kit.tsx';
+import { Menu } from './Menu.tsx';
 
 const slugify = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[’']/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80);
 const RELEASED = ['scheduled', 'open', 'paused', 'closed', 'under_evaluation', 'completed'];
@@ -19,16 +20,41 @@ type Row = { id: string; reference: string; slug: string; title: string; callTyp
   location: string; format: string; places: number | null; unlisted: boolean; updatedAt: string; pillarName: string | null; projectName: string | null;
   thumb: { url: string; kind: 'logo' | 'image' } | null };
 
+// the design's tabs, in the order a call moves
 const GROUPS: [string, string, (s: string) => boolean][] = [
   ['all', 'All', (s) => s !== 'archived'], ['open', 'Open', (s) => s === 'open' || s === 'paused'], ['scheduled', 'Scheduled', (s) => s === 'scheduled' || s === 'approved'],
-  ['in_review', 'In review', (s) => s === 'in_review'], ['draft', 'Drafts', (s) => s === 'draft' || s === 'changes_requested'],
-  ['closed', 'Closed', (s) => ['closed', 'under_evaluation', 'completed'].includes(s)], ['archived', 'Archived', (s) => s === 'archived'],
+  ['draft', 'Drafts & approval', (s) => ['draft', 'changes_requested', 'in_review'].includes(s)], ['evaluating', 'Evaluating', (s) => s === 'closed' || s === 'under_evaluation'],
+  ['completed', 'Completed', (s) => s === 'completed'], ['archived', 'Archived', (s) => s === 'archived'],
 ];
-// the cards above the list, in the order a call moves; clicking one filters the list (again: back to All)
-const STAGE_STATS: [string, Tone, string, string][] = [['draft', 'neutral', 'edit', 'Being prepared'], ['in_review', 'info', 'eye', 'Awaiting approval'],
-  ['scheduled', 'violet', 'calendar', 'Opening on their date'], ['open', 'ok', 'rocket', 'Accepting applications'], ['closed', 'teal', 'archive', 'Closed or being assessed']];
+export type Intake = { id: string; total: number; target: number | null; forecast: number | null; state: string };
+export type Counts = Record<string, { total: number }>;
+const DAY = 86400_000;
+const short = (iso: string, tz: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: tz });
+/** A call's timeline: how much of the open window has passed, and one line with the dates and what comes next. */
+export function timeline(r: Pick<Row, 'status' | 'opensAt' | 'closesAt' | 'timeZone'>, now: number): { pct: number | null; text: string; soon: boolean } {
+  const o = r.opensAt ? new Date(r.opensAt).getTime() : null, c = r.closesAt ? new Date(r.closesAt).getTime() : null;
+  const dates = [r.opensAt && short(r.opensAt, r.timeZone), r.closesAt && short(r.closesAt, r.timeZone)].filter(Boolean).join(' → ');
+  if (!o && !c) return { pct: null, text: 'No dates yet', soon: false };
+  if (['scheduled', 'approved', 'draft', 'changes_requested', 'in_review'].includes(r.status) || (o && now < o))
+    return { pct: null, text: `${o ? `Opens ${short(r.opensAt!, r.timeZone)}` : 'Not open yet'}${c ? ` · closes ${short(r.closesAt!, r.timeZone)}` : ''}`, soon: false };
+  const pct = o && c && c > o ? Math.min(100, Math.max(0, Math.round(((now - o) / (c - o)) * 100))) : null;
+  if ((r.status === 'open' || r.status === 'paused') && c) {
+    const days = Math.max(0, Math.ceil((c - now) / DAY));
+    return { pct, text: `${dates} · ${r.status === 'paused' ? 'paused · ' : ''}${days === 0 ? 'closes today' : `${days} day${days === 1 ? '' : 's'} left`}`, soon: days <= 7 };
+  }
+  return { pct: c && now >= c ? 100 : pct, text: `${dates}${c && now >= c ? ' · closed' : ''}`, soon: false };
+}
+/** Applications against the target, with the forecast while the call is open. */
+export function intakeLine(r: Pick<Row, 'status'>, i: Intake | undefined, total: number | undefined): { main: string; target: string; note: string; tone: '' | 'ok' | 'warn' } {
+  const n = i?.total ?? total ?? 0; const target = i?.target ?? null;
+  if (['scheduled', 'approved', 'draft', 'changes_requested', 'in_review'].includes(r.status)) return { main: '', target: '', note: target ? `Not open yet · target ${target}` : 'Not open yet', tone: '' };
+  if (i?.state === 'on_track' && target && i.forecast !== null) return { main: String(n), target: ` / ${target} target`, note: `On track for ${i.forecast} by the deadline`, tone: 'ok' };
+  if (i?.state === 'behind' && target && i.forecast !== null) return { main: String(n), target: ` / ${target} target`, note: `Behind: heading for ${i.forecast}`, tone: 'warn' };
+  if (i?.state === 'reached') return { main: String(n), target: ` / ${target} target`, note: 'Target reached', tone: 'ok' };
+  return { main: String(n), target: target ? ` / ${target} target` : ` application${n === 1 ? '' : 's'}`, note: '', tone: '' };
+}
 // links from the overview use plain statuses
-const groupOf = (k: string) => (k === 'under_evaluation' ? 'closed' : GROUPS.some((g) => g[0] === k) ? k : 'all');
+const groupOf = (k: string) => (k === 'under_evaluation' || k === 'closed' ? 'evaluating' : k === 'in_review' || k === 'changes_requested' ? 'draft' : GROUPS.some((g) => g[0] === k) ? k : 'all');
 
 export function CallsList() {
   const can = useCan(); const toast = useToast(); const me = useMe();
@@ -37,7 +63,9 @@ export function CallsList() {
   const [st, set] = useUrlState({ status: 'all', q: '', new: '' });
   const [gone, setGone] = useState<{ row: Row; restore: boolean } | null>(null);
   const load = () => api<Row[]>('/apply/calls').then(setRows).catch((e) => { setRows([]); toast(e.message, true); });
-  useEffect(() => { load(); }, []);
+  const [intake, setIntake] = useState<Record<string, Intake>>({}); const [counts, setCounts] = useState<Counts>({});
+  useEffect(() => { load(); api<Intake[]>('/apply/intake').then((l) => setIntake(Object.fromEntries(l.map((x) => [x.id, x])))).catch(() => {});
+    if (can('apply.submission.read')) api<Counts>('/apply/submissions/by-call').then(setCounts).catch(() => {}); }, []);
   const tab = groupOf(st.status);
   const base = (rows ?? []).filter((r) => !st.q || `${r.title} ${r.reference} ${r.location}`.toLowerCase().includes(st.q.toLowerCase()));
   const shown = base.filter((r) => GROUPS.find((g) => g[0] === tab)![2](r.status));
@@ -46,33 +74,33 @@ export function CallsList() {
   // no per-column CSV: the export is the server's (role-checked and recorded in the audit log)
   const columns: Column<Row>[] = [
     { key: 'title', header: 'Call', sort: (r) => r.title, render: (r) => <div className="dt-main"><span className={`dt-thumb${r.thumb?.kind === 'logo' ? ' cl-logo' : ''}${r.thumb ? '' : ` ${thumbTone(r.status)}`}`}>{r.thumb ? <img src={r.thumb.url} alt="" loading="lazy" /> : <Icon n="spark" />}</span><span className="min-w-0">
-      <Link className="title" to={`/studio/apply/calls/${r.id}`}>{r.title}</Link><span className="sub"><span className="mono">{r.reference}</span>{[r.pillarName, r.location].filter(Boolean).map((x) => ` · ${x}`).join('')}</span></span></div> },
-    { key: 'type', header: 'Type', hideBelow: 900, filter: { type: 'set', title: 'Type', get: (r) => r.callType, label: typeLabel }, sort: (r) => typeLabel(r.callType), render: (r) => <span className="pill">{typeLabel(r.callType)}</span> },
+      <Link className="title" to={`/studio/apply/calls/${r.id}`}>{r.title}</Link><span className="sub"><span className="mono">{r.reference}</span>{[typeLabel(r.callType), r.projectName ?? r.pillarName].filter(Boolean).map((x) => ` · ${x}`).join('')}</span></span></div> },
     { key: 'status', header: 'Status', filter: { type: 'set', title: 'Status', get: (r) => r.status, label: (v) => CALL_STATUS[v] ?? v }, sort: (r) => r.status, render: (r) => <CallBadge s={r.status} /> },
-    { key: 'opens', header: 'Opens', hideBelow: 1100, sort: (r) => r.opensAt ?? '9999', render: (r) => <span className="sub ap-nowrap">{r.opensAt ? inZone(r.opensAt, r.timeZone, false) : '—'}</span> },
-    { key: 'closes', header: 'Deadline', sort: (r) => r.closesAt ?? '9999', render: (r) => <span className="ap-when"><b>{r.closesAt ? inZone(r.closesAt, r.timeZone, false) : '—'}</b>
-      {r.closesAt && ['open', 'paused', 'scheduled'].includes(r.status) && <small>{relative(r.closesAt, now)}</small>}</span> },
-    { key: 'updated', header: 'Updated', align: 'right', hideBelow: 1100, sort: (r) => -new Date(r.updatedAt).getTime(), render: (r) => <span className="dt-when"><b>{ago(r.updatedAt)}</b></span> },
-    // two plain buttons on every row (no hover-only menu)
-    { key: 'actions', header: '', align: 'right', render: (r) => <span className="ap-rowacts">
-      <Link className="btn btn-sm" to={`/studio/apply/calls/${r.id}/details`}>Edit</Link>
-      {can('apply.call.manage') && (r.status === 'archived'
-        ? <><button type="button" className="btn btn-sm" onClick={() => setGone({ row: r, restore: true })}>Restore</button>
-          {me.user.role === 'super_admin' && <button type="button" className="btn btn-sm btn-danger" onClick={() => setPurge(r)}>Delete forever</button>}</>
-        : <button type="button" className="btn btn-sm btn-danger" onClick={() => setGone({ row: r, restore: false })}>Delete</button>)}
-    </span> },
+    { key: 'closes', header: 'Timeline', sort: (r) => r.closesAt ?? '9999', render: (r) => { const tl = timeline(r, now); return <span className="cl-tl">
+      <span className="cl-tl-bar" aria-hidden="true">{tl.pct !== null && <i style={{ width: `${tl.pct}%` }} />}</span><small className={tl.soon ? 'soon' : ''}>{tl.text}</small></span>; } },
+    { key: 'apps', header: 'Applications', hideBelow: 760, sort: (r) => -(intake[r.id]?.total ?? counts[r.id]?.total ?? 0), render: (r) => { const x = intakeLine(r, intake[r.id], counts[r.id]?.total); return <span className="cl-in">
+      {x.main ? <span><b>{x.main}</b><span className="muted">{x.target}</span></span> : null}{x.note && <small className={x.tone}>{x.note}</small>}</span>; } },
+    // one main button per row, the rest in ⋯
+    { key: 'actions', header: '', align: 'right', render: (r) => { const draft = ['draft', 'changes_requested', 'in_review', 'approved'].includes(r.status); return <span className="ap-rowacts">
+      {draft ? <Link className="btn btn-sm" to={`/studio/apply/calls/${r.id}/details`}>Edit</Link> : <Link className="btn btn-sm btn-primary" to={`/studio/apply/calls/${r.id}`}>Open</Link>}
+      <Menu float button={{ className: 'btn btn-sm icon-btn cl-more', 'aria-label': `More actions for ${r.title || r.reference}`, children: <span aria-hidden="true">⋯</span> }}>
+        {draft ? <button type="button" role="menuitem" onClick={() => navigate(`/studio/apply/calls/${r.id}`)}><Icon n="eye" width={14} height={14} />Open</button>
+          : <button type="button" role="menuitem" onClick={() => navigate(`/studio/apply/calls/${r.id}/details`)}><Icon n="edit" width={14} height={14} />Edit details</button>}
+        {!draft && <button type="button" role="menuitem" onClick={() => navigate(`/studio/apply/calls/${r.id}/applicants`)}><Icon n="users" width={14} height={14} />Applicants</button>}
+        {can('apply.call.manage') && <hr />}
+        {can('apply.call.manage') && (r.status === 'archived'
+          ? <><button type="button" role="menuitem" onClick={() => setGone({ row: r, restore: true })}>Restore</button>
+            {me.user.role === 'super_admin' && <button type="button" role="menuitem" className="danger" onClick={() => setPurge(r)}>Delete forever</button>}</>
+          : <button type="button" role="menuitem" className="danger" onClick={() => setGone({ row: r, restore: false })}>Delete</button>)}
+      </Menu></span>; } },
   ];
   return <>
-    <div className="page-h"><div><h1>Calls</h1><p>Each call has a reference, its own dates and time zone, and a history of every change to its status and deadline.</p></div>
+    <div className="page-h"><div><small className="apo2-eyebrow">Applications</small><h1>Calls</h1><p>Each call opens and closes on its own dates. Every status and deadline change is kept in its history.</p></div>
       <div className="ap-row">
         {can('apply.export') && rows && rows.length > 0 && <a className="btn" href="/studio/api/apply/calls/export.csv" download><Icon n="upload" style={{ transform: 'rotate(180deg)' }} />Export CSV</a>}
         <Link className="btn" to="/studio/apply/calls/templates"><Icon n="book" />Form templates</Link>
         {can('apply.call.manage') && <button className="btn btn-primary" onClick={() => set('new', '1')}><Icon n="plus" />New call</button>}
       </div></div>
-    {rows && rows.length > 0 && <Stats label="Calls by stage" items={STAGE_STATS.map(([k, tone, icon, sub]) => {
-      const n = tabs.find((t) => t[0] === k)![2];
-      return { key: k, label: tabs.find((t) => t[0] === k)![1], n, sub, tone, icon, on: tab === k, onClick: () => set('status', tab === k ? 'all' : k) };
-    })} />}
     <section className="card ap-calls">
       <ListToolbar tabs={tabs} value={tab} onChange={(v) => set('status', v)} q={st.q} setQ={(v) => set('q', v)} placeholder="Search calls or references" />
       {!rows ? <TableSkeleton /> : <DataTable id="apply-calls" rows={shown} total={base.length} rowKey={(r) => r.id} columns={columns} initialSort={{ key: 'closes', dir: 'asc' }}

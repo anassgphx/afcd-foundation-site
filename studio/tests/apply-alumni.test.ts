@@ -93,12 +93,22 @@ describe('apply: alumni', () => {
     expect((await mgr.get('/apply/alumni?q=youss')).body.total).toBe(1);
     expect((await mgr.get('/apply/alumni?year=2030')).body.total).toBe(0);
     expect((await mgr.get('/apply/alumni?year=abc')).status).toBe(422);
+    // the town from the latest application, tidied so spellings match; the towns offered; the calls and first year
+    const [b1row] = await h!.db.select().from(applySubmissions).where(eq(applySubmissions.id, b1));
+    await h!.db.update(applySubmissions).set({ answers: { ...b1row.answers, city: '  ait   ourir ' } }).where(eq(applySubmissions.id, b1));
+    const al2 = (await mgr.get('/apply/alumni')).body;
+    expect(al2.towns).toEqual(['Ait Ourir']);
+    expect(al2.people.map((p: { town: string }) => p.town)).toEqual(['Ait Ourir', 'Ait Ourir']);
+    expect(al2).toMatchObject({ calls: 2, since: 2099 });
+    expect((await mgr.get('/apply/alumni?town=Ait%20Ourir')).body.total).toBe(2);
+    expect((await mgr.get('/apply/alumni?town=Rabat')).body).toMatchObject({ total: 0, towns: ['Ait Ourir'] });
 
     // export (CSV, audited) needs exporting rights; a viewer can look but not export
     const csv = await h!.app.request('/studio/api/apply/alumni/export.csv', { headers: { Cookie: mgr.cookie, Origin: ORIGIN } });
     expect(csv.status).toBe(200);
     const text = await csv.text();
     expect(text).toContain('amina@example.org'); expect(text).toContain('Green Schools');
+    expect(text.split('\n')[0]).toContain('Town'); expect(text).toContain('Ait Ourir');
     expect((await h!.db.select().from(auditLog).where(eq(auditLog.action, 'apply.alumni.export')))[0].summary).toBe('Exported the alumni list (2 people)');
     const view = await client(h!.app, 'lab@afcd.test');
     expect((await h!.app.request('/studio/api/apply/alumni/export.csv', { headers: { Cookie: view.cookie, Origin: ORIGIN } })).status).toBe(403);

@@ -10,6 +10,7 @@ import { runCallSchedule } from './modules/apply/calls.ts';
 import { purgeExpiredDrafts } from './modules/apply/applicant.ts';
 import { processQueue } from './modules/apply/messages.ts';
 import { runReminders } from './modules/apply/reminders.ts';
+import { runFollowups } from './modules/apply/followups.ts';
 import { syncAll as syncSheets } from './modules/apply/sheets.ts';
 import { runAlerts } from './modules/apply/monitor.ts';
 import { runRetention } from './modules/apply/retention.ts';
@@ -40,6 +41,9 @@ const tick = HEALTH.loop('scheduler', 'The scheduler (scheduled publishing, call
   // AFCD Apply: the deadline reminder applicants asked for
   try { const n = await runReminders(db, cfg); if (n.sent || n.failed) console.log(`[scheduler] deadline reminders sent ${n.sent}, failed ${n.failed}`); if (n.failed) fail(`deadline reminders: ${n.failed} not sent`); }
   catch (e) { report(fail, 'deadline reminders')(e); }
+  // AFCD Apply: the follow-up emails staff asked for, to people who started an application and stopped
+  try { const n = await runFollowups(db, cfg); if (n.sent || n.failed) console.log(`[scheduler] follow-up emails sent ${n.sent}, failed ${n.failed}`); if (n.failed) fail(`follow-up emails: ${n.failed} not sent`); }
+  catch (e) { report(fail, 'follow-up emails')(e); }
   // Events move from "upcoming" to "past" when their last day ends (Morocco time): rebuild then. At most every 15 minutes.
   if (Date.now() - lastEventCheck > 15 * 60_000) {
     lastEventCheck = Date.now();

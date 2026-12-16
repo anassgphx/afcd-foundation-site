@@ -26,6 +26,8 @@ import * as A from './access.ts';
 import { callAnalytics, callAnswers, callCross, callFunnel, overviewTrends, programAnalytics } from './analytics.ts';
 import { filePath } from './files.ts';
 import * as REP from './report.ts';
+import * as FU from './followups.ts';
+import { previewLogo } from '../settings/routes.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { HTTPException } from 'hono/http-exception';
 import { can } from '../../rbac.ts';
@@ -77,6 +79,15 @@ export function registerApplyRoutes(api: Hono<Env>) {
     c.header('Content-Disposition', `${inline ? 'inline' : 'attachment'}; filename="${f.name.replace(/[^\w.\- ()]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(f.name)}`);
     return c.body(f.bytes);
   });
+  // applications people started and did not submit: who, how far they got, and the one follow-up email (followups.ts)
+  api.get('/apply/calls/:id/unfinished', perm('apply.submission.read'), async (c) => c.json(await FU.listUnfinished(c.var.db, c.var.cfg, c.req.param('id'))));
+  api.get('/apply/calls/:id/unfinished/preview', perm('apply.submission.read'), async (c) => {
+    const p = await FU.previewFollowup(c.var.db, c.var.cfg, c.req.param('id'), c.req.query('lang'));
+    // Studio's pages load no pictures from other addresses, so the preview carries the logo itself
+    const logo = previewLogo(c.var.cfg.siteRoot);
+    return c.json({ ...p, html: p.html?.replace(/https?:\/\/[^"]*\/assets\/brand\/afcd-logo(-white)?\.png/g, (u, w) => (w ? logo.dark : logo.uri) || u) });
+  });
+  api.post('/apply/calls/:id/unfinished/remind', perm('apply.submission.read'), perm('apply.message'), async (c) => c.json(await FU.queueFollowups(c.var.db, c.var.cfg, actor(c), c.req.param('id'), await c.req.json().catch(() => ({})))));
   // Excel export of chosen applications: needs both reading applications and exporting; recorded in the audit log
   api.post('/apply/submissions/export.xlsx', perm('apply.submission.read'), perm('apply.export'), async (c) => {
     const x = await EX.exportApplicants(c.var.db, actor(c), await c.req.json().catch(() => ({})));

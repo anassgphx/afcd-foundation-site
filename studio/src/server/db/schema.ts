@@ -1180,6 +1180,19 @@ export const applyReminders = pgTable('apply_reminders', {
   triedAt: timestamp('tried_at', { withTimezone: true }),
 });
 
+/** The one follow-up email staff can send to someone who started an application and stopped (0052). The address is never
+ *  copied here: it is read from the draft when the email goes out. The row goes with the draft. A sent row means "never
+ *  send another" (modules/apply/followups.ts). */
+export const applyFollowups = pgTable('apply_followups', {
+  draftId: uuid('draft_id').primaryKey().references(() => applyDrafts.id, { onDelete: 'cascade' }),
+  status: text('status').notNull().default('queued'),            // queued | sent | failed
+  queuedBy: uuid('queued_by').references(() => users.id, { onDelete: 'set null' }),
+  queuedAt: timestamp('queued_at', { withTimezone: true }).notNull(),
+  attempts: integer('attempts').notNull().default(0),
+  triedAt: timestamp('tried_at', { withTimezone: true }),
+  sentAt: timestamp('sent_at', { withTimezone: true }),
+}, (t) => [index('apply_followups_status_idx').on(t.status)]);
+
 // ---------------------------------------------------------------- AFCD Apply: submitted applications (0030)
 // One row per application, written in a single transaction when the applicant submits: the exact form version, the
 // answers the server validated (hidden answers dropped, calculations recomputed), consent texts and times, and the

@@ -88,6 +88,8 @@
 .pl-tools .select { flex: 0 1 200px; border-radius: 999px; }
 .pl-tools .pl-bin { margin-left: auto; }
 .apl-chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 999px; background: #FFFBEB; border: 1px solid #FDE68A; color: #92400E; font-size: var(--fs-sm); font-weight: 500; }
+button.apl-chip { font-family: inherit; cursor: pointer; }
+button.apl-chip:hover { border-color: #D97706; }
 .pl-hint { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--sunken); font-size: var(--fs-sm); color: var(--ink-2); }
 .pl-hint-card { border: 1px solid var(--line); border-radius: 12px; margin-bottom: 14px; }
 .apl-empty { display: grid; justify-items: center; gap: 6px; padding: 48px 20px 52px; text-align: center; }

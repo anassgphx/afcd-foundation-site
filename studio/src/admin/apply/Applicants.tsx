@@ -12,6 +12,7 @@ import { ELIG, SubmissionsTable } from './Submissions.tsx';
 import { ShortlistStage, DecisionStage } from './Selection.tsx';
 import { ResponsesTable } from './Responses.tsx';
 import { DeleteCall, PurgeCall } from './Calls.tsx';
+import { UnfinishedApplications } from './Unfinished.tsx';
 import './submissions.css';
 import { Stats, thumbTone, type Tone } from './kit.tsx';
 
@@ -65,7 +66,7 @@ export function ApplicantsPage() {
   const tot = (f: (c: Counts) => number) => shown.reduce((n, r) => n + (by[r.id] ? f(by[r.id]) : 0), 0);
   const kpis: [string, number, string, Tone, string][] = [
     ['Applicants', tot((c) => c.total), `in ${shown.length} call${shown.length === 1 ? '' : 's'}`, 'info', 'users'], ['New', tot((c) => sum(c, ['submitted'])), 'not looked at yet', 'warn', 'bell'],
-    ['In review', tot((c) => sum(c, REVIEW)), 'eligibility, reviews, shortlist', 'violet', 'eye'], ['Selected', tot((c) => sum(c, ['selected'])), 'decision approved', 'ok', 'checkcircle'], ['Drafts', tot((c) => c.drafts), 'started, not submitted', 'neutral', 'edit'],
+    ['In review', tot((c) => sum(c, REVIEW)), 'eligibility, reviews, shortlist', 'violet', 'eye'], ['Selected', tot((c) => sum(c, ['selected'])), 'decision approved', 'ok', 'checkcircle'], ['Unfinished', tot((c) => c.drafts), 'started, not submitted', 'neutral', 'edit'],
   ];
   const columns: Column<CallRow>[] = [
     { key: 'call', header: 'Call', sort: (r) => r.title, render: (r) => <div className="dt-main"><span className={`dt-thumb${r.thumb?.kind === 'logo' ? ' cl-logo' : ''}${r.thumb ? '' : ` ${thumbTone(r.status)}`}`}>{r.thumb ? <img src={r.thumb.url} alt="" loading="lazy" /> : <Icon n="spark" />}</span><span className="min-w-0"><Link className="title" to={`/studio/apply/calls/${r.id}/applicants`}>{r.title}</Link>
@@ -73,8 +74,9 @@ export function ApplicantsPage() {
     { key: 'status', header: 'Status', hideBelow: 700, sort: (r) => r.status, render: (r) => <CallBadge s={r.status} /> },
     { key: 'deadline', header: 'Deadline', hideBelow: 1000, sort: (r) => r.closesAt ?? '9999', render: (r) => <span className="sub ap-nowrap">{r.closesAt ? inZone(r.closesAt, r.timeZone, false) : '—'}</span> },
     { key: 'total', header: 'Applicants', align: 'right', sort: (r) => -(by[r.id]?.total ?? 0), render: (r) => <b className="ac-total">{by[r.id]?.total ?? 0}</b> },
+    { key: 'drafts', header: 'Unfinished', align: 'right', sort: (r) => -(by[r.id]?.drafts ?? 0), render: (r) => (by[r.id]?.drafts && can('apply.submission.read')
+      ? <span onClick={(e) => e.stopPropagation()}><Link to={`/studio/apply/calls/${r.id}/applicants?view=unfinished`} title="See who started and did not submit">{by[r.id].drafts}</Link></span> : <span className={`ac-n${by[r.id]?.drafts ? '' : ' zero'}`}>{by[r.id]?.drafts ?? 0}</span>) },
     { key: 'pipeline', header: 'Where they are', hideBelow: 800, sort: (r) => -sum(by[r.id], ['submitted']), render: (r) => <PipeBar c={by[r.id]} /> },
-    { key: 'drafts', header: 'Drafts', align: 'right', hideBelow: 1200, sort: (r) => -(by[r.id]?.drafts ?? 0), render: (r) => <span className={`ac-n${by[r.id]?.drafts ? '' : ' zero'}`}>{by[r.id]?.drafts ?? 0}</span> },
     // plain buttons on every row (no hover-only menu), like the Calls list
     { key: 'actions', header: '', align: 'right', render: (r) => <span className="ap-rowacts" onClick={(e) => e.stopPropagation()}>
       <Link className="btn btn-sm" to={`/studio/apply/calls/${r.id}/applicants`}>Open</Link>
@@ -89,7 +91,7 @@ export function ApplicantsPage() {
     <button key={k} type="button" role="tab" aria-selected={st.view === k} className={st.view === k ? 'on' : ''} onClick={() => set('view', k)}>{l}</button>)}</div>;
   return <>
     <div className="page-h"><div><small className="apo2-eyebrow">Applications</small><h1>Applicants</h1><p>{byCall ? 'Everyone who applied, call by call. Open a call to review its applications.' : 'Every application, in all calls, by where it is. Click one to see its eligibility, scores and the next step.'}</p></div>{views}</div>
-    {!byCall ? <section className="card ac-pipe"><Pipeline call="" stage={st.stage} setStage={(v) => set('stage', v)} q={st.find} setQ={(v) => set('find', v)} eligibility={st.eligibility} setEligibility={(v) => set('eligibility', v)} /></section> : <>
+    {!byCall ? <section className="card ac-pipe"><Pipeline call="" onDrafts={() => set('view', 'calls')} stage={st.stage} setStage={(v) => set('stage', v)} q={st.find} setQ={(v) => set('find', v)} eligibility={st.eligibility} setEligibility={(v) => set('eligibility', v)} /></section> : <>
     {rows && rows.length > 0 && <Stats label="Applicants" items={kpis.map(([label, n, sub, tone, icon]) => ({ label, n: n.toLocaleString('en-GB'), sub, tone, icon }))} />}
     <section className="card">
       <ListToolbar tabs={TABS.map(([k, l, f]) => [k, l, base.filter(f).length])} value={tab} onChange={(v) => set('status', v)} q={st.q} setQ={(v) => set('q', v)} placeholder="Search calls or projects" />
@@ -103,24 +105,25 @@ export function ApplicantsPage() {
   </>;
 }
 
-/** A call's Applicants tab: the stage pipeline, or every application as a spreadsheet (answers as columns, filters). */
+/** A call's Applicants tab: the stage pipeline, every application as a spreadsheet (answers as columns, filters), or the
+ *  people who started and did not submit. */
 export function CallApplicants({ callId }: { callId: string }) {
   const [st, set] = useUrlState({ stage: 'all', q: '', eligibility: '', bin: '', view: '' });
   const [title, setTitle] = useState('');
   useEffect(() => { api<{ title: string }>(`/apply/calls/${callId}`).then((c) => setTitle(c.title)).catch(() => {}); }, [callId]);
   // the last choice is remembered on this computer
   const view = st.view || (() => { try { return localStorage.getItem('afcd-applicants-view') ?? 'pipeline'; } catch { return 'pipeline'; } })();
-  const pick = (v: string) => { set('view', v); try { localStorage.setItem('afcd-applicants-view', v); } catch { /* ignore */ } };
+  const pick = (v: string) => { set('view', v); if (v !== 'unfinished') try { localStorage.setItem('afcd-applicants-view', v); } catch { /* ignore */ } };
   return <>
     <div className="rs-switch" role="radiogroup" aria-label="How to show the applications" onKeyDown={radioKeys}>
-      {[['pipeline', 'Pipeline'], ['table', 'Table']].map(([k, l]) => <button key={k} type="button" role="radio" aria-checked={view === k} tabIndex={radioTab(view === k)} className={view === k ? 'on' : ''} onClick={() => pick(k)}>{l}</button>)}
+      {[['pipeline', 'Pipeline'], ['table', 'Table'], ['unfinished', 'Unfinished']].map(([k, l]) => <button key={k} type="button" role="radio" aria-checked={view === k} tabIndex={radioTab(view === k)} className={view === k ? 'on' : ''} onClick={() => pick(k)}>{l}</button>)}
     </div>
-    {view === 'table' ? <ResponsesTable callId={callId} callTitle={title} />
-      : <Pipeline call={callId} fixed bin={st.bin === '1'} setBin={(v) => set('bin', v ? '1' : '')} stage={st.stage} setStage={(v) => set('stage', v)} q={st.q} setQ={(v) => set('q', v)} eligibility={st.eligibility} setEligibility={(v) => set('eligibility', v)} />}
+    {view === 'unfinished' ? <UnfinishedApplications callId={callId} /> : view === 'table' ? <ResponsesTable callId={callId} callTitle={title} />
+      : <Pipeline call={callId} fixed onDrafts={() => pick('unfinished')} bin={st.bin === '1'} setBin={(v) => set('bin', v ? '1' : '')} stage={st.stage} setStage={(v) => set('stage', v)} q={st.q} setQ={(v) => set('q', v)} eligibility={st.eligibility} setEligibility={(v) => set('eligibility', v)} />}
   </>;
 }
 
-function Pipeline({ call, fixed, bin = false, setBin, stage: key, setStage, q, setQ, eligibility, setEligibility }: { call: string; fixed?: boolean; bin?: boolean; setBin?: (v: boolean) => void; stage: string; setStage: (v: string) => void; q: string; setQ: (v: string) => void; eligibility: string; setEligibility: (v: string) => void }) {
+function Pipeline({ call, fixed, onDrafts, bin = false, setBin, stage: key, setStage, q, setQ, eligibility, setEligibility }: { call: string; fixed?: boolean; onDrafts?: () => void; bin?: boolean; setBin?: (v: boolean) => void; stage: string; setStage: (v: string) => void; q: string; setQ: (v: string) => void; eligibility: string; setEligibility: (v: string) => void }) {
   const can = useCan();
   const [counts, setCounts] = useState<Counts | null>(null); const [search, setSearch] = useState(q); const [gen, setGen] = useState(0);
   // the application drawer: ?app=<id> in the address, so it can be linked to, and Back closes it
@@ -147,7 +150,7 @@ function Pipeline({ call, fixed, bin = false, setBin, stage: key, setStage, q, s
     {!ranked && !decisions && <div className="pl-tools">
       <label className="apl-search"><Icon n="search" width={16} height={16} /><input className="input" type="search" placeholder="Search by name, email or reference" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search applications" /></label>
       <select className="select" value={eligibility} onChange={(e) => setEligibility(e.target.value)} aria-label="Eligibility"><option value="">Any eligibility</option>{Object.entries(ELIG).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
-      {counts && counts.drafts > 0 && <span className="apl-chip" title="Started, not submitted yet"><Icon n="clock" width={13} height={13} />{counts.drafts} draft{counts.drafts === 1 ? '' : 's'} in progress</span>}
+      {counts && counts.drafts > 0 && can('apply.submission.read') && <button type="button" className="apl-chip" title="Started, not submitted yet. See who." onClick={onDrafts}><Icon n="clock" width={13} height={13} />{counts.drafts} unfinished</button>}
       {setBin && (bin || (counts?.deleted ?? 0) > 0) && <button type="button" className={`btn btn-sm pl-bin${bin ? ' on' : ''}`} aria-pressed={bin} onClick={() => setBin(!bin)}>{bin ? 'Back to applicants' : `Deleted (${counts?.deleted ?? 0})`}</button>}
     </div>}
     {bin ? <SubmissionsTable bin call={call} onChanged={changed} onOpen={openApp} onRows={setIds} reloadKey={gen} status="" eligibility={eligibility} q={q}

@@ -25,7 +25,7 @@ import * as N from './notify.ts';
 
 let logoCache: { root: string; uri: string; dark: string } | null = null;
 /** The site's logo as a data: URI for the email preview (read once). Real emails link to the logo on the website. */
-function previewLogo(siteRoot: string) {
+export function previewLogo(siteRoot: string) {
   if (logoCache?.root === siteRoot) return logoCache;
   const read = (f: string) => { try { return `data:image/png;base64,${readFileSync(resolve(siteRoot, 'assets/brand', f)).toString('base64')}`; } catch { return ''; } };   // no file: alt text shows
   logoCache = { root: siteRoot, uri: read('afcd-logo.png'), dark: read('afcd-logo-white.png') }; return logoCache;

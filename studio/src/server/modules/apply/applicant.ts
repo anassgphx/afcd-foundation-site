@@ -24,7 +24,7 @@ const LIMIT = { draftsPerIpHour: 20, linksPerDraftHour: 3, linksPerIpHour: 10 };
 const laterOf = (now: Date) => sql`greatest(${applyDrafts.expiresAt}, ${new Date(now.getTime() + DRAFT_DAYS * 864e5).toISOString()}::timestamptz)`;
 export const sha = (v: string) => createHash('sha256').update(v).digest('hex');
 const hashIp = (cfg: Config, ip: string | null) => (ip ? sha(`${ipSalt(cfg)}:apply:${ip}`) : null);
-const EMAIL = /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[a-z]{2,}$/i;
+export const EMAIL = /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[a-z]{2,}$/i;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 export type PublicState = 'upcoming' | 'open' | 'paused' | 'closed';

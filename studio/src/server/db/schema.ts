@@ -1328,7 +1328,8 @@ export const applyDecisions = pgTable('apply_decisions', {
 // Email to applicants goes through Studio's own SMTP (inbox/mail.ts) via a queue: one message per recipient (no shared
 // recipient lists), retries with backoff, delivery status, and a unique key per (purpose, application) so the same
 // email is never queued twice. Decision emails can only be queued for approved decisions, by people allowed to send.
-export type MessageVariant = { subject: string; body: string };
+/** `heading` and `button` are used by the follow-up to unfinished applications only. */
+export type MessageVariant = { subject: string; body: string; heading?: string; button?: string };
 export const applyMessageTemplates = pgTable('apply_message_templates', {
   id: id(),
   callId: uuid('call_id').references(() => applyCalls.id, { onDelete: 'cascade' }),   // null = default for every call

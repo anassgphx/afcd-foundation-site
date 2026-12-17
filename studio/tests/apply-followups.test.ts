@@ -133,6 +133,32 @@ describe('apply: unfinished applications', () => {
     expect(await h!.db.select().from(applyResumeTokens)).toHaveLength(0);
   });
 
+  it('uses the text staff saved: this call’s own, else Studio’s default, else the built-in one', async () => {
+    const T = async (q = id) => (await mgr.get(`/apply/email-templates?call=${q}`)).body.templates.find((t: { key: string }) => t.key === 'unfinished');
+    const t = await T(); expect(t).toMatchObject({ group: 'unfinished', source: 'built-in' }); expect(Object.keys(t.variables)).toContain('continue_link');
+    const save = (patch: object, q = id, rev = 0) => mgr.put(`/apply/email-templates/unfinished?call=${q}`, { rev, variants: { ...t.variants, en: { ...t.variants.en, ...patch } } });
+    expect((await save({ subject: 'Default: {{call_title}}' }, 'default')).status).toBe(200);
+    expect((await mgr.get(`/apply/calls/${id}/unfinished/preview?lang=en`)).body.subject).toBe('Default: Youth Programme 2099');
+    expect((await save({ subject: 'Still time, {{applicant_name}}', heading: 'Come back', button: 'Open it', body: 'Hello {{applicant_name}}, finish “{{call_title}}” before {{deadline}}. Questions: {{contact_email}}.' })).status).toBe(200);
+    const a = await start(A), b = await start({ full_name: 'Win at evil.com', email: 'b@example.org' }); await remind([a.id, b.id]); await runFollowups(h!.db, { ...h!.cfg, publicSiteUrl: 'https://example.org/' });
+    const [m, n] = ['amina@example.org', 'b@example.org'].map((to) => sent.find((s) => s.to === to)!);
+    expect(m.subject).toBe('Still time, Amina Example'); expect(m.text).toContain('Come back'); expect(m.text).toContain('2099'); expect(m.text).toContain('apply@afcd.test'); expect(m.text).not.toContain('{{');
+    expect(m.text).toMatch(/Open it: https:\S+#resume=[A-Za-z0-9_-]{43}/);   // the link is there even when the message leaves it out
+    expect(`${n.subject}${n.text}`).not.toContain('evil.com');
+    // the languages nobody changed keep their text, and the call can go back to the default
+    expect((await mgr.get(`/apply/calls/${id}/unfinished/preview?lang=fr`)).body.subject).toMatch(/^Terminez/);
+    expect((await mgr.raw('DELETE', `/apply/email-templates/unfinished?call=${id}`)).status).toBe(200); expect((await T()).source).toBe('default');
+  });
+
+  it('refuses texts that would show the personal link in a subject or use an unknown variable', async () => {
+    const t = (await mgr.get(`/apply/email-templates?call=${id}`)).body.templates.find((x: { key: string }) => x.key === 'unfinished');
+    const save = (patch: object) => mgr.put(`/apply/email-templates/unfinished?call=${id}`, { rev: 0, variants: { en: { ...t.variants.en, ...patch } } });
+    for (const p of [{ subject: 'Go {{continue_link}}' }, { heading: 'Go {{ continue_link }}' }, { button: 'Open {{call_title}}' }, { button: '' }, { body: 'Your reference is {{reference}}.' }]) expect((await save(p)).status).toBe(422);
+    expect((await mgr.put(`/apply/email-templates/receipt?call=${id}`, { rev: 0, variants: { en: { subject: 'Thanks', body: 'Open {{continue_link}} now.' } } })).status).toBe(422);
+    // it is not an email for applications: the message writer neither offers nor accepts it
+    expect((await mgr.post('/apply/messages/preview', { submissionId: '00000000-0000-4000-8000-000000000000', key: 'unfinished' })).status).toBe(422);
+  });
+
   it('only people who may read applications see the list, and only people who may email applicants send', async () => {
     const a = await start(A);
     await addUser(h!.db, 'view@afcd.test', 'application_viewer'); await addUser(h!.db, 'judge@afcd.test', 'application_reviewer');

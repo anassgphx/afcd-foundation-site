@@ -18,6 +18,7 @@ import { compose } from '../settings/email-layout.ts';
 import { applicantOf, EMAIL, isFull, publicState, sha } from './applicant.ts';
 import { startedDraft } from './drafts.ts';
 import type { Answers, FormDef } from './engine.ts';
+import { BUILT_IN, UNFINISHED, effective, render } from './messages.ts';
 import { deadlineText } from './reminders.ts';
 
 const HOUR = 3600_000;
@@ -33,27 +34,23 @@ const lng = (l: string | undefined): Lng => (l === 'fr' || l === 'ar' ? l : 'en'
 export type UnfinishedState = 'ready' | 'failed' | 'queued' | 'reminded' | 'asked' | 'active' | 'applied' | 'duplicate' | 'no_email';
 export type Unfinished = { id: string; name: string; email: string; lang: string; step: number; steps: number; stepTitle: string; startedAt: Date; updatedAt: Date; state: UnfinishedState; remindedAt: Date | null };
 
-const TEXT: Record<Lng, { subject: string; heading: string; body: string; button: string }> = {
-  en: { subject: 'Finish your application: {t}', heading: 'Finish your application', button: 'Continue my application',
-    body: 'You started an application for “{t}” but have not submitted it yet. Your answers are saved.\n\nDeadline: {d}.\n\nThe button opens your application where you left off. The link is personal and works once, so please do not forward this email.\n\nIf you no longer wish to apply, you can ignore this email. We will not send another reminder like this one.\n\nIf the button does not work, copy this address into your browser:\n{u}' },
-  fr: { subject: 'Terminez votre candidature : {t}', heading: 'Terminez votre candidature', button: 'Continuer ma candidature',
-    body: 'Vous avez commencé une candidature à « {t} », mais vous ne l’avez pas encore envoyée. Vos réponses sont enregistrées.\n\nDate limite : {d}.\n\nLe bouton ouvre votre candidature là où vous vous êtes arrêté(e). Le lien est personnel et valable une seule fois : merci de ne pas transférer cet e-mail.\n\nSi vous ne souhaitez plus postuler, vous pouvez ignorer cet e-mail. Nous ne vous enverrons pas d’autre rappel de ce type.\n\nSi le bouton ne fonctionne pas, copiez cette adresse dans votre navigateur :\n{u}' },
-  ar: { subject: 'أكمل طلبك: {t}', heading: 'أكمل طلبك', button: 'متابعة طلبي',
-    body: 'بدأت طلبًا إلى «{t}» ولم ترسله بعد. إجاباتك محفوظة.\n\nآخر أجل: {d}.\n\nيفتح الزر طلبك من حيث توقفت. الرابط شخصي وصالح مرة واحدة، لذا يرجى عدم إعادة توجيه هذه الرسالة.\n\nإذا لم تعد ترغب في التقديم، يمكنك تجاهل هذه الرسالة. لن نرسل إليك تذكيرًا آخر من هذا النوع.\n\nإذا لم يعمل الزر، انسخ هذا العنوان في متصفحك:\n{u}' },
-};
-
 async function loadCall(db: DB, id: string) {
   const [c] = z.string().uuid().safeParse(id).success ? await db.select().from(applyCalls).where(eq(applyCalls.id, id)) : [];
   if (!c) throw new AppError(404, 'Call not found.');
   return c;
 }
 
-async function email(db: DB, cfg: Config, c: Call, l: Lng, token: string) {
+/** The name as the person typed it, unless it holds an address or a link: those never go into an email. */
+const NAME: Record<Lng, string> = { en: 'applicant', fr: 'Madame, Monsieur', ar: 'السيدة، السيد' };
+const safeName = (n: string, l: Lng) => (!n.trim() || /[/@:<>{}]|www\.|[^\s.]{2,}\.[a-z]{2,}/i.test(n) ? NAME[l] : n.replace(/\s+/g, ' ').trim().slice(0, 80));
+
+/** The email in one language, with the text staff saved for the call, else Studio's default, else the built-in one. */
+async function email(db: DB, cfg: Config, c: Call, l: Lng, token: string, name: string) {
   const url = `${cfg.publicSiteUrl.replace(/\/?$/, '/')}apply-${c.slug}.html#resume=${token}`;
-  const vars: Record<string, string> = { t: c.title, d: deadlineText(c.closesAt!, c.timeZone, l), u: url };
-  const fill = (s: string) => s.replace(/\{([tdu])\}/g, (_, k: string) => vars[k]);
-  const x = TEXT[l], subject = fill(x.subject).replace(/[\r\n]+/g, ' ').slice(0, 180);
-  return { subject, ...(await compose(db, { lang: l, subject, heading: x.heading, preheader: subject.slice(0, 140), body: fill(x.body), button: { label: x.button, url } })) };
+  const vars = { applicant_name: name, call_title: c.title, contact_email: c.contactEmail, deadline: deadlineText(c.closesAt!, c.timeZone, l), continue_link: url };
+  const own = (await effective(db, c.id, UNFINISHED)).variants[l], x = { ...BUILT_IN[UNFINISHED][l], ...own };
+  const subject = render(x.subject, vars, true);
+  return { subject, ...(await compose(db, { lang: l, subject, heading: render(x.heading!, vars, true), preheader: subject.slice(0, 140), body: render(x.body, vars), button: { label: x.button!, url } })) };
 }
 
 /** Why no follow-up can go out for this call now, or null. */
@@ -105,7 +102,8 @@ export async function listUnfinished(db: DB, cfg: Config, callId: string, now = 
 export async function previewFollowup(db: DB, cfg: Config, callId: string, lang?: string) {
   const c = await loadCall(db, callId);
   if (!c.closesAt) throw new AppError(422, 'Reminders need a deadline. Set one in the call’s details.');
-  return email(db, cfg, c, lng(lang), 'personal-link');
+  const l = lng(lang);
+  return email(db, cfg, c, l, 'personal-link', { en: '[name]', fr: '[nom]', ar: '[الاسم]' }[l]);
 }
 
 /** Queues the follow-up for the people staff chose; anyone who can no longer get it is left out and counted. */
@@ -148,7 +146,7 @@ export async function runFollowups(db: DB, cfg: Config, now = new Date()) {
       const raw = randomBytes(32).toString('base64url');
       const [tok] = await db.insert(applyResumeTokens).values({ draftId: r.id, tokenHash: sha(raw), expiresAt: c.closesAt! }).returning();   // works until the deadline
       try {
-        const { subject, ...msg } = await email(db, cfg, c, lng(p.lang), raw);
+        const { subject, ...msg } = await email(db, cfg, c, lng(p.lang), raw, safeName(p.name, lng(p.lang)));
         await deliver(cfg, { to: p.email, subject, ...msg });
       } catch (e) {
         await db.delete(applyResumeTokens).where(eq(applyResumeTokens.id, tok.id));

@@ -2,7 +2,7 @@
 // and the one follow-up email they can be sent. Answers are not shown: these people have not submitted them.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, post, ApiError } from '../api.ts';
-import { Icon, Modal, ago, fmtDate, useCan, useToast } from '../ui.tsx';
+import { Icon, Link, Modal, ago, fmtDate, useCan, useToast } from '../ui.tsx';
 import { DataTable, EmptyState, ListToolbar, TableSkeleton, useUrlState, type Column } from '../DataTable.tsx';
 import { inZone } from './shared.tsx';
 import './unfinished.css';
@@ -90,7 +90,7 @@ function SendReminder({ callId, rows, onClose, onDone }: { callId: string; rows:
     <div className="modal-b stack">
       <p className="unf-note">Each person gets one email, in the language of their form, with a private link to their saved application. You can’t send it to them twice.</p>
       {langs.length > 1 && <div className="unf-langs" role="group" aria-label="Preview language">{langs.map(([l, n]) => <button key={l} type="button" aria-pressed={lang === l} className={`btn btn-sm${lang === l ? ' on' : ''}`} onClick={() => setLang(l)}>{LANG[l]} ({n})</button>)}</div>}
-      {pv ? <><div className="unf-subject"><span>Subject</span><b dir="auto">{pv.subject}</b></div>
+      {pv ? <><div className="unf-subject"><span>Subject</span><b dir="auto">{pv.subject}</b><Link to={`/studio/apply/calls/${callId}/emails?tab=templates`}>Edit text</Link></div>
         {pv.html ? <iframe className="unf-mail" title="How the email will look" sandbox="" srcDoc={pv.html} /> : <pre className="unf-mail" dir="auto">{pv.text}</pre>}</> : !error && <div className="skeleton" style={{ height: 380 }} />}
       {error && <p className="unf-error" role="alert">{error}</p>}
     </div></Modal>;

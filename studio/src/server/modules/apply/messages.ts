@@ -26,13 +26,24 @@ export const VARIABLES: Record<string, string> = {
 export const KEYS = ['receipt', 'stage_eligibility_review', 'missing_documents', 'stage_under_evaluation', 'stage_shortlisted', 'stage_interview', 'reminder', 'stage_withdrawn',
   'decision_selected', 'decision_waitlisted', 'decision_not_selected'] as const;
 export type Key = (typeof KEYS)[number];
-export const KEY_LABEL: Record<Key, string> = {
+/** The follow-up to people who started and did not submit (followups.ts). Its text is edited with the others, but it is
+ *  not one of KEYS: those are for applications, and this one needs a personal link only followups.ts can make. */
+export const UNFINISHED = 'unfinished';
+export type TextKey = Key | typeof UNFINISHED;
+const TEXT_KEYS: readonly TextKey[] = [UNFINISHED, ...KEYS];
+const isTextKey = (k: string): k is TextKey => (TEXT_KEYS as readonly string[]).includes(k);
+export const UNFINISHED_VARIABLES: Record<string, string> = {
+  applicant_name: 'The person’s name, as they typed it', call_title: VARIABLES.call_title, deadline: 'The call’s deadline', contact_email: VARIABLES.contact_email, continue_link: 'Their personal link (message only)',
+};
+export const KEY_LABEL: Record<TextKey, string> = {
+  unfinished: 'Follow-up to unfinished applications',
   receipt: 'Application received', stage_eligibility_review: 'Eligibility check started', missing_documents: 'Missing documents or information', stage_under_evaluation: 'Application in review', stage_shortlisted: 'Shortlisted',
   stage_interview: 'Invitation to interview', reminder: 'Reminder', stage_withdrawn: 'Withdrawal confirmed',
   decision_selected: 'Decision: selected', decision_waitlisted: 'Decision: waitlisted', decision_not_selected: 'Decision: not selected',
 };
 /** Where each template belongs in the applicant's journey (the editor groups them this way). */
-export const KEY_GROUP: Record<Key, 'received' | 'review' | 'decision'> = {
+export const KEY_GROUP: Record<TextKey, 'unfinished' | 'received' | 'review' | 'decision'> = {
+  unfinished: 'unfinished',
   receipt: 'received', stage_eligibility_review: 'review', missing_documents: 'review', stage_under_evaluation: 'review', stage_shortlisted: 'review', stage_interview: 'review', reminder: 'review', stage_withdrawn: 'review',
   decision_selected: 'decision', decision_waitlisted: 'decision', decision_not_selected: 'decision',
 };
@@ -41,7 +52,15 @@ export const STAGE_KEYS = { stage_eligibility_review: 'eligibility_review', stag
 type StageKey = keyof typeof STAGE_KEYS;
 
 const V = (subject: string, body: string): MessageVariant => ({ subject, body });
-export const BUILT_IN: Record<Key, Record<Lang, MessageVariant>> = {
+export const BUILT_IN: Record<TextKey, Record<Lang, MessageVariant>> = {
+  unfinished: {
+    en: { subject: 'Finish your application: {{call_title}}', heading: 'Finish your application', button: 'Continue my application',
+      body: 'You started an application for “{{call_title}}” but have not submitted it yet. Your answers are saved.\n\nDeadline: {{deadline}}.\n\nThe button opens your application where you left off. The link is personal and works once, so please do not forward this email.\n\nIf you no longer wish to apply, you can ignore this email. We will not send another reminder like this one.\n\nIf the button does not work, copy this address into your browser:\n{{continue_link}}' },
+    fr: { subject: 'Terminez votre candidature : {{call_title}}', heading: 'Terminez votre candidature', button: 'Continuer ma candidature',
+      body: 'Vous avez commencé une candidature à « {{call_title}} », mais vous ne l’avez pas encore envoyée. Vos réponses sont enregistrées.\n\nDate limite : {{deadline}}.\n\nLe bouton ouvre votre candidature là où vous vous êtes arrêté(e). Le lien est personnel et valable une seule fois : merci de ne pas transférer cet e-mail.\n\nSi vous ne souhaitez plus postuler, vous pouvez ignorer cet e-mail. Nous ne vous enverrons pas d’autre rappel de ce type.\n\nSi le bouton ne fonctionne pas, copiez cette adresse dans votre navigateur :\n{{continue_link}}' },
+    ar: { subject: 'أكمل طلبك: {{call_title}}', heading: 'أكمل طلبك', button: 'متابعة طلبي',
+      body: 'بدأت طلبًا إلى «{{call_title}}» ولم ترسله بعد. إجاباتك محفوظة.\n\nآخر أجل: {{deadline}}.\n\nيفتح الزر طلبك من حيث توقفت. الرابط شخصي وصالح مرة واحدة، لذا يرجى عدم إعادة توجيه هذه الرسالة.\n\nإذا لم تعد ترغب في التقديم، يمكنك تجاهل هذه الرسالة. لن نرسل إليك تذكيرًا آخر من هذا النوع.\n\nإذا لم يعمل الزر، انسخ هذا العنوان في متصفحك:\n{{continue_link}}' },
+  },
   receipt: {
     en: V('We received your application: {{call_title}}', 'Dear {{applicant_name}},\n\nThank you for applying to “{{call_title}}”. We received your application on {{submitted_date}}.\n\nYour reference is {{reference}}. Please keep it for any question about your application.\n\nWe will contact you by email once the selection is complete. If you have a question, write to {{contact_email}}.'),
     fr: V('Nous avons reçu votre candidature : {{call_title}}', 'Bonjour {{applicant_name}},\n\nMerci d’avoir postulé à « {{call_title}} ». Nous avons reçu votre candidature le {{submitted_date}}.\n\nVotre référence est {{reference}}. Conservez-la pour toute question sur votre candidature.\n\nNous vous contacterons par e-mail à la fin de la sélection. Pour toute question, écrivez à {{contact_email}}.'),
@@ -101,7 +120,7 @@ export const BUILT_IN: Record<Key, Record<Lang, MessageVariant>> = {
 
 // ---------------------------------------------------------------- Rendering
 const VAR = /\{\{\s*([a-z_]+)\s*\}\}/g;
-export function unknownVariables(text: string) { return [...text.matchAll(VAR)].map((m) => m[1]).filter((v) => !(v in VARIABLES)); }
+export function unknownVariables(text: string, known = VARIABLES) { return [...text.matchAll(VAR)].map((m) => m[1]).filter((v) => !(v in known)); }
 /** Fills {{variables}} with plain text. Subjects lose line breaks; nothing is HTML here (compose() escapes later). */
 export function render(text: string, vars: Record<string, string>, subject = false) {
   const out = text.replace(VAR, (_, k: string) => (k in vars ? vars[k] : ''));
@@ -117,12 +136,12 @@ function varsOf(s: Pick<Sub, 'applicantName' | 'reference' | 'submittedAt' | 'la
 }
 
 // ---------------------------------------------------------------- Templates
-async function stored(db: DB, callId: string | null, key: Key) {
+async function stored(db: DB, callId: string | null, key: TextKey) {
   const [r] = await db.select().from(applyMessageTemplates).where(and(callId ? eq(applyMessageTemplates.callId, callId) : isNull(applyMessageTemplates.callId), eq(applyMessageTemplates.key, key)));
   return r ?? null;
 }
 /** The template in effect: the call's own version, else the Studio-wide one, else the built-in text. */
-export async function effective(db: DB, callId: string | null, key: Key) {
+export async function effective(db: DB, callId: string | null, key: TextKey) {
   const own = callId ? await stored(db, callId, key) : null;
   const global = await stored(db, null, key);
   const pick = own ?? global;
@@ -131,30 +150,37 @@ export async function effective(db: DB, callId: string | null, key: Key) {
 }
 export async function listTemplates(db: DB, callId: string | null) {
   if (callId && !uuid.safeParse(callId).success) throw new AppError(404, 'Call not found.');
-  return { variables: VARIABLES, templates: await Promise.all(KEYS.map((k) => effective(db, callId, k))) };
+  return { variables: VARIABLES, templates: await Promise.all(TEXT_KEYS.map(async (k) => ({ ...(await effective(db, callId, k)), ...(k === UNFINISHED ? { variables: UNFINISHED_VARIABLES } : {}) }))) };
 }
 
 const variantSchema = z.object({ subject: z.string().trim().min(3).max(200).refine((v) => !/[\r\n]/.test(v), 'One line only.'), body: z.string().trim().min(10).max(10000) }).strict();
+const line = (min: number, max: number) => z.string().trim().min(min).max(max).refine((v) => !/[\r\n]/.test(v), 'One line only.');
+const unfinishedSchema = variantSchema.extend({ heading: line(3, 120), button: line(2, 60) }).strict();
 export async function saveTemplate(db: DB, me: Me, callId: string | null, key: string, raw: unknown) {
-  if (!(KEYS as readonly string[]).includes(key)) throw new AppError(404, 'Unknown template.');
+  if (!isTextKey(key)) throw new AppError(404, 'Unknown template.');
+  const one = key === UNFINISHED ? unfinishedSchema : variantSchema, known = key === UNFINISHED ? UNFINISHED_VARIABLES : VARIABLES;
   if (callId && !uuid.safeParse(callId).success) throw new AppError(404, 'Call not found.');
-  const b = z.object({ variants: z.object({ en: variantSchema, fr: variantSchema.optional(), ar: variantSchema.optional() }).strict(), rev: z.number().int().min(0) }).strict().safeParse(raw);
+  const b = z.object({ variants: z.object({ en: one, fr: one.optional(), ar: one.optional() }).strict(), rev: z.number().int().min(0) }).strict().safeParse(raw);
   if (!b.success) throw new AppError(422, b.error.issues[0]?.message ?? 'Check the template.', b.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })));
-  const bad = Object.values(b.data.variants).flatMap((v) => (v ? [...unknownVariables(v.subject), ...unknownVariables(v.body)] : []));
+  const texts = Object.values(b.data.variants).filter((v): v is MessageVariant => !!v);
+  const bad = texts.flatMap((v) => [v.subject, v.body, v.heading ?? ''].flatMap((t) => unknownVariables(t, known)));
   if (bad.length) throw new AppError(422, `Unknown variable${bad.length > 1 ? 's' : ''}: ${[...new Set(bad)].map((x) => `{{${x}}}`).join(', ')}.`);
-  const cur = await stored(db, callId, key as Key);
+  // the personal link opens someone's saved answers: it stays out of subjects, which show in notifications and lists
+  if (texts.some((v) => /\{\{\s*continue_link\s*\}\}/.test(`${v.subject} ${v.heading ?? ''}`))) throw new AppError(422, 'Use {{continue_link}} in the message only, not in the subject or title.');
+  if (texts.some((v) => /\{\{/.test(v.button ?? ''))) throw new AppError(422, 'The button text can’t contain variables.');
+  const cur = await stored(db, callId, key);
   if ((cur?.rev ?? 0) !== b.data.rev) throw new AppError(409, 'Someone else saved this template after you opened it. Reload and try again.');
   if (cur) {
     const [u] = await db.update(applyMessageTemplates).set({ variants: b.data.variants, rev: cur.rev + 1, updatedBy: me.id, updatedAt: new Date() }).where(and(eq(applyMessageTemplates.id, cur.id), eq(applyMessageTemplates.rev, cur.rev))).returning();
     if (!u) throw new AppError(409, 'Someone else saved this template after you opened it. Reload and try again.');
   } else await db.insert(applyMessageTemplates).values({ callId, key, variants: b.data.variants, updatedBy: me.id });
-  await audit(db, me, 'apply.template_email.save', { type: 'apply_call', id: callId ?? undefined }, `Saved email template “${KEY_LABEL[key as Key]}”${callId ? ' for a call' : ' (Studio default)'}`);
+  await audit(db, me, 'apply.template_email.save', { type: 'apply_call', id: callId ?? undefined }, `Saved email template “${KEY_LABEL[key]}”${callId ? ' for a call' : ' (Studio default)'}`);
   return { ok: true };
 }
 export async function resetTemplate(db: DB, me: Me, callId: string, key: string) {
-  if (!uuid.safeParse(callId).success || !(KEYS as readonly string[]).includes(key)) throw new AppError(404, 'Template not found.');
+  if (!uuid.safeParse(callId).success || !isTextKey(key)) throw new AppError(404, 'Template not found.');
   await db.delete(applyMessageTemplates).where(and(eq(applyMessageTemplates.callId, callId), eq(applyMessageTemplates.key, key)));
-  await audit(db, me, 'apply.template_email.reset', { type: 'apply_call', id: callId }, `Call uses the default “${KEY_LABEL[key as Key]}” again`);
+  await audit(db, me, 'apply.template_email.reset', { type: 'apply_call', id: callId }, `Call uses the default “${KEY_LABEL[key]}” again`);
   return { ok: true };
 }
 
@@ -404,7 +430,7 @@ export async function composeSend(db: DB, me: Me, raw: unknown) {
   const vs = Object.fromEntries(Object.entries(b.data.variants).filter(([, v]) => v)) as Partial<Record<Lang, MessageVariant>>;
   if (!Object.keys(vs).length) throw new AppError(422, 'Write the subject and the message.');
   const texts = Object.values(vs).flatMap((v) => [v!.subject, v!.body]);
-  const bad = texts.flatMap(unknownVariables);
+  const bad = texts.flatMap((t) => unknownVariables(t));
   if (bad.length) throw new AppError(422, `Unknown variable${bad.length > 1 ? 's' : ''}: ${[...new Set(bad)].map((x) => `{{${x}}}`).join(', ')}.`);
   const hole = texts.map((x) => x.match(PLACEHOLDER)?.[0]).find(Boolean);
   if (hole) throw new AppError(422, `Fill in or remove ${hole} before sending.`);

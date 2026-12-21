@@ -48,7 +48,7 @@ export type ReportData = Awaited<ReturnType<typeof reportData>>;
 const fmtDate = (d: Date | null, tz: string, time = false) => (d ? new Intl.DateTimeFormat('en-GB', { timeZone: tz, dateStyle: 'long', ...(time ? { timeStyle: 'short' } : {}) }).format(d) : null);
 
 /** A call's program: its name, and its logo as Studio serves it (signed-in only), or null when it has none. */
-async function programOf(db: DB, projectId: string | null) {
+export async function programOf(db: DB, projectId: string | null) {
   if (!projectId) return { name: null, logo: null };
   const [p] = await db.select({ name: projects.name, logo: media }).from(projects).leftJoin(media, eq(media.id, projects.logoMediaId)).where(eq(projects.id, projectId));
   const ref = p?.logo ? publicRef(p.logo, '/studio/media-file/') : null;

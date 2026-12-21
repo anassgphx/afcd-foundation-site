@@ -11,15 +11,26 @@ import { STAGES, stageCount } from './Applicants.tsx';
 import './participants.css';
 
 type Col = { key: string; label: string; type?: string; page?: string; removed: boolean };
-type Person = { id: string; reference: string; name: string; email: string; status: 'selected' | 'waitlisted'; lang: string; values: Record<string, string>;
+type Person = { id: string; reference: string; name: string; email: string; status: 'selected' | 'waitlisted'; lang: string; values: Record<string, string>; scoreBp?: number | null; scoreReviews?: number;
   team?: { name: string; email: string; phone: string; age: string }[]; role?: 'Lead' | 'Member' | 'Individual'; key?: string };
-/** One line per person: each applicant, then the team members they named (name, email and phone are theirs). */
-const expand = (list: Person[], phoneKeys: string[]): Person[] => list.flatMap((p) => [{ ...p, key: p.id, role: p.team?.length ? 'Lead' as const : 'Individual' as const },
-  ...(p.team ?? []).map((m, i) => ({ ...p, key: `${p.id}:${i}`, role: 'Member' as const, name: m.name, email: m.email, values: Object.fromEntries(phoneKeys.map((k) => [k, m.phone])) }))]);
-type Data = { call: { id: string; reference: string; title: string; timeZone: string; places: number | null; location: string }; phoneKey: string | null; columns: Col[]; selected: Person[]; waitlisted: Person[] };
+/** One line per person: each applicant, then the team members they named (name, email and phone are theirs: the
+ *  member's phone and email fill the phone and email columns, other answers belong to the lead). */
+const expand = (list: Person[], phoneKeys: string[], emailKeys: string[] = []): Person[] => list.flatMap((p) => [{ ...p, key: p.id, role: p.team?.length ? 'Lead' as const : 'Individual' as const },
+  ...(p.team ?? []).map((m, i) => ({ ...p, key: `${p.id}:${i}`, role: 'Member' as const, name: m.name, email: m.email,
+    values: Object.fromEntries([...phoneKeys.map((k) => [k, m.phone]), ...emailKeys.map((k) => [k, m.email])]) }))]);
+type Data = { call: { id: string; reference: string; title: string; timeZone: string; places: number | null; location: string };
+  program?: { name: string | null; logo: { url: string; w: number; h: number } | null }; phoneKey: string | null; columns: Col[]; selected: Person[]; waitlisted: Person[] };
 const errText = (e: unknown) => (e instanceof ApiError ? e.message : (e as Error).message);
 const KEY = (id: string) => `afcd-participants:${id}`;
 const MAX_COLS = 6;
+/** The evaluation score out of 100 (one decimal), and its colour band. */
+const score = (bp: number | null | undefined) => (bp === null || bp === undefined ? null : Math.round(bp / 10) / 10);
+const band = (s: number) => (s >= 70 ? 'hi' : s >= 50 ? 'mid' : 'lo');
+const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+/** A chosen column that is empty, or only repeats each person's name or email (a "Full name" question, say), adds nothing: hide it. */
+const useful = (cols: Col[], people: Person[]) => cols.filter((c) => people.some((p) => { const v = p.values[c.key] ?? ''; return v && !same(v, p.name) && !same(v, p.email); }));
+/** Applications in order (name, or best score first), each followed by its team members. */
+const order = (list: Person[], by: 'name' | 'score') => (by === 'name' ? list : [...list].sort((a, b) => (b.scoreBp ?? -1) - (a.scoreBp ?? -1) || a.name.localeCompare(b.name)));
 
 export function CallParticipants({ callId }: { callId: string }) {
   const can = useCan(); const toast = useToast();
@@ -29,6 +40,7 @@ export function CallParticipants({ callId }: { callId: string }) {
   const [pick, setPick] = useState(false);
   const [sheet, setSheet] = useState({ sign: true, present: false });
   const [busy, setBusy] = useState('');
+  const [by, setBy] = useState<'name' | 'score'>('name');
   const [mail, setMail] = useState(false);
   useEffect(() => { api<Data>(`/apply/calls/${callId}/participants`).then(setD).catch((e) => setErr(errText(e))); }, [callId]);
   // the chosen columns are remembered in this browser for this call; by default the phone number(s)
@@ -44,7 +56,12 @@ export function CallParticipants({ callId }: { callId: string }) {
   if (err) return <div className="notice n-warn"><div>{err}</div></div>;
   if (!d || !keys) return <Loading />;
   const phoneKeys = d.columns.filter((c) => c.type === 'phone').map((c) => c.key);
-  const people = expand(wait ? [...d.selected, ...d.waitlisted] : d.selected, phoneKeys);
+  const emailKeys = d.columns.filter((c) => c.type === 'email').map((c) => c.key);
+  const people = expand(order(wait ? [...d.selected, ...d.waitlisted] : d.selected, by), phoneKeys, emailKeys);
+  const shownCols = useful(cols, people), hidden = cols.filter((c) => !shownCols.includes(c));
+  const scored = d.selected.filter((p) => score(p.scoreBp) !== null);
+  const avg = scored.length ? Math.round(scored.reduce((x, p) => x + score(p.scoreBp)!, 0) / scored.length * 10) / 10 : null;
+  const hasScore = people.some((p) => score(p.scoreBp) !== null);
   const teams = people.some((p) => p.role === 'Member');
   const places = d.call.places;
   // a team takes one place per person: the lead and each member
@@ -62,7 +79,7 @@ export function CallParticipants({ callId }: { callId: string }) {
     setBusy('print');
     try {
       await post(`/apply/calls/${callId}/participants/printed`, { count: people.length, columns: cols.map((c) => c.label), waitlist: wait });
-      printSheet(d!, people, cols, sheet, wait);
+      printSheet(d!, people, shownCols, sheet, wait, by);
     } catch (e) { toast(errText(e), true); } finally { setBusy(''); }
   }
 
@@ -70,11 +87,14 @@ export function CallParticipants({ callId }: { callId: string }) {
     <section className="card pt-head">
       <span className="apo-ico apo-t-ok"><Icon n="checkcircle" /></span>
       <div className="pt-count">
-        <span><b>{nPeople}</b>{places ? ` of ${places} places` : ''} {nPeople === 1 ? 'person' : 'people'} selected{nTeams ? ` · ${d.selected.length} applications, ${nTeams} ${nTeams === 1 ? 'team' : 'teams'}` : ''}</span>
+        <span><b>{nPeople}</b>{places ? `of ${places} places filled` : `${nPeople === 1 ? 'person' : 'people'} selected`}{` · ${d.selected.length} application${d.selected.length === 1 ? '' : 's'}`}{nTeams ? ` · ${nTeams} team${nTeams === 1 ? '' : 's'}` : ''}</span>
         {places ? <span className="pt-meter" aria-hidden="true"><i style={{ width: `${Math.min(100, (nPeople / places) * 100)}%` }} /></span> : null}
         <small>{d.waitlisted.length ? `${d.waitlisted.length} on the waiting list` : 'No one on the waiting list'}{places && nPeople > places ? ` · ${nPeople - places} over the number of places` : ''}</small>
       </div>
+      {avg !== null && <div className={`pt-avg is-${band(avg)}`} title={`Average final score of the ${scored.length} scored application${scored.length === 1 ? '' : 's'}`}><small>Average score</small><b>{avg.toFixed(1)}<i>/100</i></b></div>}
       <span className="pt-sp" />
+      {hasScore && <div className="pt-order" role="group" aria-label="Order"><button type="button" className={by === 'name' ? 'on' : ''} aria-pressed={by === 'name'} onClick={() => setBy('name')}>By name</button>
+        <button type="button" className={by === 'score' ? 'on' : ''} aria-pressed={by === 'score'} onClick={() => setBy('score')}>By score</button></div>}
       {d.waitlisted.length > 0 && <label className="ap-check pt-wait"><input type="checkbox" checked={wait} onChange={(e) => setWait(e.target.checked)} />Include the waiting list</label>}
       <button type="button" className={`btn btn-sm${pick ? ' on' : ''}`} aria-expanded={pick} onClick={() => setPick(!pick)}><Icon n="settings" />Columns{cols.length ? ` · ${cols.length}` : ''}</button>
       {can('apply.export') && <>
@@ -97,14 +117,18 @@ export function CallParticipants({ callId }: { callId: string }) {
 
     {people.length === 0 ? <ParticipantsEmpty callId={callId} places={places} />
       : <section className="card pt-list"><div className="pt-scroll"><table className="pt-t">
-        <thead><tr><th className="pt-n">#</th><th>Name</th>{teams && <th>Role</th>}<th>Reference</th><th>Email</th>{wait && <th>List</th>}{cols.map((c) => <th key={c.key}>{c.label}</th>)}</tr></thead>
-        <tbody>{people.map((p, i) => <tr key={p.key}><td className="pt-n">{i + 1}</td>
+        <thead><tr><th className="pt-n">#</th><th>Name</th>{teams && <th>Role</th>}{hasScore && <th>Score</th>}<th>Reference</th><th>Email</th>{wait && <th>List</th>}{shownCols.map((c) => <th key={c.key}>{c.label}</th>)}</tr></thead>
+        <tbody>{(() => { let g = -1, last = ''; return people.map((p, i) => { if (p.id !== last) { g++; last = p.id; } const s = score(p.scoreBp); const size = 1 + (p.team?.length ?? 0);
+          return <tr key={p.key} className={`${g % 2 ? 'pt-g1' : ''}${p.role === 'Lead' ? ' pt-lead' : ''}`}><td className="pt-n">{i + 1}</td>
           <td>{p.role === 'Member' ? <span className="pt-member">{p.name || '—'}</span> : <Link to={`/studio/apply/calls/${callId}/applicants?view=pipeline&app=${p.id}`}><b>{p.name || '—'}</b></Link>}</td>
-          {teams && <td><small className={p.role === 'Individual' ? 'muted' : ''}>{p.role}</small></td>}
+          {teams && <td><span className={`pt-role is-${(p.role ?? 'Individual').toLowerCase()}`}>{p.role}</span>{p.role === 'Lead' && <small className="pt-size">team of {size}</small>}</td>}
+          {hasScore && <td>{p.role === 'Member' ? <span className="pt-same" title="The team shares the lead’s score">team</span>
+            : s === null ? <span className="muted">—</span>
+            : <span className={`pt-score is-${band(s)}`} title={`${p.scoreReviews ?? 0} final review${p.scoreReviews === 1 ? '' : 's'}`}><b>{s.toFixed(1)}</b><span className="pt-bar" aria-hidden="true"><i style={{ width: `${Math.min(100, s)}%` }} /></span></span>}</td>}
           <td className="mono">{p.reference}</td><td>{p.email || <span className="apo-pill apo-t-warn">No email</span>}</td>
           {wait && <td><StatusBadge category="stage" status={p.status} size="sm" /></td>}
-          {cols.map((c) => <td key={c.key}>{p.values[c.key] || <span className="muted">—</span>}</td>)}</tr>)}</tbody></table></div>
-        <p className="pt-foot muted">Sorted by name. This list holds personal data: exports and prints are recorded in the activity log.</p></section>}
+          {shownCols.map((c) => <td key={c.key}>{p.values[c.key] || <span className="muted">—</span>}</td>)}</tr>; }); })()}</tbody></table></div>
+        <p className="pt-foot muted">{by === 'score' ? 'Best score first' : 'Sorted by name'}, each team kept together.{hidden.length ? ` Not shown (empty, or the same as the name or email): ${hidden.map((c) => c.label).join(', ')}.` : ''} This list holds personal data: exports and prints are recorded in the activity log.</p></section>}
     {mail && <MailingDialog callId={callId} reference={d.call.reference} onClose={() => setMail(false)} />}
   </div>;
 }
@@ -145,9 +169,11 @@ function MailingDialog({ callId, reference, onClose }: { callId: string; referen
     </div></Modal>;
 }
 
-/** A sign-in sheet in a hidden frame on this page (no pop-up to block), built with text nodes only, then the browser's
- *  print dialog. The frame is removed afterwards. */
-function printSheet(d: Data, people: Person[], cols: Col[], sheet: { sign: boolean; present: boolean }, wait: boolean) {
+/** The printed sign-in sheet: AFCD's logo and the program's, the call, a short summary, then one line per person with
+ *  each team kept together (the lead, then their members). Built in a hidden frame on this page (no pop-up to block)
+ *  with text nodes only, then the browser's print dialog; the frame is removed afterwards. A chosen column that only
+ *  repeats the name or the email (a "Full name" question, say) is left out of the paper copy. */
+function printSheet(d: Data, people: Person[], cols: Col[], sheet: { sign: boolean; present: boolean }, wait: boolean, by: 'name' | 'score' = 'name') {
   document.getElementById('pt-print')?.remove();
   const frame = document.createElement('iframe');
   frame.id = 'pt-print'; frame.title = 'Participant list for printing'; frame.setAttribute('aria-hidden', 'true');
@@ -156,37 +182,121 @@ function printSheet(d: Data, people: Person[], cols: Col[], sheet: { sign: boole
   const w = frame.contentWindow!, doc = frame.contentDocument!;
   doc.open(); doc.write('<!doctype html><html lang="en"><head><meta charset="utf-8"><title></title></head><body></body></html>'); doc.close();
   doc.title = `Participants · ${d.call.title}`;
+  const shown = useful(cols, people);
+  const hasScore = people.some((p) => score(p.scoreBp) !== null);
+  const teams = people.some((p) => p.role === 'Member');
+  const wide = shown.length + (sheet.sign ? 1 : 0) + (sheet.present ? 1 : 0) + (wait ? 1 : 0) + (hasScore ? 1 : 0) > 2;
+  const ref = d.call.reference;
   const style = doc.createElement('style');
-  style.textContent = `@page { size: A4 ${cols.length + (sheet.sign ? 1 : 0) > 3 ? 'landscape' : 'portrait'}; margin: 14mm; }
-    body { font: 11pt/1.35 -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color: #111; margin: 0; }
-    h1 { font-size: 16pt; margin: 0 0 2px; } p { margin: 0 0 10px; color: #444; font-size: 9.5pt; }
-    table { width: 100%; border-collapse: collapse; } th, td { border: 1px solid #999; padding: 6px 7px; text-align: left; vertical-align: top; }
-    th { background: #eee; font-size: 9pt; text-transform: uppercase; letter-spacing: .03em; } td { font-size: 10pt; height: 22px; }
-    td.n { width: 22px; text-align: right; color: #555; } td.box { width: 50px; } td.sig { width: 150px; } .ref { font-family: ui-monospace, Menlo, monospace; font-size: 9pt; }
-    tr { break-inside: avoid; } thead { display: table-header-group; } footer { margin-top: 10px; font-size: 8.5pt; color: #555; }`;
+  style.textContent = `@page { size: A4 ${wide ? 'landscape' : 'portrait'}; margin: 12mm 12mm 16mm;
+      @bottom-left { content: "AFCD Foundation · ${ref.replace(/[^\w -]/g, '')} · Participant list"; font: 7.5pt Arial, sans-serif; color: #78716C; }
+      @bottom-right { content: "Page " counter(page) " of " counter(pages); font: 7.5pt Arial, sans-serif; color: #78716C; } }
+    * { box-sizing: border-box; }
+    body { font: 9.5pt/1.4 -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color: #1C1917; margin: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .top { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding-bottom: 10px; }
+    .top img { display: block; object-fit: contain; } .afcd { height: 30px; width: auto; } .prog { height: 44px; max-width: 160px; width: auto; }
+    .prog-name { font-size: 9pt; font-weight: 600; color: #44403C; text-align: right; }
+    .rule { height: 3px; border-radius: 2px; background: linear-gradient(90deg, #6D5BD0, #E0457B 35%, #F29F38 65%, #6BB04F); margin-bottom: 14px; }
+    .eyebrow { font-size: 7.5pt; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: #78716C; margin: 0 0 3px; }
+    h1 { font-size: 17pt; line-height: 1.15; margin: 0 0 5px; letter-spacing: -.01em; }
+    .meta { margin: 0 0 12px; color: #57534E; font-size: 8.5pt; } .meta span + span::before { content: "·"; margin: 0 7px; color: #A8A29E; }
+    .sum { display: flex; gap: 8px; margin: 0 0 14px; flex-wrap: wrap; }
+    .sum div { border: 1px solid #E7E5E4; border-radius: 8px; padding: 6px 12px; min-width: 92px; background: #FAFAF9; }
+    .sum b { display: block; font-size: 14pt; line-height: 1.1; } .sum small { font-size: 7.5pt; color: #78716C; text-transform: uppercase; letter-spacing: .06em; }
+    table { width: 100%; border-collapse: separate; border-spacing: 0; border: 1px solid #D6D3D1; border-radius: 8px; overflow: hidden; }
+    th { background: #F5F5F4; color: #44403C; font-size: 7.5pt; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; text-align: left; padding: 7px 8px; border-bottom: 1px solid #D6D3D1; }
+    td { padding: 7px 8px; border-bottom: 1px solid #E7E5E4; vertical-align: middle; height: ${sheet.sign ? 34 : 26}px; }
+    tbody tr:last-child td { border-bottom: 0; } th + th, td + td { border-left: 1px solid #F0EFEE; }
+    tr.g1 td { background: #FBFAF9; } tr.lead td { border-bottom-color: #F0EFEE; }
+    td.n { width: 26px; text-align: right; color: #A8A29E; font-variant-numeric: tabular-nums; }
+    .nm { font-weight: 600; } tr.member .nm { font-weight: 400; padding-left: 14px; position: relative; } tr.member .nm::before { content: "↳"; position: absolute; left: 0; color: #A8A29E; }
+    .role { display: inline-block; font-size: 7.5pt; font-weight: 600; border-radius: 999px; padding: 1px 7px; background: #F5F5F4; color: #57534E; white-space: nowrap; }
+    .role.lead { background: #E6F4F1; color: #0F6B5C; } .role.member { background: #EEF2FF; color: #3F3D9E; }
+    .team { display: block; font-size: 7.5pt; color: #78716C; margin-top: 1px; }
+    .sc { white-space: nowrap; font-weight: 700; font-variant-numeric: tabular-nums; } .sc i { display: inline-block; width: 34px; height: 4px; border-radius: 2px; background: #E7E5E4; margin-left: 6px; vertical-align: middle; overflow: hidden; }
+    .sc i b { display: block; height: 100%; } .sc.hi { color: #15803D; } .sc.hi i b { background: #16A34A; } .sc.mid { color: #B45309; } .sc.mid i b { background: #F59E0B; } .sc.lo { color: #B91C1C; } .sc.lo i b { background: #EF4444; }
+    .sc-team { font-size: 7.5pt; color: #A8A29E; }
+    .ref { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 8pt; color: #57534E; white-space: nowrap; }
+    .mail { overflow-wrap: anywhere; } .none { color: #B45309; font-style: italic; font-size: 8.5pt; }
+    td.box { width: 54px; text-align: center; } td.box i { display: inline-block; width: 13px; height: 13px; border: 1.3px solid #57534E; border-radius: 3px; }
+    td.sig { width: ${wide ? '48mm' : '40mm'}; }
+    tr { break-inside: avoid; } thead { display: table-header-group; }
+    .end { display: flex; justify-content: space-between; gap: 24px; margin-top: 16px; break-inside: avoid; }
+    .end p { margin: 0; font-size: 7.5pt; color: #78716C; max-width: 52%; }
+    .check { display: flex; gap: 20px; font-size: 8.5pt; color: #44403C; } .check span { display: inline-block; min-width: 130px; border-bottom: 1px solid #A8A29E; height: 18px; vertical-align: bottom; margin-left: 6px; }`;
   doc.head.append(style);
   const el = (tag: string, text?: string, cls?: string) => { const e = doc.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
+  const img = (src: string, alt: string, cls: string) => { const i = doc.createElement('img'); i.src = src; i.alt = alt; i.className = cls; return i; };
   const when = new Intl.DateTimeFormat('en-GB', { timeZone: d.call.timeZone, dateStyle: 'long', timeStyle: 'short' }).format(new Date());
-  doc.body.append(el('h1', `Participants · ${d.call.title}`),
-    el('p', `${d.call.reference}${d.call.location ? ` · ${d.call.location}` : ''} · ${people.length} ${people.length === 1 ? 'person' : 'people'}${wait ? ' (with the waiting list)' : ''} · printed ${when}`));
+
+  // header: AFCD on the left, the program on the right
+  const top = el('header', undefined, 'top');
+  top.append(img(`${location.origin}/studio/brand/afcd-logo.png`, 'AFCD Foundation', 'afcd'));
+  const prog = d.program;
+  if (prog?.logo) top.append(img(new URL(prog.logo.url, location.origin).href, prog.name ?? '', 'prog'));
+  else if (prog?.name) top.append(el('div', prog.name, 'prog-name'));
+  const meta = el('p', undefined, 'meta');
+  for (const t of [ref, prog?.name ?? '', d.call.location, by === 'score' ? 'Best score first' : 'By name', `Printed ${when}`]) if (t) meta.append(el('span', t));
+  doc.body.append(top, el('div', undefined, 'rule'), el('p', wait ? 'Participants and waiting list' : 'Participant list', 'eyebrow'), el('h1', d.call.title), meta);
+
+  // summary
+  const apps = new Set(people.map((p) => p.id)).size, nTeams = new Set(people.filter((p) => p.role === 'Member').map((p) => p.id)).size;
+  const noMail = people.filter((p) => !p.email).length;
+  const sum = el('div', undefined, 'sum');
+  const tile = (n: number, label: string) => { const t = el('div'); t.append(el('b', String(n)), el('small', label)); sum.append(t); };
+  tile(people.length, people.length === 1 ? 'person' : 'people'); tile(apps, apps === 1 ? 'application' : 'applications');
+  if (teams) tile(nTeams, nTeams === 1 ? 'team' : 'teams');
+  if (wait) tile(people.filter((p) => p.status === 'waitlisted').length, 'waiting list');
+  if (noMail) tile(noMail, 'without email');
+  const sc = [...new Set(people.filter((p) => p.role !== 'Member' && p.status === 'selected').map((p) => p.id))].map((id) => score(people.find((p) => p.id === id)!.scoreBp)).filter((x): x is number => x !== null);
+  if (sc.length) { const t = el('div'); t.append(el('b', (Math.round(sc.reduce((a, b) => a + b, 0) / sc.length * 10) / 10).toFixed(1)), el('small', 'average score')); sum.append(t); }
+  doc.body.append(sum);
+
+  // the list: one line per person, each team together, every other application shaded
   const table = el('table'); const head = el('tr');
-  for (const h of ['#', 'Name', ...(people.some((p) => p.role === 'Member') ? ['Role'] : []), 'Reference', ...(wait ? ['List'] : []), ...cols.map((c) => c.label), ...(sheet.present ? ['Present'] : []), ...(sheet.sign ? ['Signature'] : [])]) head.append(el('th', h));
+  for (const h of ['#', 'Name', ...(teams ? ['Role'] : []), ...(hasScore ? ['Score'] : []), 'Reference', 'Email', ...(wait ? ['List'] : []), ...shown.map((c) => c.label), ...(sheet.present ? ['Present'] : []), ...(sheet.sign ? ['Signature'] : [])]) head.append(el('th', h));
   const thead = el('thead'); thead.append(head); const tbody = el('tbody');
+  let group = -1, last = '';
   people.forEach((p, i) => {
-    const tr = el('tr');
-    tr.append(el('td', String(i + 1), 'n'), el('td', p.name));
-    if (people.some((x) => x.role === 'Member')) tr.append(el('td', p.role ?? ''));
+    if (p.id !== last) { group++; last = p.id; }
+    const size = 1 + (p.team?.length ?? 0);
+    const tr = el('tr', undefined, [`g${group % 2}`, p.role === 'Member' ? 'member' : p.role === 'Lead' ? 'lead' : ''].filter(Boolean).join(' '));
+    tr.append(el('td', String(i + 1), 'n'), el('td', p.name || '—', 'nm'));
+    if (teams) {
+      const td = el('td');
+      if (p.role === 'Individual') td.append(el('span', 'Individual', 'role'));
+      else { td.append(el('span', p.role ?? '', `role ${p.role === 'Lead' ? 'lead' : 'member'}`)); if (p.role === 'Lead') td.append(el('span', `team of ${size}`, 'team')); }
+      tr.append(td);
+    }
+    if (hasScore) {
+      const td = el('td'); const s = score(p.scoreBp);
+      if (p.role === 'Member') td.append(el('span', 'team', 'sc-team'));
+      else if (s !== null) { const x = el('span', s.toFixed(1), `sc ${band(s)}`); const bar = el('i'); const fill = el('b'); fill.style.width = `${Math.min(100, s)}%`; bar.append(fill); x.append(bar); td.append(x); }
+      else td.append(el('span', '—', 'sc-team'));
+      tr.append(td);
+    }
     tr.append(el('td', p.reference, 'ref'));
+    tr.append(p.email ? el('td', p.email, 'mail') : (() => { const td = el('td'); td.append(el('span', 'No email', 'none')); return td; })());
     if (wait) tr.append(el('td', p.status === 'selected' ? 'Selected' : 'Waiting list'));
-    for (const c of cols) tr.append(el('td', p.values[c.key] ?? ''));
-    if (sheet.present) tr.append(el('td', '☐', 'box'));
+    for (const c of shown) tr.append(el('td', p.values[c.key] ?? ''));
+    if (sheet.present) { const td = el('td', undefined, 'box'); td.append(el('i')); tr.append(td); }
     if (sheet.sign) tr.append(el('td', '', 'sig'));
     tbody.append(tr);
   });
   table.append(thead, tbody);
-  doc.body.append(table, el('footer', 'Personal data: keep this sheet private and destroy it when it is no longer needed.'));
+
+  // sign-off and the privacy note
+  const end = el('footer', undefined, 'end');
+  end.append(el('p', 'Personal data: keep this sheet private, share it only with the team running the session, and destroy it when it is no longer needed.'));
+  const check = el('div', undefined, 'check');
+  for (const t of ['Checked by', 'Date']) { const x = el('div', t); x.append(el('span')); check.append(x); }
+  end.append(check);
+  doc.body.append(table, end);
+
   w.addEventListener('afterprint', () => setTimeout(() => frame.remove(), 500));
-  setTimeout(() => { w.focus(); w.print(); }, 100);
+  // print once the logos have loaded (or after 3 seconds, without them)
+  const imgs = [...doc.images].map((i) => (i.complete ? Promise.resolve() : new Promise<void>((ok) => { i.onload = () => ok(); i.onerror = () => { i.remove(); ok(); }; })));
+  void Promise.race([Promise.all(imgs), new Promise((ok) => setTimeout(ok, 3000))]).then(() => { w.focus(); w.print(); });
 }
 
 /** Before anyone is selected: what this tab will hold, and where the people come from. */

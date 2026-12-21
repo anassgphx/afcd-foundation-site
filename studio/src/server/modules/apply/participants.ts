@@ -11,6 +11,7 @@ import { AppError } from '../../http.ts';
 import { applicantField, type Field, type FormDef } from './engine.ts';
 import { answer } from './export.ts';
 import { columnsFor } from './responses.ts';
+import { programOf } from './report.ts';
 
 type Me = NonNullable<Actor>;
 const S = applySubmissions;
@@ -18,9 +19,11 @@ const uuid = z.string().uuid();
 
 export async function participants(db: DB, callId: string) {
   if (!uuid.safeParse(callId).success) throw new AppError(404, 'Call not found.');
-  const [call] = await db.select({ id: applyCalls.id, reference: applyCalls.reference, title: applyCalls.title, timeZone: applyCalls.timeZone, places: applyCalls.places, location: applyCalls.location })
+  const [call] = await db.select({ id: applyCalls.id, reference: applyCalls.reference, title: applyCalls.title, timeZone: applyCalls.timeZone, places: applyCalls.places, location: applyCalls.location, projectId: applyCalls.projectId })
     .from(applyCalls).where(eq(applyCalls.id, callId));
   if (!call) throw new AppError(404, 'Call not found.');
+  const { projectId, ...callOut } = call;
+  const program = await programOf(db, projectId);   // its name and logo, for the printed sheet
   const columns = (await columnsFor(db, callId)).filter((c) => !c.system && !c.sensitive && c.kind !== 'file');
   const rows = await db.select().from(S).where(and(eq(S.callId, callId), isNull(S.deletedAt), inArray(S.status, ['selected', 'waitlisted']))).orderBy(asc(S.applicantName), asc(S.reference));
   const versions = rows.length ? await db.select({ id: applyFormVersions.id, definition: applyFormVersions.definition }).from(applyFormVersions).where(inArray(applyFormVersions.id, [...new Set(rows.map((r) => r.versionId))])) : [];
@@ -34,11 +37,12 @@ export async function participants(db: DB, callId: string) {
       values[c.key] = v instanceof Date ? v.toISOString().slice(0, 10) : v && typeof v === 'object' ? String(v.v ?? '') : String(v ?? '');
     }
     return { id: s.id, reference: s.reference, name: s.applicantName, email: s.applicantEmail, status: s.status as 'selected' | 'waitlisted', lang: s.lang, values,
+      scoreBp: s.scoreBp, scoreReviews: s.scoreReviews,   // the evaluation score (0–10000 = 0–100), from final reviews
       team: (s.team ?? []).map((m) => ({ name: m.name, email: m.email, phone: m.phone, age: m.age })) };
   });
   const [latest] = await db.select({ definition: applyFormVersions.definition }).from(applyFormVersions).where(eq(applyFormVersions.callId, callId)).orderBy(desc(applyFormVersions.number)).limit(1);
   const phone = latest ? applicantField(latest.definition as FormDef, 'phone') : undefined;
-  return { call, phoneKey: phone && columns.some((c) => c.key === phone.id) ? phone.id : null, columns: columns.map(({ key, label, type, page, removed }) => ({ key, label, type, page, removed: !!removed })),
+  return { call: callOut, program, phoneKey: phone && columns.some((c) => c.key === phone.id) ? phone.id : null, columns: columns.map(({ key, label, type, page, removed }) => ({ key, label, type, page, removed: !!removed })),
     selected: out.filter((r) => r.status === 'selected'), waitlisted: out.filter((r) => r.status === 'waitlisted') };
 }
 

@@ -20,7 +20,7 @@ const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 const W = {
   en: { date: 'Date', time: 'Time', venue: 'Venue', address: 'Address', map: 'Open the map', hello: 'Hello {n}', q: 'Are you coming?', arrival: 'What time do you expect to arrive? (optional)',
     coming: 'I’m coming', notComing: 'I can’t come', saved: 'Thank you, your answer is saved.', youCome: 'You’re coming', youComeAt: 'You’re coming, arriving around {t}', youNot: 'You told us you can’t come',
-    change: 'Change my answer', closed: 'The event has started: answers can no longer be changed here.', qr: 'Your check-in code', qrHelp: 'Show this code on your phone (or printed) when you arrive. We scan it to check you in.',
+    change: 'Change my answer', closed: 'The event has started: answers can no longer be changed here.', qr: 'Checking in on the day', venueHow: 'At the welcome desk, scan the QR code you find there with your phone and enter the email address you received our message on.', qrHelp: 'Show this code on your phone (or printed) when you arrive. We scan it to check you in.',
     inAt: 'You’re checked in ({t}). Welcome!', gone: 'This link no longer works', goneText: 'It may have been replaced, or you are no longer on the list for this event. If you think this is a mistake, reply to the email you received.',
     choose: 'Choose one of the two buttons.',
     gTitle: 'Guest registration', gIntro: 'Register to attend as a guest. The organisers confirm each registration.', gIntroOpen: 'Register to attend as a guest.', name: 'Full name', email: 'Email', phone: 'Phone (optional)', org: 'Organisation (optional)',
@@ -33,7 +33,7 @@ const W = {
     vNotToday: 'Self check-in opens on the day of the event.', slow: 'Too many tries. Wait a few minutes and try again.' },
   fr: { date: 'Date', time: 'Heure', venue: 'Lieu', address: 'Adresse', map: 'Ouvrir la carte', hello: 'Bonjour {n}', q: 'Serez-vous présent(e) ?', arrival: 'À quelle heure pensez-vous arriver ? (facultatif)',
     coming: 'Je serai présent(e)', notComing: 'Je ne pourrai pas venir', saved: 'Merci, votre réponse est enregistrée.', youCome: 'Vous serez présent(e)', youComeAt: 'Vous serez présent(e), arrivée vers {t}', youNot: 'Vous nous avez indiqué ne pas pouvoir venir',
-    change: 'Modifier ma réponse', closed: 'L’événement a commencé : la réponse ne peut plus être modifiée ici.', qr: 'Votre code d’enregistrement', qrHelp: 'Présentez ce code sur votre téléphone (ou imprimé) à votre arrivée. Nous le scannons pour vous enregistrer.',
+    change: 'Modifier ma réponse', closed: 'L’événement a commencé : la réponse ne peut plus être modifiée ici.', qr: 'L’enregistrement le jour J', venueHow: 'À l’accueil, scannez avec votre téléphone le code QR que vous y trouverez et saisissez l’adresse e-mail sur laquelle vous avez reçu notre message.', qrHelp: 'Présentez ce code sur votre téléphone (ou imprimé) à votre arrivée. Nous le scannons pour vous enregistrer.',
     inAt: 'Vous êtes enregistré(e) ({t}). Bienvenue !', gone: 'Ce lien ne fonctionne plus', goneText: 'Il a peut-être été remplacé, ou vous ne figurez plus sur la liste de cet événement. S’il s’agit d’une erreur, répondez à l’e-mail reçu.',
     choose: 'Choisissez l’un des deux boutons.',
     gTitle: 'Inscription des invités', gIntro: 'Inscrivez-vous pour participer en tant qu’invité(e). Les organisateurs confirment chaque inscription.', gIntroOpen: 'Inscrivez-vous pour participer en tant qu’invité(e).', name: 'Nom complet', email: 'E-mail', phone: 'Téléphone (facultatif)', org: 'Organisation (facultatif)',
@@ -46,7 +46,7 @@ const W = {
     vNotToday: 'L’enregistrement autonome ouvre le jour de l’événement.', slow: 'Trop de tentatives. Patientez quelques minutes et réessayez.' },
   ar: { date: 'التاريخ', time: 'الوقت', venue: 'المكان', address: 'العنوان', map: 'فتح الخريطة', hello: 'مرحبًا {n}', q: 'هل ستحضر؟', arrival: 'في أي ساعة تتوقع الوصول؟ (اختياري)',
     coming: 'سأحضر', notComing: 'لا أستطيع الحضور', saved: 'شكرًا، تم حفظ ردك.', youCome: 'ستحضر', youComeAt: 'ستحضر، والوصول حوالي {t}', youNot: 'أخبرتنا أنك لا تستطيع الحضور',
-    change: 'تغيير ردي', closed: 'بدأت الفعالية: لم يعد بالإمكان تغيير الرد هنا.', qr: 'رمز تسجيل حضورك', qrHelp: 'أظهر هذا الرمز على هاتفك (أو مطبوعًا) عند وصولك. سنمسحه لتسجيل حضورك.',
+    change: 'تغيير ردي', closed: 'بدأت الفعالية: لم يعد بالإمكان تغيير الرد هنا.', qr: 'تسجيل الحضور يوم الفعالية', venueHow: 'عند مكتب الاستقبال، امسح بهاتفك رمز QR الموجود هناك وأدخل عنوان البريد الإلكتروني الذي وصلتك عليه رسالتنا.', qrHelp: 'أظهر هذا الرمز على هاتفك (أو مطبوعًا) عند وصولك. سنمسحه لتسجيل حضورك.',
     inAt: 'تم تسجيل حضورك ({t}). مرحبًا بك!', gone: 'هذا الرابط لم يعد يعمل', goneText: 'ربما تم استبداله، أو لم تعد ضمن قائمة هذه الفعالية. إذا كان هذا خطأ، يرجى الرد على الرسالة التي توصلت بها.',
     choose: 'اختر أحد الزرين.',
     gTitle: 'تسجيل الضيوف', gIntro: 'سجّل للحضور كضيف. يؤكد المنظمون كل تسجيل.', gIntroOpen: 'سجّل للحضور كضيف.', name: 'الاسم الكامل', email: 'البريد الإلكتروني', phone: 'الهاتف (اختياري)', org: 'المؤسسة (اختياري)',
@@ -122,7 +122,7 @@ ${ask ? `<h2>${w.q}</h2><form method="post" action="${esc(c.req.path)}"><input t
 <div class="row"><button type="submit" name="answer" value="coming">${w.coming}</button><button type="submit" name="answer" value="not_coming" class="alt">${w.notComing}</button></div></form>`
       : state ? `<p class="n ${a.rsvp === 'coming' ? 'ok' : 'info'}" role="status">${esc(state)}</p>${open ? `<p><a class="plain" href="${esc(c.req.path)}?change=1&lang=${l}">${w.change}</a></p>` : ''}` : ''}
 ${!open && !checked && a.rsvp === 'pending' ? `<p class="n info">${w.closed}</p>` : ''}
-${a.rsvp !== 'not_coming' ? `<h2>${w.qr}</h2><p>${w.qrHelp}</p><div class="qr" role="img" aria-label="${esc(w.qr)}">${CI.qrSvg(CI.personalUrl(cfg, t))}</div>` : ''}`;
+${a.rsvp === 'not_coming' || checked ? '' : ev.selfCheckIn ? `<h2>${w.qr}</h2><p>${w.venueHow}</p>` : `<h2>${w.qr}</h2><p>${w.qrHelp}</p><div class="qr" role="img" aria-label="${esc(w.qr)}">${CI.qrSvg(CI.personalUrl(cfg, t))}</div>`}`;
     return html(c, shell(l, call.title, inner, switcher(c.req.path, l)));
   };
   app.get('/checkin/v1/p/:token', (c) => personal(c, c.req.param('token'), undefined, c.req.query('change') === '1'));

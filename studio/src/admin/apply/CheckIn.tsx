@@ -159,8 +159,8 @@ export function CallCheckIn({ callId }: { callId: string }) {
 
 /** Event details and settings. */
 function EventDialog({ callId, tz, ev, onClose, onDone }: { callId: string; tz: string; ev: Ev | null; onClose: () => void; onDone: () => void }) {
-  const [f, setF] = useState({ date: ev?.date ?? '', time: ev?.time ?? '09:00', venue: ev?.venue ?? '', address: ev?.address ?? '', mapUrl: ev?.mapUrl ?? '', autoSend: ev?.autoSend ?? true,
-    guestsOpen: ev?.guestsOpen ?? false, guestsApprove: ev?.guestsApprove ?? true, guestsLimit: ev?.guestsLimit ? String(ev.guestsLimit) : '', selfCheckIn: ev?.selfCheckIn ?? false });
+  const [f, setF] = useState({ date: ev?.date ?? '', time: ev?.time ?? '09:00', venue: ev?.venue ?? '', address: ev?.address ?? '', mapUrl: ev?.mapUrl ?? '', autoSend: ev?.autoSend ?? false,
+    guestsOpen: ev?.guestsOpen ?? false, guestsApprove: ev?.guestsApprove ?? true, guestsLimit: ev?.guestsLimit ? String(ev.guestsLimit) : '', selfCheckIn: ev?.selfCheckIn ?? true });
   const [busy, setBusy] = useState(false); const [error, setError] = useState('');
   const on = <K extends keyof typeof f>(k: K) => (v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
   async function save() {

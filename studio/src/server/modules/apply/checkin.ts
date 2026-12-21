@@ -91,11 +91,11 @@ const eventSchema = z.object({
   venue: z.string().trim().min(2, 'Name the hotel or venue.').max(160),
   address: z.string().trim().max(300).default(''),
   mapUrl: z.string().trim().max(500).refine((v) => !v || /^https:\/\/[^\s"'<>]+$/.test(v), 'The map link must start with https://').default(''),
-  autoSend: z.boolean().default(true),
+  autoSend: z.boolean().default(false),
   guestsOpen: z.boolean().default(false),
   guestsApprove: z.boolean().default(true),
   guestsLimit: z.number().int().min(1).max(5000).nullable().default(null),
-  selfCheckIn: z.boolean().default(false),
+  selfCheckIn: z.boolean().default(true),
 }).strict();
 
 export async function saveEvent(db: DB, me: Me, callId: string, raw: unknown) {
@@ -209,17 +209,27 @@ export async function checkinView(db: DB, cfg: Config, callId: string, now = new
 // ---------------------------------------------------------------- Emails
 const NAME: Record<Lng, string> = { en: 'participant', fr: 'Madame, Monsieur', ar: 'السيدة، السيد' };
 const safeName = (n: string, l: Lng) => (!n.trim() || /[/@:<>{}]|www\.|[^\s.]{2,}\.[a-z]{2,}/i.test(n) ? NAME[l] : n.replace(/\s+/g, ' ').trim().slice(0, 80));
+/** How people check in on the day, in the email's words: the venue's QR code (self check-in on), or their own. */
+const HOW: Record<Lng, { venue: string; own: string }> = {
+  en: { venue: 'On the day, check in at the welcome desk: scan the QR code you will find there with your phone, then enter the email address this message was sent to.',
+    own: 'Your QR code is below. Show it on your phone (or printed) when you arrive: we scan it to check you in.' },
+  fr: { venue: 'Le jour J, enregistrez-vous à l’accueil : scannez avec votre téléphone le code QR que vous y trouverez, puis saisissez l’adresse e-mail à laquelle ce message a été envoyé.',
+    own: 'Votre code QR se trouve ci-dessous. Présentez-le sur votre téléphone (ou imprimé) à votre arrivée : nous le scannons pour vous enregistrer.' },
+  ar: { venue: 'يوم الفعالية، سجّل حضورك عند مكتب الاستقبال: امسح بهاتفك رمز QR الموجود هناك، ثم أدخل عنوان البريد الإلكتروني الذي وصلتك عليه هذه الرسالة.',
+    own: 'رمز QR الخاص بك أدناه. أظهره على هاتفك (أو مطبوعًا) عند وصولك: سنمسحه لتسجيل حضورك.' },
+};
 const QR_CAPTION: Record<Lng, string> = { en: 'Show this code when you arrive', fr: 'Présentez ce code à votre arrivée', ar: 'أظهر هذا الرمز عند وصولك' };
 
 async function email(db: DB, cfg: Config, c: Call, ev: Ev, kind: 'invite' | 'reminder', l: Lng, t: string, name: string) {
   const k = kind === 'invite' ? CHECKIN_INVITE : CHECKIN_REMINDER;
   const when = eventText(ev, c.timeZone, l);
   const url = personalUrl(cfg, t);
-  const vars = { applicant_name: name, call_title: c.title, event_date: when.date, event_time: when.time, venue: ev.venue, address: ev.address || ev.venue, contact_email: c.contactEmail, checkin_link: url };
+  const vars = { applicant_name: name, call_title: c.title, event_date: when.date, event_time: when.time, venue: ev.venue, address: ev.address || ev.venue, contact_email: c.contactEmail, checkin_link: url, checkin_how: ev.selfCheckIn ? HOW[l].venue : HOW[l].own };
   const own = (await effective(db, c.id, k)).variants[l], x = { ...BUILT_IN[k][l], ...own };
   const subject = render(x.subject, vars, true);
   return { subject, ...(await compose(db, { lang: l, subject, heading: render(x.heading!, vars, true), preheader: subject.slice(0, 140), body: render(x.body, vars), button: { label: x.button!, url },
-    image: { url: qrUrl(cfg, t), alt: QR_CAPTION[l], width: 180, caption: QR_CAPTION[l] } })) };
+    // the person's own QR code only when staff scan it; with the venue's code people check themselves in
+    ...(ev.selfCheckIn ? {} : { image: { url: qrUrl(cfg, t), alt: QR_CAPTION[l], width: 180, caption: QR_CAPTION[l] } }) })) };
 }
 
 export async function previewEmail(db: DB, cfg: Config, callId: string, kind: string, lang?: string) {

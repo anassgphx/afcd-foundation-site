@@ -44,6 +44,7 @@ export const UNFINISHED_VARIABLES: Record<string, string> = {
 export const CHECKIN_VARIABLES: Record<string, string> = {
   applicant_name: 'The person’s name', call_title: VARIABLES.call_title, event_date: 'The event’s date', event_time: 'The event’s start time', venue: 'The hotel or venue',
   address: 'The venue’s address', contact_email: VARIABLES.contact_email, checkin_link: 'Their personal check-in link (message only)',
+  checkin_how: 'How they check in on the day: the venue’s QR code, or their own (follows the event’s settings)',
 };
 export const TEAM_VARIABLES: Record<string, string> = {
   applicant_name: 'The lead’s name', call_title: VARIABLES.call_title, reference: 'The application reference', missing: 'How many team members have no email',
@@ -58,7 +59,7 @@ export const LINK_KEYS: Record<LinkKey, { variables: Record<string, string>; lin
 };
 const linkKey = (k: TextKey): k is LinkKey => k in LINK_KEYS;
 export const KEY_LABEL: Record<TextKey, string> = {
-  unfinished: 'Follow-up to unfinished applications', checkin_invite: 'Event check-in (48 hours before)', checkin_reminder: 'Event check-in reminder', team_emails: 'Team members’ emails (to the lead)',
+  unfinished: 'Follow-up to unfinished applications', checkin_invite: 'Event check-in email', checkin_reminder: 'Event check-in reminder', team_emails: 'Team members’ emails (to the lead)',
   receipt: 'Application received', stage_eligibility_review: 'Eligibility check started', missing_documents: 'Missing documents or information', stage_under_evaluation: 'Application in review', stage_shortlisted: 'Shortlisted',
   stage_interview: 'Invitation to interview', reminder: 'Reminder', stage_withdrawn: 'Withdrawal confirmed',
   decision_selected: 'Decision: selected', decision_waitlisted: 'Decision: waitlisted', decision_not_selected: 'Decision: not selected',
@@ -84,12 +85,12 @@ export const BUILT_IN: Record<TextKey, Record<Lang, MessageVariant>> = {
       body: 'بدأت طلبًا إلى «{{call_title}}» ولم ترسله بعد. إجاباتك محفوظة.\n\nآخر أجل: {{deadline}}.\n\nيفتح الزر طلبك من حيث توقفت. الرابط شخصي وصالح مرة واحدة، لذا يرجى عدم إعادة توجيه هذه الرسالة.\n\nإذا لم تعد ترغب في التقديم، يمكنك تجاهل هذه الرسالة. لن نرسل إليك تذكيرًا آخر من هذا النوع.\n\nإذا لم يعمل الزر، انسخ هذا العنوان في متصفحك:\n{{continue_link}}' },
   },
   checkin_invite: {
-    en: { subject: 'Check in for {{call_title}}: {{event_date}}', heading: 'See you soon', button: 'Check in now',
-      body: 'Dear {{applicant_name}},\n\nWe look forward to welcoming you to “{{call_title}}”.\n\nDate: {{event_date}}\nTime: {{event_time}}\nVenue: {{venue}}\nAddress: {{address}}\n\nPlease confirm now whether you are coming, using the button below. It takes a few seconds.\n\nYour QR code is below. Show it on your phone (or printed) when you arrive at the hotel: we scan it to check you in.\n\nThis link and QR code are personal: please do not forward this email. If you have a question, write to {{contact_email}}.\n\nIf the button does not work, copy this address into your browser:\n{{checkin_link}}' },
-    fr: { subject: 'Enregistrement pour {{call_title}} : {{event_date}}', heading: 'À très bientôt', button: 'Je m’enregistre',
-      body: 'Bonjour {{applicant_name}},\n\nNous avons hâte de vous accueillir à « {{call_title}} ».\n\nDate : {{event_date}}\nHeure : {{event_time}}\nLieu : {{venue}}\nAdresse : {{address}}\n\nMerci de confirmer dès maintenant votre présence avec le bouton ci-dessous. Cela ne prend que quelques secondes.\n\nVotre code QR se trouve ci-dessous. Présentez-le sur votre téléphone (ou imprimé) à votre arrivée à l’hôtel : nous le scannons pour vous enregistrer.\n\nCe lien et ce code QR sont personnels : merci de ne pas transférer cet e-mail. Pour toute question, écrivez à {{contact_email}}.\n\nSi le bouton ne fonctionne pas, copiez cette adresse dans votre navigateur :\n{{checkin_link}}' },
-    ar: { subject: 'تسجيل الحضور في {{call_title}}: {{event_date}}', heading: 'نراك قريبًا', button: 'سجّل حضورك الآن',
-      body: 'مرحبًا {{applicant_name}}،\n\nيسعدنا استقبالك في «{{call_title}}».\n\nالتاريخ: {{event_date}}\nالوقت: {{event_time}}\nالمكان: {{venue}}\nالعنوان: {{address}}\n\nيرجى تأكيد حضورك الآن بالضغط على الزر أدناه. لن يستغرق ذلك سوى ثوانٍ.\n\nرمز QR الخاص بك أدناه. أظهره على هاتفك (أو مطبوعًا) عند وصولك إلى الفندق: سنمسحه لتسجيل حضورك.\n\nهذا الرابط ورمز QR شخصيان: يرجى عدم إعادة توجيه هذه الرسالة. لأي سؤال، راسلنا على {{contact_email}}.\n\nإذا لم يعمل الزر، انسخ هذا العنوان في متصفحك:\n{{checkin_link}}' },
+    en: { subject: 'Check in for {{call_title}}: {{event_date}}', heading: 'See you soon', button: 'Confirm my attendance',
+      body: 'Dear {{applicant_name}},\n\nWe look forward to welcoming you to “{{call_title}}”.\n\nDate: {{event_date}}\nTime: {{event_time}}\nVenue: {{venue}}\nAddress: {{address}}\n\nPlease confirm now whether you are coming, using the button below. It takes a few seconds.\n\n{{checkin_how}}\n\nThis link is personal: please do not forward this email. If you have a question, write to {{contact_email}}.\n\nIf the button does not work, copy this address into your browser:\n{{checkin_link}}' },
+    fr: { subject: 'Enregistrement pour {{call_title}} : {{event_date}}', heading: 'À très bientôt', button: 'Confirmer ma présence',
+      body: 'Bonjour {{applicant_name}},\n\nNous avons hâte de vous accueillir à « {{call_title}} ».\n\nDate : {{event_date}}\nHeure : {{event_time}}\nLieu : {{venue}}\nAdresse : {{address}}\n\nMerci de confirmer dès maintenant votre présence avec le bouton ci-dessous. Cela ne prend que quelques secondes.\n\n{{checkin_how}}\n\nCe lien est personnel : merci de ne pas transférer cet e-mail. Pour toute question, écrivez à {{contact_email}}.\n\nSi le bouton ne fonctionne pas, copiez cette adresse dans votre navigateur :\n{{checkin_link}}' },
+    ar: { subject: 'تسجيل الحضور في {{call_title}}: {{event_date}}', heading: 'نراك قريبًا', button: 'أكّد حضوري',
+      body: 'مرحبًا {{applicant_name}}،\n\nيسعدنا استقبالك في «{{call_title}}».\n\nالتاريخ: {{event_date}}\nالوقت: {{event_time}}\nالمكان: {{venue}}\nالعنوان: {{address}}\n\nيرجى تأكيد حضورك الآن بالضغط على الزر أدناه. لن يستغرق ذلك سوى ثوانٍ.\n\n{{checkin_how}}\n\nهذا الرابط شخصي: يرجى عدم إعادة توجيه هذه الرسالة. لأي سؤال، راسلنا على {{contact_email}}.\n\nإذا لم يعمل الزر، انسخ هذا العنوان في متصفحك:\n{{checkin_link}}' },
   },
   team_emails: {
     en: { subject: 'Your team’s emails for {{call_title}}', heading: 'Add your team members’ emails', button: 'Add the emails',
@@ -100,12 +101,12 @@ export const BUILT_IN: Record<TextKey, Record<Lang, MessageVariant>> = {
       body: 'مرحبًا {{applicant_name}}،\n\nشكرًا على ترشحكم كفريق في «{{call_title}}» (المرجع {{reference}}). ليس لدينا عنوان بريد إلكتروني لـ {{missing}} من أعضاء فريقك، لذا لا يمكننا مراسلتهم.\n\nيفتح الزر صفحة قصيرة لإضافتها. الرابط خاص: يرجى عدم مشاركته.\n\nإذا لم يعمل الزر، انسخ هذا العنوان في متصفحك:\n{{team_link}}\n\nللأسئلة: {{contact_email}}' },
   },
   checkin_reminder: {
-    en: { subject: 'Reminder: please confirm for {{call_title}}', heading: 'Are you coming?', button: 'Confirm now',
-      body: 'Dear {{applicant_name}},\n\nWe have not yet received your answer for “{{call_title}}” on {{event_date}} at {{event_time}}, at {{venue}}.\n\nPlease tell us whether you are coming, using the button below, so we can prepare your welcome.\n\nYour QR code is below. Show it when you arrive at the hotel.\n\nIf you have a question, write to {{contact_email}}.\n\nIf the button does not work, copy this address into your browser:\n{{checkin_link}}' },
-    fr: { subject: 'Rappel : merci de confirmer pour {{call_title}}', heading: 'Serez-vous présent(e) ?', button: 'Confirmer',
-      body: 'Bonjour {{applicant_name}},\n\nNous n’avons pas encore reçu votre réponse pour « {{call_title}} », le {{event_date}} à {{event_time}}, à {{venue}}.\n\nMerci de nous dire si vous serez présent(e), avec le bouton ci-dessous, afin que nous préparions votre accueil.\n\nVotre code QR se trouve ci-dessous. Présentez-le à votre arrivée à l’hôtel.\n\nPour toute question, écrivez à {{contact_email}}.\n\nSi le bouton ne fonctionne pas, copiez cette adresse dans votre navigateur :\n{{checkin_link}}' },
-    ar: { subject: 'تذكير: يرجى تأكيد حضورك في {{call_title}}', heading: 'هل ستحضر؟', button: 'أكّد الآن',
-      body: 'مرحبًا {{applicant_name}}،\n\nلم نتوصل بعد بردك بخصوص «{{call_title}}» يوم {{event_date}} على الساعة {{event_time}} في {{venue}}.\n\nيرجى إخبارنا بحضورك بالضغط على الزر أدناه، حتى نستعد لاستقبالك.\n\nرمز QR الخاص بك أدناه. أظهره عند وصولك إلى الفندق.\n\nلأي سؤال، راسلنا على {{contact_email}}.\n\nإذا لم يعمل الزر، انسخ هذا العنوان في متصفحك:\n{{checkin_link}}' },
+    en: { subject: 'Reminder: please confirm for {{call_title}}', heading: 'Are you coming?', button: 'Confirm my attendance',
+      body: 'Dear {{applicant_name}},\n\nWe have not yet received your answer for “{{call_title}}” on {{event_date}} at {{event_time}}, at {{venue}}.\n\nPlease tell us whether you are coming, using the button below, so we can prepare your welcome.\n\n{{checkin_how}}\n\nIf you have a question, write to {{contact_email}}.\n\nIf the button does not work, copy this address into your browser:\n{{checkin_link}}' },
+    fr: { subject: 'Rappel : merci de confirmer pour {{call_title}}', heading: 'Serez-vous présent(e) ?', button: 'Confirmer ma présence',
+      body: 'Bonjour {{applicant_name}},\n\nNous n’avons pas encore reçu votre réponse pour « {{call_title}} », le {{event_date}} à {{event_time}}, à {{venue}}.\n\nMerci de nous dire si vous serez présent(e), avec le bouton ci-dessous, afin que nous préparions votre accueil.\n\n{{checkin_how}}\n\nPour toute question, écrivez à {{contact_email}}.\n\nSi le bouton ne fonctionne pas, copiez cette adresse dans votre navigateur :\n{{checkin_link}}' },
+    ar: { subject: 'تذكير: يرجى تأكيد حضورك في {{call_title}}', heading: 'هل ستحضر؟', button: 'أكّد حضوري',
+      body: 'مرحبًا {{applicant_name}}،\n\nلم نتوصل بعد بردك بخصوص «{{call_title}}» يوم {{event_date}} على الساعة {{event_time}} في {{venue}}.\n\nيرجى إخبارنا بحضورك بالضغط على الزر أدناه، حتى نستعد لاستقبالك.\n\n{{checkin_how}}\n\nلأي سؤال، راسلنا على {{contact_email}}.\n\nإذا لم يعمل الزر، انسخ هذا العنوان في متصفحك:\n{{checkin_link}}' },
   },
   receipt: {
     en: V('We received your application: {{call_title}}', 'Dear {{applicant_name}},\n\nThank you for applying to “{{call_title}}”. We received your application on {{submitted_date}}.\n\nYour reference is {{reference}}. Please keep it for any question about your application.\n\nWe will contact you by email once the selection is complete. If you have a question, write to {{contact_email}}.'),

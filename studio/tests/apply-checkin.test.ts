@@ -8,6 +8,7 @@ import { setSender, saveMailSettings, type SendInput } from '../src/server/modul
 import { compose } from '../src/server/modules/settings/email-layout.ts';
 import { runCheckins, tokenFrom } from '../src/server/modules/apply/checkin.ts';
 import { utcToLocal } from '../src/server/modules/apply/time.ts';
+import { BUILT_IN } from '../src/server/modules/apply/messages.ts';
 
 let h: Awaited<ReturnType<typeof makeApp>> | undefined;
 afterEach(async () => { setSender(null); await h?.close(); h = undefined; });
@@ -38,8 +39,24 @@ describe('apply: event check-in', () => {
   /** The event `hours` from now, in the call's time zone. */
   const setEvent = async (hours: number, extra: Record<string, unknown> = {}) => {
     const local = utcToLocal(new Date(Date.now() + hours * HOUR), TZ);
-    return mgr.put(`/apply/calls/${id}/checkin/event`, { date: local.slice(0, 10), time: local.slice(11), venue: 'Hotel Example', address: '1 Example Avenue, Marrakech', ...extra });
+    // the older set-up (automatic sending, staff scan personal codes) unless a test says otherwise
+    return mgr.put(`/apply/calls/${id}/checkin/event`, { date: local.slice(0, 10), time: local.slice(11), venue: 'Hotel Example', address: '1 Example Avenue, Marrakech', autoSend: true, selfCheckIn: false, ...extra });
   };
+  it('by default sends nothing by itself, and tells people to scan the venue’s code (no personal QR code)', async () => {
+    const local = utcToLocal(new Date(Date.now() + 30 * HOUR), TZ);
+    expect((await mgr.put(`/apply/calls/${id}/checkin/event`, { date: local.slice(0, 10), time: local.slice(11), venue: 'Hotel Example', address: '1 Example Avenue, Marrakech' })).status).toBe(200);
+    expect((await view()).event).toMatchObject({ autoSend: false, selfCheckIn: true });
+    expect(await runCheckins(h!.db, h!.cfg)).toEqual({ sent: 0, failed: 0 });              // inside the 48 hours, still nothing
+    expect(sent).toHaveLength(0);
+    expect((await mgr.post(`/apply/calls/${id}/checkin/send`, { all: true })).body.queued).toBe(3);
+    await runCheckins(h!.db, h!.cfg);
+    const en = sent.find((m) => m.to === 'youssef@example.org')!, fr = sent.find((m) => m.to === 'amina@example.org')!;
+    expect(en.text).toContain('scan the QR code you will find there'); expect(en.text).not.toContain('Your QR code is below');
+    expect(BUILT_IN.checkin_invite.en.button).toBe('Confirm my attendance'); expect(en.html).not.toContain('/checkin/v1/qr/');
+    expect(fr.text).toContain('enregistrez-vous à l’accueil'); expect(BUILT_IN.checkin_invite.fr.button).toBe('Confirmer ma présence');
+    const pg = await page(`/checkin/v1/p/${await tokenOf('youssef@example.org')}?lang=en`);
+    expect(pg.text).toContain('At the welcome desk'); expect(pg.text).not.toContain('<svg');
+  });
   const view = async (as = mgr) => (await as.get(`/apply/calls/${id}/checkin`)).body as { event: any; counts: Record<string, number>; people: Person[]; blocked: string | null };
   const who = async (email: string) => (await view()).people.find((p) => p.email === email)!;
   const tokenOf = async (email: string) => (await h!.db.select().from(applyAttendees).where(eq(applyAttendees.email, email)))[0].token;

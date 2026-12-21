@@ -254,7 +254,7 @@ const GROUPS: [string, string, string][] = [['unfinished', 'Before applying', 'S
   ['review', '2 · During the review', 'Stage emails, sent from the Send tab to the applications at that stage.'],
   ['decision', '3 · Decision', 'Sent from the Send tab once a decision is approved.'],
   ['event', '4 · Event check-in', 'Sent from the call’s Check-in tab: automatically 48 hours before the event, and as a reminder when someone presses Remind. The button with the person’s own check-in link and their QR code are always added.']];
-const LINK_VAR: Record<string, string> = { unfinished: 'continue_link', checkin_invite: 'checkin_link', checkin_reminder: 'checkin_link' };
+const LINK_VAR: Record<string, string> = { unfinished: 'continue_link', checkin_invite: 'checkin_link', checkin_reminder: 'checkin_link', team_emails: 'team_link' };
 type Tpl = { key: string; label: string; group?: string; stage?: string | null; variants: Record<'en' | 'fr' | 'ar', { subject: string; body: string; heading?: string; button?: string }>; variables?: Record<string, string>; source: string; rev: number; defaultRev: number };
 const UNF_FIELDS: ['subject' | 'heading' | 'body' | 'button', string, number][] = [['subject', 'Subject', 200], ['heading', 'Title', 120], ['body', 'Message', 10000], ['button', 'Button', 60]];
 function Templates({ callId, defaultOnly }: { callId: string; defaultOnly?: boolean }) {

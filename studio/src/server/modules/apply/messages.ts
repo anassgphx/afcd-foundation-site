@@ -32,9 +32,11 @@ export const UNFINISHED = 'unfinished';
 /** The event check-in emails to selected participants and approved guests (checkin.ts): like the follow-up, they carry a
  *  personal link only checkin.ts can make, so they are not KEYS either. */
 export const CHECKIN_INVITE = 'checkin_invite', CHECKIN_REMINDER = 'checkin_reminder';
-type LinkKey = typeof UNFINISHED | typeof CHECKIN_INVITE | typeof CHECKIN_REMINDER;
+/** To the lead of a team application: a private link to add the team members' missing emails (team.ts). */
+export const TEAM_EMAILS = 'team_emails';
+type LinkKey = typeof UNFINISHED | typeof CHECKIN_INVITE | typeof CHECKIN_REMINDER | typeof TEAM_EMAILS;
 export type TextKey = Key | LinkKey;
-const TEXT_KEYS: readonly TextKey[] = [UNFINISHED, ...KEYS, CHECKIN_INVITE, CHECKIN_REMINDER];
+const TEXT_KEYS: readonly TextKey[] = [UNFINISHED, ...KEYS, CHECKIN_INVITE, CHECKIN_REMINDER, TEAM_EMAILS];
 const isTextKey = (k: string): k is TextKey => (TEXT_KEYS as readonly string[]).includes(k);
 export const UNFINISHED_VARIABLES: Record<string, string> = {
   applicant_name: 'The person’s name, as they typed it', call_title: VARIABLES.call_title, deadline: 'The call’s deadline', contact_email: VARIABLES.contact_email, continue_link: 'Their personal link (message only)',
@@ -43,22 +45,27 @@ export const CHECKIN_VARIABLES: Record<string, string> = {
   applicant_name: 'The person’s name', call_title: VARIABLES.call_title, event_date: 'The event’s date', event_time: 'The event’s start time', venue: 'The hotel or venue',
   address: 'The venue’s address', contact_email: VARIABLES.contact_email, checkin_link: 'Their personal check-in link (message only)',
 };
+export const TEAM_VARIABLES: Record<string, string> = {
+  applicant_name: 'The lead’s name', call_title: VARIABLES.call_title, reference: 'The application reference', missing: 'How many team members have no email',
+  contact_email: VARIABLES.contact_email, team_link: 'Their private link to add the emails (message only)',
+};
 /** Emails with a personal link: a title and a button besides subject and message, and the link kept out of the subject. */
 export const LINK_KEYS: Record<LinkKey, { variables: Record<string, string>; link: string }> = {
   unfinished: { variables: UNFINISHED_VARIABLES, link: 'continue_link' },
   checkin_invite: { variables: CHECKIN_VARIABLES, link: 'checkin_link' },
   checkin_reminder: { variables: CHECKIN_VARIABLES, link: 'checkin_link' },
+  team_emails: { variables: TEAM_VARIABLES, link: 'team_link' },
 };
 const linkKey = (k: TextKey): k is LinkKey => k in LINK_KEYS;
 export const KEY_LABEL: Record<TextKey, string> = {
-  unfinished: 'Follow-up to unfinished applications', checkin_invite: 'Event check-in (48 hours before)', checkin_reminder: 'Event check-in reminder',
+  unfinished: 'Follow-up to unfinished applications', checkin_invite: 'Event check-in (48 hours before)', checkin_reminder: 'Event check-in reminder', team_emails: 'Team members’ emails (to the lead)',
   receipt: 'Application received', stage_eligibility_review: 'Eligibility check started', missing_documents: 'Missing documents or information', stage_under_evaluation: 'Application in review', stage_shortlisted: 'Shortlisted',
   stage_interview: 'Invitation to interview', reminder: 'Reminder', stage_withdrawn: 'Withdrawal confirmed',
   decision_selected: 'Decision: selected', decision_waitlisted: 'Decision: waitlisted', decision_not_selected: 'Decision: not selected',
 };
 /** Where each template belongs in the applicant's journey (the editor groups them this way). */
 export const KEY_GROUP: Record<TextKey, 'unfinished' | 'received' | 'review' | 'decision' | 'event'> = {
-  unfinished: 'unfinished', checkin_invite: 'event', checkin_reminder: 'event',
+  unfinished: 'unfinished', checkin_invite: 'event', checkin_reminder: 'event', team_emails: 'received',
   receipt: 'received', stage_eligibility_review: 'review', missing_documents: 'review', stage_under_evaluation: 'review', stage_shortlisted: 'review', stage_interview: 'review', reminder: 'review', stage_withdrawn: 'review',
   decision_selected: 'decision', decision_waitlisted: 'decision', decision_not_selected: 'decision',
 };
@@ -83,6 +90,14 @@ export const BUILT_IN: Record<TextKey, Record<Lang, MessageVariant>> = {
       body: 'Bonjour {{applicant_name}},\n\nNous avons hâte de vous accueillir à « {{call_title}} ».\n\nDate : {{event_date}}\nHeure : {{event_time}}\nLieu : {{venue}}\nAdresse : {{address}}\n\nMerci de confirmer dès maintenant votre présence avec le bouton ci-dessous. Cela ne prend que quelques secondes.\n\nVotre code QR se trouve ci-dessous. Présentez-le sur votre téléphone (ou imprimé) à votre arrivée à l’hôtel : nous le scannons pour vous enregistrer.\n\nCe lien et ce code QR sont personnels : merci de ne pas transférer cet e-mail. Pour toute question, écrivez à {{contact_email}}.\n\nSi le bouton ne fonctionne pas, copiez cette adresse dans votre navigateur :\n{{checkin_link}}' },
     ar: { subject: 'تسجيل الحضور في {{call_title}}: {{event_date}}', heading: 'نراك قريبًا', button: 'سجّل حضورك الآن',
       body: 'مرحبًا {{applicant_name}}،\n\nيسعدنا استقبالك في «{{call_title}}».\n\nالتاريخ: {{event_date}}\nالوقت: {{event_time}}\nالمكان: {{venue}}\nالعنوان: {{address}}\n\nيرجى تأكيد حضورك الآن بالضغط على الزر أدناه. لن يستغرق ذلك سوى ثوانٍ.\n\nرمز QR الخاص بك أدناه. أظهره على هاتفك (أو مطبوعًا) عند وصولك إلى الفندق: سنمسحه لتسجيل حضورك.\n\nهذا الرابط ورمز QR شخصيان: يرجى عدم إعادة توجيه هذه الرسالة. لأي سؤال، راسلنا على {{contact_email}}.\n\nإذا لم يعمل الزر، انسخ هذا العنوان في متصفحك:\n{{checkin_link}}' },
+  },
+  team_emails: {
+    en: { subject: 'Your team’s emails for {{call_title}}', heading: 'Add your team members’ emails', button: 'Add the emails',
+      body: 'Dear {{applicant_name}},\n\nThank you for applying to “{{call_title}}” as a team (reference {{reference}}). We do not have an email address for {{missing}} of your team members, so we cannot write to them.\n\nThe button opens a short page where you can add them. The link is private: please do not share it.\n\nIf the button does not work, copy this address into your browser:\n{{team_link}}\n\nQuestions: {{contact_email}}' },
+    fr: { subject: 'Les e-mails de votre équipe pour {{call_title}}', heading: 'Ajoutez les e-mails de votre équipe', button: 'Ajouter les e-mails',
+      body: 'Bonjour {{applicant_name}},\n\nMerci pour votre candidature en équipe à « {{call_title}} » (référence {{reference}}). Il nous manque l’adresse e-mail de {{missing}} membre(s) de votre équipe : nous ne pouvons pas leur écrire.\n\nLe bouton ouvre une courte page pour les ajouter. Le lien est personnel : merci de ne pas le partager.\n\nSi le bouton ne fonctionne pas, copiez cette adresse dans votre navigateur :\n{{team_link}}\n\nQuestions : {{contact_email}}' },
+    ar: { subject: 'عناوين البريد الإلكتروني لفريقك في {{call_title}}', heading: 'أضف بريد أعضاء فريقك', button: 'أضف العناوين',
+      body: 'مرحبًا {{applicant_name}}،\n\nشكرًا على ترشحكم كفريق في «{{call_title}}» (المرجع {{reference}}). ليس لدينا عنوان بريد إلكتروني لـ {{missing}} من أعضاء فريقك، لذا لا يمكننا مراسلتهم.\n\nيفتح الزر صفحة قصيرة لإضافتها. الرابط خاص: يرجى عدم مشاركته.\n\nإذا لم يعمل الزر، انسخ هذا العنوان في متصفحك:\n{{team_link}}\n\nللأسئلة: {{contact_email}}' },
   },
   checkin_reminder: {
     en: { subject: 'Reminder: please confirm for {{call_title}}', heading: 'Are you coming?', button: 'Confirm now',
@@ -220,16 +235,23 @@ export async function resetTemplate(db: DB, me: Me, callId: string, key: string)
 const EMAIL = /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[a-z]{2,}$/i;
 type Q = { call: Call; sub: Sub; kind: 'receipt' | 'decision' | 'stage' | 'custom'; dedupeKey: string; subject: string; body: string; decisionId?: string; batchId?: string; queuedBy: string | null };
 /** Queues one email (or nothing when the same purpose was already queued for this application). One that was cancelled
- *  never went out, so it does not count: it is queued again, with the text as it is now. */
+ *  never went out, so it does not count: it is queued again, with the text as it is now. Everything but the receipt also
+ *  goes to each team member who has an email, greeted by their own name (one row each, so each is sent and retried on
+ *  its own). Returns the applicant's own email, else the first team member's. */
 async function enqueue(db: DB, q: Q) {
-  if (!EMAIL.test(q.sub.applicantEmail)) return null;
-  const vars = varsOf(q.sub, q.call);
+  const people = [{ key: '', name: q.sub.applicantName, email: q.sub.applicantEmail },
+    ...(q.kind === 'receipt' ? [] : (q.sub.team ?? []).map((m) => ({ key: m.key, name: m.name, email: m.email })))].filter((p) => EMAIL.test(p.email));
   const now = new Date();
-  const row = { callId: q.call.id, submissionId: q.sub.id, decisionId: q.decisionId ?? null, batchId: q.batchId ?? null, kind: q.kind, dedupeKey: q.dedupeKey,
-    toEmail: q.sub.applicantEmail, lang: q.sub.lang, subject: render(q.subject, vars, true), body: render(q.body, vars), queuedBy: q.queuedBy };
-  const [m] = await db.insert(applyMessages).values(row).onConflictDoUpdate({ target: applyMessages.dedupeKey, setWhere: eq(applyMessages.status, 'cancelled'),
-    set: { ...row, status: 'queued', attempts: 0, nextAttemptAt: now, lastError: null, updatedAt: now } }).returning();
-  return m ?? null;
+  let first = null;
+  for (const p of people) {
+    const vars = varsOf({ ...q.sub, applicantName: p.name }, q.call);
+    const row = { callId: q.call.id, submissionId: q.sub.id, decisionId: q.decisionId ?? null, batchId: q.batchId ?? null, kind: q.kind, dedupeKey: p.key ? `${q.dedupeKey}:${p.key}` : q.dedupeKey,
+      toEmail: p.email, memberKey: p.key, lang: q.sub.lang, subject: render(q.subject, vars, true), body: render(q.body, vars), queuedBy: q.queuedBy };
+    const [m] = await db.insert(applyMessages).values(row).onConflictDoUpdate({ target: applyMessages.dedupeKey, setWhere: eq(applyMessages.status, 'cancelled'),
+      set: { ...row, status: 'queued', attempts: 0, nextAttemptAt: now, lastError: null, updatedAt: now } }).returning();
+    first ??= m ?? null;
+  }
+  return first;
 }
 const pickLang = (vs: Record<Lang, MessageVariant>, lang: string) => vs[(lang as Lang)] ?? vs.en;
 

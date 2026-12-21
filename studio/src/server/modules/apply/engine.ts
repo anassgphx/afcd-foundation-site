@@ -8,7 +8,7 @@
 
 // ---------------------------------------------------------------- Types
 export type Lang = { en: string; fr?: string; ar?: string };
-export type FieldType = 'short_text' | 'long_text' | 'email' | 'phone' | 'url' | 'number' | 'date' | 'single_choice' | 'multi_choice' | 'yes_no' | 'consent' | 'file' | 'statement' | 'calculated' | 'linear_scale' | 'rating' | 'time' | 'grid';
+export type FieldType = 'short_text' | 'long_text' | 'email' | 'phone' | 'url' | 'number' | 'date' | 'single_choice' | 'multi_choice' | 'yes_no' | 'consent' | 'file' | 'statement' | 'calculated' | 'linear_scale' | 'rating' | 'time' | 'grid' | 'team';
 export type Option = { value: string; label: Lang };
 export type Expr = number | { field: string } | { op: 'sum' | 'sub' | 'mul' | 'div' | 'min' | 'max'; args: Expr[] } | { op: 'round'; arg: Expr; decimals?: number }
   | { op: 'count'; field: string } | { op: 'if'; cond: Cond; then: Expr; else: Expr };
@@ -23,11 +23,16 @@ export type FieldConfig = {
   text?: Lang;                                       // statement body, consent text
   minLabel?: Lang; maxLabel?: Lang;                  // linear scale: what the two ends mean ("Not at all" … "Very much")
   rows?: Option[];                                   // choice grid: one line per row; `options` are the columns
+  minMembers?: number; maxMembers?: number;          // team members: how many other people, besides the applicant
+  askPhone?: 'off' | 'optional' | 'required'; askAge?: boolean;   // team members: what else each row asks (name and email always)
 };
 export type Appearance = { width?: 'full' | 'half'; placeholder?: Lang; display?: 'radio' | 'dropdown' | 'buttons' | 'checkbox'; rows?: number };
 export type ApplicantRole = 'name' | 'email' | 'phone' | 'city' | 'birth_date' | 'newsletter';
+/** On older forms, a question can hold a detail of another team member: "member 2's name". `contact` takes an email or
+ *  a phone number in one answer and is sorted when read. */
+export type MemberRole = 'name' | 'email' | 'phone' | 'contact' | 'age';
 export type Field = { id: string; type: FieldType; label: Lang; help?: Lang; required?: boolean; config?: FieldConfig; appearance?: Appearance; private?: boolean;
-  applicant?: ApplicantRole };   // "this question is the applicant's name/email/…": used for lists, search, emails and corrections
+  applicant?: ApplicantRole; member?: { n: number; role: MemberRole } };   // "this question is the applicant's name/email/…": used for lists, search, emails and corrections
 export type Page = { id: string; title: Lang; description?: Lang; fields: Field[] };
 export type Op = 'equals' | 'not_equals' | 'contains' | 'includes' | 'not_includes' | 'gt' | 'gte' | 'lt' | 'lte' | 'empty' | 'not_empty' | 'date_before' | 'date_after';
 export type Cond = { all: Cond[] } | { any: Cond[] } | { field: string; op: Op; value?: string | number | boolean };
@@ -41,7 +46,9 @@ export type Action =
 export type Rule = { id: string; name?: string; when: Cond; then: Action[] };
 export type FormSettings = { languages: ('en' | 'fr' | 'ar')[]; reviewStep: boolean; confirmation: Lang; submitLabel?: Lang; minutes?: number };   // minutes: the team's own estimate, else estimateMinutes()
 export type FormDef = { schema: 1; pages: Page[]; rules: Rule[]; settings: FormSettings };
-export type Answer = string | number | boolean | string[] | FileRef[] | null;
+/** One other person of a team, as the applicant wrote them in a "Team members" question. */
+export type TeamRow = { name: string; email: string; phone?: string; age?: string };
+export type Answer = string | number | boolean | string[] | FileRef[] | TeamRow[] | null;
 export type FileRef = { id: string; name: string; bytes: number; mime: string };
 export type Answers = Record<string, Answer>;
 
@@ -66,6 +73,7 @@ export const FIELD_TYPES: Record<FieldType, { label: string; kind: Kind; input: 
   rating: { label: 'Rating', kind: 'number', input: true, group: 'Choice' },
   time: { label: 'Time', kind: 'text', input: true, group: 'Number & date' },
   grid: { label: 'Choice grid', kind: 'multi', input: true, group: 'Choice' },
+  team: { label: 'Team members', kind: 'none', input: true, group: 'Text' },
 };
 /** A choice grid's answer is a list of "row:column" pairs, one per answered row (a multiple choice of pairs), so filters,
  *  analytics, exports and rules treat it like checkboxes whose options are every row × column. */
@@ -106,6 +114,21 @@ export const APPLICANT_ROLES: Record<ApplicantRole, { label: string; types: Fiel
   // ticked = they agree to receive the newsletter; a selected participant who ticked it can join the mailing list
   newsletter: { label: 'Newsletter consent', types: ['consent', 'yes_no'] },
 };
+/** What a question can say about another team member on older forms, and the question types that fit each. Members are
+ *  numbered from 2 (the applicant is 1). */
+export const MEMBER_ROLES: Record<MemberRole, { label: string; types: FieldType[] }> = {
+  name: { label: 'Full name', types: ['short_text'] },
+  email: { label: 'Email', types: ['email', 'short_text'] },
+  phone: { label: 'Phone', types: ['phone', 'short_text'] },
+  contact: { label: 'Email or phone', types: ['short_text', 'email', 'phone'] },
+  age: { label: 'Age', types: ['number', 'short_text', 'single_choice'] },
+};
+export const MEMBER_MAX = 10;
+/** The team size limits of a "Team members" question: other people besides the applicant. */
+export const teamLimits = (f: Field): [number, number] => {
+  const hi = Math.min(LIMITS.teamMax, Math.max(1, f.config?.maxMembers ?? 4));
+  return [Math.min(hi, Math.max(0, f.config?.minMembers ?? (f.required ? 1 : 0))), hi];
+};
 /** The question that holds this piece of the applicant's identity: the one marked for it, else (older forms) the
  *  usual guess: an ID such as full_name, the first email or phone question, a question called city, a date of birth. */
 export function applicantField(def: FormDef, role: ApplicantRole): Field | undefined {
@@ -135,6 +158,7 @@ export function estimateMinutes(def: FormDef): number {
       case 'single_choice': case 'yes_no': case 'linear_scale': case 'rating': s += 8 + Math.min(10, (c.options?.length ?? 0)); break;
       case 'multi_choice': s += 12 + Math.min(15, (c.options?.length ?? 0) * 1.5); break;
       case 'grid': s += 6 * (c.rows?.length ?? 1); break;
+      case 'team': s += 45 * Math.max(1, c.minMembers ?? 1); break;
       case 'consent': s += 15; break;
       case 'file': s += 60 * ((c.maxFiles ?? 1) > 1 ? 1.5 : 1); break;
       case 'statement': s += Math.ceil(((t(c.text) + ' ' + t(f.label)).split(/\s+/).length / 200) * 60); break;
@@ -172,7 +196,7 @@ export const FILE_TYPES: Record<string, { label: string; mimes: string[]; ext: s
   sheet: { label: 'Excel (XLSX)', mimes: ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'], ext: ['xlsx'] },
   video: { label: 'Video (MP4, MOV, WebM)', mimes: ['video/mp4', 'video/quicktime', 'video/webm'], ext: ['mp4', 'mov', 'webm'] },
 };
-export const LIMITS = { pages: 30, fields: 200, rules: 200, options: 100, actions: 20, condDepth: 4, condItems: 20, exprDepth: 6, textMax: 20000, maxMb: 25, maxFiles: 10 };
+export const LIMITS = { pages: 30, fields: 200, rules: 200, options: 100, actions: 20, condDepth: 4, condItems: 20, exprDepth: 6, textMax: 20000, maxMb: 25, maxFiles: 10, teamMax: 20 };
 export const ID = /^[a-z][a-z0-9_]{0,39}$/;
 
 export const allFields = (def: FormDef) => def.pages.flatMap((p) => p.fields);
@@ -349,8 +373,8 @@ export function evaluate(def: FormDef, answers: Answers): Evaluation {
 
 // ---------------------------------------------------------------- Validate answers
 export type FieldError = { field: string; page: string; message: Lang };
-const EMAIL = /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[a-z]{2,}$/i;
-const PHONE = /^\+?[0-9][0-9 ().-]{5,24}$/;
+export const EMAIL = /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[a-z]{2,}$/i;
+export const PHONE = /^\+?[0-9][0-9 ().-]{5,24}$/;
 const URL_RE = /^https?:\/\/[^\s"'<>]+\.[^\s"'<>]+$/i;
 const L = (en: string, fr: string, ar: string): Lang => ({ en, fr, ar });
 
@@ -412,6 +436,23 @@ export function checkAnswer(f: Field, v: Answer | undefined, required: boolean):
       const ok = new Set(choiceList(f).map((o) => o.value)), rowsOf = (x: string) => x.slice(0, x.indexOf(':'));
       if (!Array.isArray(v) || v.some((x) => typeof x !== 'string' || !ok.has(x)) || new Set((v as string[]).map(rowsOf)).size !== v.length) return L('Choose one answer per row.', 'Choisissez une réponse par ligne.', 'اختر إجابة واحدة لكل سطر.');
       if (required && v.length < (c.rows ?? []).length) return L('Answer every row.', 'Répondez à chaque ligne.', 'أجب عن كل سطر.');
+      return null;
+    }
+    case 'team': {
+      const [lo, hi] = teamLimits(f), ask = c.askPhone ?? 'optional';
+      if (!Array.isArray(v) || v.some((x) => !x || typeof x !== 'object' || Array.isArray(x))) return L('Add the team members again.', 'Ajoutez à nouveau les membres de l’équipe.', 'أضف أعضاء الفريق مرة أخرى.');
+      const rows = v as TeamRow[];
+      if (rows.length < lo) return L(`Add at least ${lo} team member${lo === 1 ? '' : 's'}.`, `Ajoutez au moins ${lo} membre(s) de l’équipe.`, `أضف ${lo} عضو(أعضاء) على الأقل.`);
+      if (rows.length > hi) return L(`Add at most ${hi} team member${hi === 1 ? '' : 's'}.`, `Ajoutez au plus ${hi} membre(s) de l’équipe.`, `أضف ${hi} عضو(أعضاء) على الأكثر.`);
+      for (const [i, r] of rows.entries()) {
+        const n = i + 1, str = (x: unknown) => typeof x === 'string' ? x.trim() : '';
+        if (!str(r.name) || str(r.name).length > 200) return L(`Write the full name of team member ${n}.`, `Écrivez le nom complet du membre ${n}.`, `اكتب الاسم الكامل للعضو ${n}.`);
+        if (!EMAIL.test(str(r.email))) return L(`Enter a valid email for team member ${n}.`, `Saisissez un e-mail valide pour le membre ${n}.`, `أدخل بريدًا إلكترونيًا صالحًا للعضو ${n}.`);
+        if (ask === 'required' && !str(r.phone)) return L(`Enter the phone number of team member ${n}.`, `Saisissez le téléphone du membre ${n}.`, `أدخل رقم هاتف العضو ${n}.`);
+        if (str(r.phone) && !PHONE.test(str(r.phone))) return L(`Enter a valid phone number for team member ${n}.`, `Saisissez un numéro valide pour le membre ${n}.`, `أدخل رقم هاتف صالحًا للعضو ${n}.`);
+        if (str(r.age).length > 40) return L(`Shorten the age of team member ${n}.`, `Raccourcissez l’âge du membre ${n}.`, `اختصر عمر العضو ${n}.`);
+      }
+      if (new Set(rows.map((r) => r.email.trim().toLowerCase())).size !== rows.length) return L('Each team member needs their own email.', 'Chaque membre a besoin de son propre e-mail.', 'يحتاج كل عضو إلى بريده الخاص.');
       return null;
     }
     case 'consent': return v === true ? null : required ? L('Please give your consent to continue.', 'Veuillez donner votre accord pour continuer.', 'يرجى إعطاء موافقتك للمتابعة.') : null;
@@ -521,6 +562,22 @@ export function analyze(def: FormDef): Issue[] {
   if (!fields.some((f) => FIELD_TYPES[f.type]?.input)) err('no_inputs', 'The form has no questions to answer.');
   if (!fields.some((f) => f.type === 'consent' && f.required)) warn('no_consent', 'Add a required consent question that links to the privacy notice.');
   if (!fields.some((f) => f.type === 'email')) warn('no_email', 'Add an email question so the team can reply and send the confirmation.');
+  // team members: a question holds one detail of one member; a member needs a name; one "Team members" question at most
+  const memberKey = (f: Field) => `${f.member!.n}:${f.member!.role}`, seen = new Map<string, string>();
+  for (const f of fields.filter((x) => x.member)) {
+    const m = f.member!;
+    if (!Number.isInteger(m.n) || m.n < 2 || m.n > MEMBER_MAX || !MEMBER_ROLES[m.role]) { err('bad_member', `${name(f.id)} is marked for a team member Studio does not know.`, { kind: 'field', id: f.id }); continue; }
+    if (!MEMBER_ROLES[m.role].types.includes(f.type)) err('bad_member', `${name(f.id)} is a ${FIELD_TYPES[f.type]?.label.toLowerCase() ?? f.type} question, so it cannot be team member ${m.n}’s ${MEMBER_ROLES[m.role].label.toLowerCase()}.`, { kind: 'field', id: f.id });
+    if (seen.has(memberKey(f))) err('dup_member', `${name(seen.get(memberKey(f))!)} and ${name(f.id)} are both team member ${m.n}’s ${MEMBER_ROLES[m.role].label.toLowerCase()}. Keep one.`, { kind: 'field', id: f.id });
+    seen.set(memberKey(f), f.id);
+  }
+  for (const n of new Set(fields.filter((x) => x.member).map((x) => x.member!.n))) {
+    if (!fields.some((x) => x.member?.n === n && x.member.role === 'name')) warn('member_no_name', `Team member ${n} has details but no question marked as their name.`);
+  }
+  const teams = fields.filter((f) => f.type === 'team');
+  if (teams.length > 1) err('dup_team', `${teams.map((f) => name(f.id)).join(' and ')} are both Team members questions. Keep one.`, { kind: 'field', id: teams[1].id });
+  if (teams.length && fields.some((f) => f.member)) warn('team_and_members', 'This form has a Team members question and questions marked for team members. Studio lists both; keep one way.');
+  for (const f of teams) { const c = f.config ?? {}; if (c.minMembers !== undefined && c.maxMembers !== undefined && c.minMembers > c.maxMembers) err('bad_team', `${name(f.id)} asks for at least ${c.minMembers} members but at most ${c.maxMembers}.`, { kind: 'field', id: f.id }); }
   for (const role of Object.keys(APPLICANT_ROLES) as ApplicantRole[]) {
     const marked = fields.filter((f) => f.applicant === role);
     if (marked.length > 1) err('dup_applicant', `${marked.map((f) => name(f.id)).join(' and ')} are both marked as the applicant’s ${APPLICANT_ROLES[role].label.toLowerCase()}. Keep one.`, { kind: 'field', id: marked[1].id });

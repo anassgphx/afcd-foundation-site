@@ -358,3 +358,11 @@ button.adr-tile:focus-visible { outline: none; box-shadow: var(--focus); }
 @media (max-width: 1100px) { .adr-docs2, .adr-two, .adr-two-l { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 900px) { .adr-ans { grid-template-columns: minmax(0, 1fr); } .adr-ans-nav { position: static; flex-direction: row; flex-wrap: wrap; } .adr-ans-nav > small { display: none; } .adr-sec dl > div { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 640px) { .adr-choices, .adr-how { grid-template-columns: minmax(0, 1fr); } .adr-table th, .adr-table td { padding: 9px 10px; } }
+/* Team of an application (teams 0054) */
+.adr-team-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+.adr-team-t { width: 100%; font-size: 13px; }
+.adr-team-t td, .adr-team-t th { padding: 7px 8px; vertical-align: top; }
+.adr-team-row { border: 1px solid var(--edge, #E4E4E7); border-radius: 12px; padding: 10px 12px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; margin: 0; }
+.adr-team-row legend { font-size: 12px; font-weight: 600; padding: 0 4px; }
+.adr-team-row > button { grid-column: 1 / -1; justify-self: start; }
+@media (max-width: 640px) { .adr-team-row { grid-template-columns: 1fr; } }

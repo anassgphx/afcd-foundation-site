@@ -43,3 +43,6 @@
 .pt-how b { font-size: 13.5px; font-weight: 600; }
 .pt-how small { font-size: 12.5px; line-height: 1.45; color: var(--ink-2); }
 .pt-empty .apo-ico svg { width: 17px; height: 17px; color: inherit; }
+/* a team member under their lead (teams 0054) */
+.pt-member { padding-inline-start: 14px; position: relative; }
+.pt-member::before { content: "↳"; position: absolute; inset-inline-start: 0; color: var(--muted, #71717A); }

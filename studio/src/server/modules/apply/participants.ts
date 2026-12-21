@@ -33,7 +33,8 @@ export async function participants(db: DB, callId: string) {
       const v = answer(f, (s.answers as Record<string, unknown>)[c.key]);
       values[c.key] = v instanceof Date ? v.toISOString().slice(0, 10) : v && typeof v === 'object' ? String(v.v ?? '') : String(v ?? '');
     }
-    return { id: s.id, reference: s.reference, name: s.applicantName, email: s.applicantEmail, status: s.status as 'selected' | 'waitlisted', lang: s.lang, values };
+    return { id: s.id, reference: s.reference, name: s.applicantName, email: s.applicantEmail, status: s.status as 'selected' | 'waitlisted', lang: s.lang, values,
+      team: (s.team ?? []).map((m) => ({ name: m.name, email: m.email, phone: m.phone, age: m.age })) };
   });
   const [latest] = await db.select({ definition: applyFormVersions.definition }).from(applyFormVersions).where(eq(applyFormVersions.callId, callId)).orderBy(desc(applyFormVersions.number)).limit(1);
   const phone = latest ? applicantField(latest.definition as FormDef, 'phone') : undefined;

@@ -1244,9 +1244,11 @@ export const applyAttendees = pgTable('apply_attendees', {
   checkedInBy: uuid('checked_in_by').references(() => users.id, { onDelete: 'set null' }),
   checkInVia: text('check_in_via'),                                // scan | list | self
   addedBy: uuid('added_by').references(() => users.id, { onDelete: 'set null' }),
+  // teams (0054): '' for the applicant, else the team member's key (ApplyTeamMember.key); one row per person of an application
+  memberKey: text('member_key').notNull().default(''),
   createdAt: createdAt(),
 }, (t) => [uniqueIndex('apply_attendees_token_uq').on(t.token), uniqueIndex('apply_attendees_email_uq').on(t.callId, t.email),
-  uniqueIndex('apply_attendees_submission_uq').on(t.submissionId), index('apply_attendees_mail_idx').on(t.mail)]);
+  uniqueIndex('apply_attendees_person_uq').on(t.submissionId, t.memberKey), index('apply_attendees_mail_idx').on(t.mail)]);
 
 // ---------------------------------------------------------------- AFCD Apply: submitted applications (0030)
 // One row per application, written in a single transaction when the applicant submits: the exact form version, the
@@ -1256,6 +1258,10 @@ export const APPLICATION_STATUSES = ['submitted', 'eligibility_review', 'under_e
 export const ELIGIBILITY = ['eligible', 'needs_review', 'ineligible', 'not_assessed'] as const;
 export type EligibilityAuto = { result: (typeof ELIGIBILITY)[number]; reasons: { en: string; fr?: string; ar?: string }[]; rules: string[]; formVersion: number };
 export type EligibilityOverride = { result: (typeof ELIGIBILITY)[number]; reason: string; by: string; byName: string; at: string };
+
+/** One other person of a team application (the applicant is the lead and is not in this list). `key` stays the same when
+ *  the list is read again: m2… for questions marked "team member 2", t1… for the rows of a Team members question. */
+export type ApplyTeamMember = { key: string; name: string; email: string; phone: string; age: string; source: 'form' | 'staff' | 'lead' };
 
 export const applySubmissions = pgTable('apply_submissions', {
   id: id(),
@@ -1282,6 +1288,9 @@ export const applySubmissions = pgTable('apply_submissions', {
   // bin (0035): a deleted application is hidden from lists, counts, reviews and emails but nothing is erased; Restore clears these
   deletedAt: timestamp('deleted_at', { withTimezone: true }),
   deletedBy: uuid('deleted_by').references(() => users.id, { onDelete: 'set null' }),
+  // teams (0054): the other people of the application, read from its answers; once staff or the lead change it, it is kept as is
+  team: jsonb('team').$type<ApplyTeamMember[]>().notNull().default([]),
+  teamEdited: boolean('team_edited').notNull().default(false),
   updatedAt: updatedAt(),
 }, (t) => [uniqueIndex('apply_submissions_reference_uq').on(t.reference), uniqueIndex('apply_submissions_draft_uq').on(t.draftId),
   uniqueIndex('apply_submissions_idem_uq').on(t.callId, t.idempotencyKey), index('apply_submissions_list_idx').on(t.callId, t.submittedAt, t.id),
@@ -1428,6 +1437,7 @@ export const applyMessages = pgTable('apply_messages', {
   kind: text('kind').notNull(),                                  // receipt | decision | stage | custom
   dedupeKey: text('dedupe_key').notNull(),
   toEmail: text('to_email').notNull(),
+  memberKey: text('member_key').notNull().default(''),           // teams (0054): '' = the applicant, else the team member it went to
   lang: text('lang').notNull().default('en'),
   subject: text('subject').notNull(),
   body: text('body').notNull(),                                  // rendered text (variables already filled in)

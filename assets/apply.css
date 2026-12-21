@@ -534,3 +534,11 @@ html.ap-focus .ap-banner .ap-exit { margin-inline-start: auto; }
   .ap-sheet > .ap-nav { padding: 14px 18px; }
   .ap-page-title { font-size: 22px; }
 }
+/* Team members question (teams 0054) */
+.ap-team { display: grid; gap: 12px; }
+.ap-team-row { border: 1px solid var(--ac-line); border-radius: 14px; padding: 12px 14px 14px; margin: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px; }
+.ap-team-row legend { font-size: 14px; font-weight: 600; padding: 0 6px; }
+.ap-team-f label { display: block; font-size: 14px; margin-bottom: 4px; }
+.ap-team-x { grid-column: 1 / -1; justify-self: start; }
+.ap-team-add { justify-self: start; }
+@media (max-width: 640px) { .ap-team-row { grid-template-columns: 1fr; } }

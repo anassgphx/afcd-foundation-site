@@ -29,7 +29,9 @@ export type Detail = { id: string; reference: string; applicantName: string; app
   version: { number: number; definition: FormDef };
   files: { id: string; fieldId: string; name: string; kind: string; mime: string; bytes: number; sha256: string }[];
   events: { id: string; kind: string; fromValue: string | null; toValue: string | null; body: string; meta: Record<string, unknown> | null; createdAt: string; actorName: string | null }[];
-  decisions: Decision[]; moves: string[] };
+  decisions: Decision[]; moves: string[];
+  team?: Member[]; teamEdited?: boolean };
+type Member = { key: string; name: string; email: string; phone: string; age: string; source: 'form' | 'staff' | 'lead' };
 type Review = { assignmentId: string; reviewer: string; status: string; coi: null | { hasConflict: boolean; note: string }; criteria: { id: string; label: string; min: number; max: number }[];
   scores: Record<string, number> | null; comments: Record<string, string> | null; overallComment: string | null; recommendation: string | null; totalBp: number | null; reviewStatus: string | null; finalAt: string | null };
 
@@ -310,6 +312,7 @@ function Overview({ d, decision, manage, onDone, go, canEval }: { d: Detail; dec
         <b>{s.label}{s.state === 'on' && !OUTCOME[d.status] ? ' · now' : ''}</b><small>{s.note}</small></li>)}</ol>
       {d.status === 'withdrawn' && <p className="adr-note">This application was withdrawn.</p>}
     </section>
+    <TeamCard d={d} manage={manage} onDone={onDone} />
     <OtherApplications d={d} />
     {fix && <CorrectDialog d={d} phone={phone} hasPhone={!!phoneF} onClose={() => setFix(false)} onDone={async (m) => { setFix(false); await onDone(m); }} />}
   </div>;
@@ -586,8 +589,8 @@ function DecisionTab({ d, outbox, me, role, initial, onDone, onEmail }: { d: Det
   </div>;
 }
 
-const EV_LABEL: Record<string, string> = { email: 'Email', decision: 'Decision', submitted: 'Submitted by the applicant', status: 'Stage changed', eligibility: 'Eligibility', note: 'Note', download: 'Document opened', edited: 'Changed by the applicant', corrected: 'Details corrected' };
-const EV_TONE: Record<string, Tone> = { submitted: 'info', edited: 'info', status: 'violet', decision: 'ok', eligibility: 'teal', email: 'info', note: 'warn', corrected: 'warn', download: 'neutral' };
+const EV_LABEL: Record<string, string> = { team: 'Team changed', team_ask: 'Lead asked for team emails', email: 'Email', decision: 'Decision', submitted: 'Submitted by the applicant', status: 'Stage changed', eligibility: 'Eligibility', note: 'Note', download: 'Document opened', edited: 'Changed by the applicant', corrected: 'Details corrected' };
+const EV_TONE: Record<string, Tone> = { team: 'teal', team_ask: 'info', submitted: 'info', edited: 'info', status: 'violet', decision: 'ok', eligibility: 'teal', email: 'info', note: 'warn', corrected: 'warn', download: 'neutral' };
 const ACT_FILTER: [string, string, string[]][] = [['all', 'All', []], ['stage', 'Stage', ['status', 'decision', 'eligibility', 'submitted']], ['emails', 'Emails', ['email']], ['files', 'Files', ['download']], ['notes', 'Notes', ['note', 'corrected', 'edited']]];
 function Activity({ d, manage, onDone }: { d: Detail; manage: boolean; onDone: (m: string) => void }) {
   const [note, setNote] = useState(''); const [busy, setBusy] = useState(false); const [only, setOnly] = useState('all'); const toast = useToast();
@@ -629,6 +632,56 @@ function CorrectDialog({ d, phone, hasPhone, onClose, onDone }: { d: Detail; pho
       {hasPhone && <label className="field"><span>Phone</span><input className="input" type="tel" value={f.phone} maxLength={40} onChange={(e) => setF({ ...f, phone: e.target.value })} /></label>}
       <label className="field"><span>Why (kept in the activity)</span><input className="input" value={f.reason} maxLength={1000} placeholder="For example: the applicant wrote to us with the right address" onChange={(e) => setF({ ...f, reason: e.target.value })} /></label>
       <small className="muted">The answer in the application changes too, and emails still waiting to be sent go to the corrected address. The applicant is not told.</small>
+      {err && <div className="notice n-warn" role="alert"><div>{err}</div></div>}
+    </div></Modal>;
+}
+
+const SOURCE: Record<Member['source'], string> = { form: 'From the application', staff: 'Changed by staff', lead: 'Added by the lead' };
+/** The other people of a team application: who they are, who has no email yet, and (for managers) correcting the list or
+ *  asking the lead for the missing emails. An individual application shows a single line. */
+function TeamCard({ d, manage, onDone }: { d: Detail; manage: boolean; onDone: (m: string) => Promise<void> | void }) {
+  const can = useCan(); const toast = useToast();
+  const team = d.team ?? [], missing = team.filter((m) => !m.email).length;
+  const [edit, setEdit] = useState(false); const [busy, setBusy] = useState(false);
+  const ask = async () => { setBusy(true); try { await post(`/apply/submissions/${d.id}/team/ask`); await onDone(`Email sent to ${d.applicantName || 'the applicant'} asking for ${missing} missing email${missing === 1 ? '' : 's'}.`); } catch (e) { toast(e instanceof ApiError ? e.message : (e as Error).message, true); } finally { setBusy(false); } };
+  const reset = async () => { setBusy(true); try { await api(`/apply/submissions/${d.id}/team`, { method: 'PUT', json: { reset: true } }); await onDone('The team was read from the answers again.'); } catch (e) { toast(e instanceof ApiError ? e.message : (e as Error).message, true); } finally { setBusy(false); } };
+  if (!team.length && !manage) return null;
+  return <section className="adr-card adr-team"><div className="adr-card-h"><h3>{team.length ? `Team of ${team.length + 1}` : 'Individual application'}</h3>
+      <div className="adr-team-acts">{manage && d.teamEdited && <button type="button" className="btn btn-sm btn-ghost" disabled={busy} onClick={reset} title="Read the team from the answers again; hand changes are lost">Reset</button>}
+        {missing > 0 && can('apply.message') && <button type="button" className="btn btn-sm" disabled={busy} onClick={ask}>Ask the lead for {missing === 1 ? 'the missing email' : `${missing} missing emails`}</button>}
+        {manage && <button type="button" className="btn btn-sm btn-ghost" onClick={() => setEdit(true)}>{team.length ? 'Edit team' : 'Add team members'}</button>}</div></div>
+    {!team.length ? <p className="muted">Only the applicant. A manager can add team members if the application names other people.</p> : <table className="table adr-team-t"><thead><tr><th>Person</th><th>Email</th><th>Phone</th><th>Age</th></tr></thead><tbody>
+      <tr><td><b>{d.applicantName || '—'}</b><small className="muted"> · Lead</small></td><td>{d.applicantEmail || <span className="muted">—</span>}</td><td colSpan={2}><span className="muted">See Applicant</span></td></tr>
+      {team.map((m) => <tr key={m.key}><td>{m.name || <span className="muted">No name</span>}<small className="muted" title={SOURCE[m.source]}> · {m.source === 'form' ? 'Member' : SOURCE[m.source]}</small></td>
+        <td>{m.email ? <a href={`mailto:${m.email}`}>{m.email}</a> : <span className="apo-pill apo-t-warn">No email</span>}</td><td>{m.phone ? <a href={`tel:${m.phone.replace(/[^+0-9]/g, '')}`}>{m.phone}</a> : <span className="muted">—</span>}</td><td>{m.age || <span className="muted">—</span>}</td></tr>)}
+    </tbody></table>}
+    {missing > 0 && <p className="adr-note">{missing === 1 ? 'One team member has' : `${missing} team members have`} no email, so they get no emails and no check-in code until one is added.</p>}
+    {edit && <TeamDialog d={d} onClose={() => setEdit(false)} onDone={async (m) => { setEdit(false); await onDone(m); }} />}
+  </section>;
+}
+function TeamDialog({ d, onClose, onDone }: { d: Detail; onClose: () => void; onDone: (m: string) => Promise<void> | void }) {
+  const [rows, setRows] = useState<Partial<Member>[]>(() => (d.team ?? []).map((m) => ({ ...m })));
+  const [reason, setReason] = useState(''); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
+  const set = (i: number, k: keyof Member, v: string) => setRows((x) => x.map((r, j) => (j === i ? { ...r, [k]: v } : r)));
+  async function save() {
+    setBusy(true); setErr('');
+    try {
+      await api(`/apply/submissions/${d.id}/team`, { method: 'PUT', json: { members: rows.map((r) => ({ ...(r.key ? { key: r.key } : {}), name: (r.name ?? '').trim(), email: (r.email ?? '').trim(), phone: (r.phone ?? '').trim(), age: (r.age ?? '').trim() })), reason: reason.trim() } });
+      await onDone(`Team saved: ${rows.length + 1} ${rows.length ? 'people' : 'person'}.`);
+    } catch (e) { setErr(e instanceof ApiError && e.details?.length ? e.details.map((x) => x.message).join(' ') : (e as Error).message); } finally { setBusy(false); }
+  }
+  return <Modal title={`Team of ${d.reference}`} onClose={() => !busy && onClose()} footer={<><button className="btn" onClick={onClose} disabled={busy}>Cancel</button>
+    <button className="btn btn-primary" disabled={busy || rows.some((r) => !(r.name ?? '').trim())} onClick={save}>{busy ? 'Saving…' : 'Save the team'}</button></>}>
+    <div className="modal-b stack">
+      <p className="muted" style={{ margin: 0 }}>The applicant, <b>{d.applicantName || d.applicantEmail}</b>, leads the team and is not listed here. Emails, the participant list and check-in use this list.</p>
+      {rows.map((r, i) => <fieldset key={r.key ?? `new${i}`} className="adr-team-row"><legend>Team member {i + 2}</legend>
+        <label className="field"><span>Full name</span><input className="input" value={r.name ?? ''} maxLength={200} onChange={(e) => set(i, 'name', e.target.value)} /></label>
+        <label className="field"><span>Email</span><input className="input" type="email" value={r.email ?? ''} maxLength={200} onChange={(e) => set(i, 'email', e.target.value)} /></label>
+        <label className="field"><span>Phone</span><input className="input" type="tel" value={r.phone ?? ''} maxLength={40} onChange={(e) => set(i, 'phone', e.target.value)} /></label>
+        <label className="field"><span>Age</span><input className="input" value={r.age ?? ''} maxLength={40} onChange={(e) => set(i, 'age', e.target.value)} /></label>
+        <button type="button" className="btn btn-sm btn-ghost" onClick={() => setRows((x) => x.filter((_, j) => j !== i))}>Remove</button></fieldset>)}
+      {rows.length < 20 && <button type="button" className="btn btn-sm" onClick={() => setRows((x) => [...x, { name: '', email: '', phone: '', age: '' }])}>+ Add a team member</button>}
+      <label className="field"><span>Why (kept in the activity, optional)</span><input className="input" value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} placeholder="For example: the lead sent the right email" /></label>
       {err && <div className="notice n-warn" role="alert"><div>{err}</div></div>}
     </div></Modal>;
 }

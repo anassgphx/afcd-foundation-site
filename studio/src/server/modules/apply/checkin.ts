@@ -121,30 +121,37 @@ export async function newLink(db: DB, me: Me, callId: string, which: string) {
 }
 
 // ---------------------------------------------------------------- Participants
-/** Adds the selected participants who have no row yet (name, email and language from their application). A guest who
- *  registered with the same email becomes that participant. Idempotent. */
+/** Adds the selected participants who have no row yet (name, email and language from their application), and each team
+ *  member of a selected team application who has an email (a team member without one can be added by hand once staff or
+ *  the lead fill it in). A guest who registered with the same email becomes that participant. Idempotent. */
 export async function syncParticipants(db: DB, callId: string) {
-  const subs = await db.select({ id: applySubmissions.id, name: applySubmissions.applicantName, email: applySubmissions.applicantEmail, lang: applySubmissions.lang })
+  const subs = await db.select({ id: applySubmissions.id, name: applySubmissions.applicantName, email: applySubmissions.applicantEmail, lang: applySubmissions.lang, team: applySubmissions.team })
     .from(applySubmissions).where(and(eq(applySubmissions.callId, callId), isNull(applySubmissions.deletedAt), eq(applySubmissions.status, 'selected'))).orderBy(asc(applySubmissions.submittedAt));
   if (!subs.length) return;
-  const have = await db.select({ id: A.id, submissionId: A.submissionId, email: A.email, kind: A.kind }).from(A).where(eq(A.callId, callId));
-  const bySub = new Set(have.map((h) => h.submissionId).filter(Boolean));
+  const have = await db.select({ id: A.id, submissionId: A.submissionId, memberKey: A.memberKey, email: A.email, kind: A.kind }).from(A).where(eq(A.callId, callId));
+  const byPerson = new Set(have.filter((h) => h.submissionId).map((h) => `${h.submissionId}:${h.memberKey}`));
   const byEmail = new Map(have.map((h) => [h.email, h]));
   for (const s of subs) {
-    if (bySub.has(s.id)) continue;
-    const email = s.email.trim().toLowerCase();
-    if (!EMAIL.test(email)) continue;
-    const same = byEmail.get(email);
-    if (same?.kind === 'guest') { await db.update(A).set({ kind: 'participant', submissionId: s.id, approval: 'approved', name: s.name.trim() || email }).where(eq(A.id, same.id)); byEmail.set(email, { ...same, kind: 'participant' }); continue; }
-    if (same) continue;                                                   // two selected applications with one email: one row
-    await db.insert(A).values({ callId, kind: 'participant', submissionId: s.id, name: s.name.trim() || email, email, lang: lng(s.lang), token: token() }).onConflictDoNothing();
-    byEmail.set(email, { id: '', submissionId: s.id, email, kind: 'participant' });
+    const people = [{ key: '', name: s.name, email: s.email, phone: '' }, ...(s.team ?? []).map((m) => ({ key: m.key, name: m.name, email: m.email, phone: m.phone }))];
+    for (const p of people) {
+      if (byPerson.has(`${s.id}:${p.key}`)) continue;
+      const email = p.email.trim().toLowerCase();
+      if (!EMAIL.test(email)) continue;
+      const same = byEmail.get(email);
+      if (same?.kind === 'guest') {
+        await db.update(A).set({ kind: 'participant', submissionId: s.id, memberKey: p.key, approval: 'approved', name: p.name.trim() || email }).where(eq(A.id, same.id));
+        byEmail.set(email, { ...same, kind: 'participant' }); continue;
+      }
+      if (same) continue;                                                 // one email in two selected applications: one row
+      await db.insert(A).values({ callId, kind: 'participant', submissionId: s.id, memberKey: p.key, name: p.name.trim() || email, email, phone: p.phone, lang: lng(s.lang), token: token() }).onConflictDoNothing();
+      byEmail.set(email, { id: '', submissionId: s.id, memberKey: p.key, email, kind: 'participant' });
+    }
   }
 }
 
 // ---------------------------------------------------------------- The list
 export type Status = 'pending_approval' | 'declined' | 'not_selected' | 'not_sent' | 'queued' | 'failed' | 'no_reply' | 'coming' | 'not_coming';
-type Person = { id: string; kind: 'participant' | 'guest'; name: string; email: string; phone: string; organization: string; lang: string; reference: string | null;
+type Person = { id: string; kind: 'participant' | 'guest'; name: string; email: string; phone: string; organization: string; lang: string; reference: string | null; teamMember: boolean;
   approval: string; rsvp: string; rsvpAt: Date | null; arrival: string; invitedAt: Date | null; remindedAt: Date | null; mail: string | null; mailFailed: boolean;
   checkedInAt: Date | null; checkInVia: string | null; checkedInBy: string | null; status: Status; createdAt: Date };
 
@@ -168,7 +175,7 @@ function statusOf(p: Full): Status {
   if (p.rsvp === 'coming') return 'coming';
   return p.invitedAt ? 'no_reply' : 'not_sent';
 }
-const person = (p: Full): Person => ({ id: p.id, kind: p.kind as Person['kind'], name: p.name, email: p.email, phone: p.phone, organization: p.organization, lang: p.lang, reference: p.reference,
+const person = (p: Full): Person => ({ id: p.id, kind: p.kind as Person['kind'], name: p.name, email: p.email, phone: p.phone, organization: p.organization, lang: p.lang, reference: p.reference, teamMember: !!p.memberKey,
   approval: p.approval, rsvp: p.rsvp, rsvpAt: p.rsvpAt, arrival: p.arrival, invitedAt: p.invitedAt, remindedAt: p.remindedAt, mail: p.mail, mailFailed: p.mailFailed,
   checkedInAt: p.checkedInAt, checkInVia: p.checkInVia, checkedInBy: p.checkedInByName, status: statusOf(p), createdAt: p.createdAt });
 
@@ -390,7 +397,7 @@ export async function exportList(db: DB, me: Me, callId: string, which: string) 
   const people = (await rows(db, c.id)).map(person).filter((p) => (only ? !!p.checkedInAt : true));
   const time = (d: Date | null) => (d ? new Intl.DateTimeFormat('en-GB', { timeZone: c.timeZone, dateStyle: 'short', timeStyle: 'short' }).format(d) : '');
   const cols = [['Type', 12], ['Name', 28], ['Email', 30], ['Phone', 16], ['Organisation', 24], ['Reference', 14], ['Reply', 20], ['Expected arrival', 12], ['Arrived at', 16], ['How', 22], ['Checked in by', 20]] as const;
-  const out: Cell[][] = people.map((p) => [p.kind === 'participant' ? 'Participant' : 'Guest', p.name, p.email, p.phone, p.organization, p.reference ?? '', STATUS_TEXT[p.status], p.arrival,
+  const out: Cell[][] = people.map((p) => [p.kind === 'participant' ? (p.teamMember ? 'Team member' : 'Participant') : 'Guest', p.name, p.email, p.phone, p.organization, p.reference ?? '', STATUS_TEXT[p.status], p.arrival,
     time(p.checkedInAt), p.checkInVia ? VIA[p.checkInVia] ?? p.checkInVia : '', p.checkedInBy ?? '']);
   const bytes = workbook([{ name: only ? 'Arrived' : 'Attendance', title: `${c.reference} · ${c.title}`, note: `${ev.venue}, ${ev.date} ${ev.time} · ${only ? `${people.length} arrived` : `${people.length} people`} · exported ${time(new Date())}`,
     columns: cols.map(([header, width]) => ({ header, width })), rows: out.map((r) => r.map((v) => ({ v: v as string, s: XS.text }))) }], { title: `${c.reference} attendance`, author: 'AFCD Studio' });

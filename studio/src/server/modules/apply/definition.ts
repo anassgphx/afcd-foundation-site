@@ -2,7 +2,7 @@
 // then checks the meaning (references, cycles, reachability). Every object is .strict(): unknown keys are refused, so a
 // definition can only ever contain data the engine understands.
 import { z } from 'zod';
-import { FIELD_TYPES, ID, LIMITS, type Cond, type Expr, type FormDef } from './engine.ts';
+import { FIELD_TYPES, ID, LIMITS, MEMBER_MAX, type Cond, type Expr, type FormDef } from './engine.ts';
 
 const clean = (v: string) => v.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '');
 const txt = (n: number) => z.string().max(n).transform(clean);
@@ -39,6 +39,8 @@ const configSchema = z.object({
   text: langSchema(LIMITS.textMax).optional(),
   minLabel: langSchema(80).optional(), maxLabel: langSchema(80).optional(),
   rows: z.array(z.object({ value: z.string().trim().min(1).max(80).regex(/^[^<>:]+$/), label: langSchema(300) }).strict()).max(LIMITS.options).optional(),
+  minMembers: z.number().int().min(0).max(LIMITS.teamMax).optional(), maxMembers: z.number().int().min(1).max(LIMITS.teamMax).optional(),
+  askPhone: z.enum(['off', 'optional', 'required']).optional(), askAge: z.boolean().optional(),
 }).strict();
 
 const fieldSchema = z.object({
@@ -47,6 +49,7 @@ const fieldSchema = z.object({
   appearance: z.object({ width: z.enum(['full', 'half']).optional(), placeholder: langSchema(200).optional(), display: z.enum(['radio', 'dropdown', 'buttons', 'checkbox']).optional(), rows: z.number().int().min(2).max(20).optional() }).strict().optional(),
   private: z.boolean().optional(),
   applicant: z.enum(['name', 'email', 'phone', 'city', 'birth_date', 'newsletter']).optional(),
+  member: z.object({ n: z.number().int().min(2).max(MEMBER_MAX), role: z.enum(['name', 'email', 'phone', 'contact', 'age']) }).strict().optional(),
 }).strict();
 
 const target = z.object({ kind: z.enum(['field', 'page']), id }).strict();

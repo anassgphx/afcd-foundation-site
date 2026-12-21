@@ -12,7 +12,7 @@ import { Attention, Stats } from './kit.tsx';
 import './checkin.css';
 
 type Status = 'pending_approval' | 'declined' | 'not_selected' | 'not_sent' | 'queued' | 'failed' | 'no_reply' | 'coming' | 'not_coming';
-type Person = { id: string; kind: 'participant' | 'guest'; name: string; email: string; phone: string; organization: string; lang: string; reference: string | null; approval: string;
+type Person = { id: string; kind: 'participant' | 'guest'; name: string; email: string; phone: string; organization: string; lang: string; reference: string | null; teamMember?: boolean; approval: string;
   rsvp: string; rsvpAt: string | null; arrival: string; invitedAt: string | null; remindedAt: string | null; mail: string | null; mailFailed: boolean; checkedInAt: string | null;
   checkInVia: string | null; checkedInBy: string | null; status: Status; createdAt: string };
 type Ev = { date: string; time: string; venue: string; address: string; mapUrl: string; autoSend: boolean; guestsOpen: boolean; guestsApprove: boolean; guestsLimit: number | null;
@@ -81,7 +81,7 @@ export function CallCheckIn({ callId }: { callId: string }) {
   const columns: Column<Person>[] = [
     { key: 'person', header: 'Person', sort: (p) => p.name.toLowerCase(), render: (p) => <div className="cki-who"><b>{p.name}</b><a href={`mailto:${p.email}`}>{p.email}</a>
       {(p.organization || p.reference) && <small>{[p.organization, p.reference].filter(Boolean).join(' · ')}</small>}</div> },
-    { key: 'kind', header: 'Type', hideBelow: 700, sort: (p) => p.kind, render: (p) => <span className={`cki-kind is-${p.kind}`}>{p.kind === 'participant' ? 'Participant' : 'Guest'}</span> },
+    { key: 'kind', header: 'Type', hideBelow: 700, sort: (p) => p.kind, render: (p) => <span className={`cki-kind is-${p.kind}`}>{p.kind === 'participant' ? (p.teamMember ? 'Team member' : 'Participant') : 'Guest'}</span> },
     { key: 'email', header: 'Check-in email', hideBelow: 900, sort: (p) => p.invitedAt ?? (p.mail ? '1' : '0'), render: (p) => <span className="sub">{p.mail ? 'Sending…' : p.invitedAt ? `Sent ${at(p.invitedAt, tz, true)}${p.remindedAt ? ` · reminded ${at(p.remindedAt, tz, true)}` : ''}` : p.mailFailed ? 'Could not be sent' : expected(p) ? 'Not yet' : '—'}</span> },
     { key: 'reply', header: 'Reply', sort: (p) => Object.keys(REPLY).indexOf(p.status), render: (p) => <span className={`cki-tag is-${REPLY[p.status][1]}`}>{REPLY[p.status][0]}{p.status === 'coming' && p.arrival ? ` · ${p.arrival}` : ''}</span> },
     { key: 'arrived', header: 'Arrived', sort: (p) => p.checkedInAt ?? '', render: (p) => p.checkedInAt

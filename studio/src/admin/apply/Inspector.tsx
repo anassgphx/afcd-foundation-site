@@ -4,8 +4,8 @@
 import { useState, type ReactNode } from 'react';
 import { Icon } from '../ui.tsx';
 import { lockedWhy, type Kept } from './KeepQuestion.tsx';
-import type { Action, ApplicantRole, Cond, Expr, Field, FormDef, Lang, Op, Page, Rule } from '../../server/modules/apply/engine.ts';
-import { APPLICANT_ROLES, estimateMinutes, FIELD_TYPES, FILE_TYPES, ID, OP_LABEL, OPS_FOR, allFields, choiceList, kindOf, t } from '../../server/modules/apply/engine.ts';
+import type { Action, ApplicantRole, MemberRole, Cond, Expr, Field, FormDef, Lang, Op, Page, Rule } from '../../server/modules/apply/engine.ts';
+import { APPLICANT_ROLES, MEMBER_MAX, MEMBER_ROLES, estimateMinutes, FIELD_TYPES, FILE_TYPES, ID, OP_LABEL, OPS_FOR, allFields, choiceList, kindOf, t } from '../../server/modules/apply/engine.ts';
 
 export type Sel = { kind: 'field' | 'page' | 'rule'; id: string } | { kind: 'settings' } | null;
 type Change = (fn: (d: FormDef) => void, key?: string) => void;
@@ -125,6 +125,22 @@ export function FieldInspector({ d, f, change, locked, kept, onSelect, onDelete 
           for (const p of dd.pages) for (const x of p.fields) { if (x.id === f.id) { if (role) x.applicant = role; else delete x.applicant; } else if (role && x.applicant === role) delete x.applicant; }
         })}><option value="">Nothing in particular</option>{(Object.entries(APPLICANT_ROLES) as [ApplicantRole, { label: string; types: string[] }][]).filter(([, r]) => r.types.includes(f.type)).map(([k, r]) => <option key={k} value={k}>{r.label}</option>)}</select>
         <small className="muted">Used for the applicants list, search, emails and corrections. Older forms are matched by question ID.</small></label>}
+      {!f.applicant && (Object.values(MEMBER_ROLES)).some((r) => r.types.includes(f.type)) && (() => {
+        const roles = (Object.entries(MEMBER_ROLES) as [MemberRole, { label: string; types: string[] }][]).filter(([, r]) => r.types.includes(f.type));
+        const val = f.member ? `${f.member.n}:${f.member.role}` : '';
+        return <label className="field in-f"><span>Or a team member’s…</span>
+          <select className="select" value={val} onChange={(e) => change((dd) => {
+            const [n, role] = e.target.value.split(':');
+            // one question per member and role: marking this one unmarks any other
+            for (const p of dd.pages) for (const x of p.fields) {
+              if (x.id === f.id) { if (role) x.member = { n: Number(n), role: role as MemberRole }; else delete x.member; }
+              else if (role && x.member && x.member.n === Number(n) && x.member.role === role) delete x.member;
+            }
+          })}><option value="">Not a team member</option>
+            {Array.from({ length: MEMBER_MAX - 1 }, (_, i) => i + 2).map((n) => <optgroup key={n} label={`Team member ${n}`}>{roles.map(([k, r]) => <option key={k} value={`${n}:${k}`}>{`Team member ${n}: ${r.label.toLowerCase()}`}</option>)}</optgroup>)}
+          </select>
+          <small className="muted">For forms that ask about other team members in separate questions. Their answers then count as a team: people counts, emails to each member, check-in and exports. The applicant is team member 1.</small></label>;
+      })()}
       <Check label="Sensitive answer" checked={!!f.private} onChange={(v) => up((x) => { if (v) x.private = true; else delete x.private; })} hint="Left out of exports unless chosen." />
       {f.type === 'calculated' && <CalcEditor d={d} f={f} cfg={cfg} />}
     </div>}

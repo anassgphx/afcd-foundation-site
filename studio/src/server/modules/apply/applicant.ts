@@ -12,7 +12,8 @@ import { audit } from '../../audit.ts';
 import { ipSalt } from '../forms/service.ts';
 import { deliver } from '../inbox/mail.ts';
 import { compose } from '../settings/email-layout.ts';
-import { allFields, applicantField, choiceList, FIELD_TYPES, FILE_TYPES, OTHER_MAX, t, takesOther, TIME, validate, type Answers, type FileRef, type FormDef } from './engine.ts';
+import { teamFromAnswers } from './team.ts';
+import { allFields, applicantField, choiceList, FIELD_TYPES, FILE_TYPES, LIMITS, OTHER_MAX, t, takesOther, TIME, validate, type Answers, type FileRef, type FormDef, type TeamRow } from './engine.ts';
 import { detect, MAX_DRAFT_BYTES, MAX_DRAFT_FILES, removeStored, safeName, store } from './files.ts';
 import { queueReceipt } from './messages.ts';
 import { canRemind, clearReminder, hasReminder, setReminder } from './reminders.ts';
@@ -159,6 +160,17 @@ export function sanitizeAnswers(def: FormDef, raw: Record<string, unknown>, file
         if (xs.length) out[f.id] = xs;
       } break;
       case 'yes_no': case 'consent': if (typeof v === 'boolean') out[f.id] = v; break;
+      // team members: up to the limit, each a name, email and optional phone and age (a draft may hold half-filled rows)
+      case 'team': if (Array.isArray(v)) {
+        const str = (x: unknown, n: number) => typeof x === 'string' ? clean(x).replace(/[\r\n]+/g, ' ').trim().slice(0, n) : '';
+        const rows = v.filter((x) => x && typeof x === 'object' && !Array.isArray(x)).slice(0, LIMITS.teamMax).map((x) => {
+          const r = x as Record<string, unknown>, row: TeamRow = { name: str(r.name, 200), email: str(r.email, 200).toLowerCase() };
+          if (f.config?.askPhone !== 'off' && str(r.phone, 40)) row.phone = str(r.phone, 40);
+          if (f.config?.askAge && str(r.age, 40)) row.age = str(r.age, 40);
+          return row;
+        }).filter((r) => r.name || r.email || r.phone || r.age);
+        if (rows.length) out[f.id] = rows;
+      } break;
       case 'file': if (Array.isArray(v)) {
         const refs = v.map((x) => (x && typeof x === 'object' ? files.get(String((x as { id?: unknown }).id)) : undefined)).filter((x): x is FileRef & { field: string } => !!x && x.field === f.id);
         if (refs.length) out[f.id] = refs.map(({ field: _f, ...r }) => r);
@@ -410,7 +422,7 @@ export async function submitDraft(db: DB, cfg: Config, d0: Draft, raw: unknown, 
       callId: c.id, versionId: v.id, draftId: d.id, reference, idempotencyKey: key, answers: kept as Record<string, unknown>,
       applicantName: who.name, applicantEmail: who.email, lang: d.lang, eligibility: ev.eligibility.result,
       eligibilityAuto: { result: ev.eligibility.result, reasons: ev.eligibility.reasons, rules: ev.eligibility.rules, formVersion: v.number },
-      consent, ipHash: hashIp(cfg, ip), submittedAt: now, updatedAt: now,
+      consent, ipHash: hashIp(cfg, ip), submittedAt: now, updatedAt: now, team: teamFromAnswers(def, kept as Record<string, unknown>),
     }).returning();
     // files the applicant uploaded but no longer uses stay with the draft and are deleted with it
     const used = new Set(Object.values(kept).flatMap((x): unknown[] => (Array.isArray(x) ? x : [])).map((x) => (x && typeof x === 'object' ? (x as FileRef).id : '')));
@@ -463,6 +475,7 @@ async function resubmit(db: DB, d: Draft, now: Date) {
     .map((f) => ({ field: f.id, label: t(f.label), text: t(f.config?.text), at: now.toISOString() }));
   const auto = { result: ev.eligibility.result, reasons: ev.eligibility.reasons, rules: ev.eligibility.rules, formVersion: v.number };
   await db.update(applySubmissions).set({ answers: kept as Record<string, unknown>, applicantName: who.name, applicantEmail: who.email || s.applicantEmail, lang: d.lang, consent,
+    ...(s.teamEdited ? {} : { team: teamFromAnswers(def, kept as Record<string, unknown>) }),
     eligibilityAuto: auto, ...(s.eligibilityOverride ? {} : { eligibility: ev.eligibility.result }), updatedAt: now }).where(eq(applySubmissions.id, s.id));
   const used = new Set(Object.values(kept).flatMap((x): unknown[] => (Array.isArray(x) ? x : [])).map((x) => (x && typeof x === 'object' ? (x as FileRef).id : '')));
   const add = files.filter((f) => used.has(f.id) && f.submissionId !== s.id).map((f) => f.id);

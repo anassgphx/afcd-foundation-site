@@ -11,7 +11,11 @@ import { STAGES, stageCount } from './Applicants.tsx';
 import './participants.css';
 
 type Col = { key: string; label: string; type?: string; page?: string; removed: boolean };
-type Person = { id: string; reference: string; name: string; email: string; status: 'selected' | 'waitlisted'; lang: string; values: Record<string, string> };
+type Person = { id: string; reference: string; name: string; email: string; status: 'selected' | 'waitlisted'; lang: string; values: Record<string, string>;
+  team?: { name: string; email: string; phone: string; age: string }[]; role?: 'Lead' | 'Member' | 'Individual'; key?: string };
+/** One line per person: each applicant, then the team members they named (name, email and phone are theirs). */
+const expand = (list: Person[], phoneKeys: string[]): Person[] => list.flatMap((p) => [{ ...p, key: p.id, role: p.team?.length ? 'Lead' as const : 'Individual' as const },
+  ...(p.team ?? []).map((m, i) => ({ ...p, key: `${p.id}:${i}`, role: 'Member' as const, name: m.name, email: m.email, values: Object.fromEntries(phoneKeys.map((k) => [k, m.phone])) }))]);
 type Data = { call: { id: string; reference: string; title: string; timeZone: string; places: number | null; location: string }; phoneKey: string | null; columns: Col[]; selected: Person[]; waitlisted: Person[] };
 const errText = (e: unknown) => (e instanceof ApiError ? e.message : (e as Error).message);
 const KEY = (id: string) => `afcd-participants:${id}`;
@@ -39,7 +43,9 @@ export function CallParticipants({ callId }: { callId: string }) {
   const cols = useMemo(() => (keys ?? []).map((k) => d?.columns.find((c) => c.key === k)).filter(Boolean) as Col[], [keys, d]);
   if (err) return <div className="notice n-warn"><div>{err}</div></div>;
   if (!d || !keys) return <Loading />;
-  const people = wait ? [...d.selected, ...d.waitlisted] : d.selected;
+  const phoneKeys = d.columns.filter((c) => c.type === 'phone').map((c) => c.key);
+  const people = expand(wait ? [...d.selected, ...d.waitlisted] : d.selected, phoneKeys);
+  const teams = people.some((p) => p.role === 'Member');
   const places = d.call.places;
 
   async function exportAs(format: 'csv' | 'xlsx') {
@@ -62,7 +68,7 @@ export function CallParticipants({ callId }: { callId: string }) {
     <section className="card pt-head">
       <span className="apo-ico apo-t-ok"><Icon n="checkcircle" /></span>
       <div className="pt-count">
-        <span><b>{d.selected.length}</b>{places ? ` of ${places} places` : ''} selected</span>
+        <span><b>{d.selected.length}</b>{places ? ` of ${places} places` : ''} selected{(() => { const n = d.selected.reduce((x, p) => x + (p.team?.length ?? 0), 0); return n ? ` · ${d.selected.length + n} people with team members` : ''; })()}</span>
         {places ? <span className="pt-meter" aria-hidden="true"><i style={{ width: `${Math.min(100, (d.selected.length / places) * 100)}%` }} /></span> : null}
         <small>{d.waitlisted.length ? `${d.waitlisted.length} on the waiting list` : 'No one on the waiting list'}{places && d.selected.length > places ? ` · ${d.selected.length - places} over the number of places` : ''}</small>
       </div>
@@ -89,10 +95,11 @@ export function CallParticipants({ callId }: { callId: string }) {
 
     {people.length === 0 ? <ParticipantsEmpty callId={callId} places={places} />
       : <section className="card pt-list"><div className="pt-scroll"><table className="pt-t">
-        <thead><tr><th className="pt-n">#</th><th>Name</th><th>Reference</th><th>Email</th>{wait && <th>List</th>}{cols.map((c) => <th key={c.key}>{c.label}</th>)}</tr></thead>
-        <tbody>{people.map((p, i) => <tr key={p.id}><td className="pt-n">{i + 1}</td>
-          <td><Link to={`/studio/apply/calls/${callId}/applicants?view=pipeline&app=${p.id}`}><b>{p.name || '—'}</b></Link></td>
-          <td className="mono">{p.reference}</td><td>{p.email}</td>
+        <thead><tr><th className="pt-n">#</th><th>Name</th>{teams && <th>Role</th>}<th>Reference</th><th>Email</th>{wait && <th>List</th>}{cols.map((c) => <th key={c.key}>{c.label}</th>)}</tr></thead>
+        <tbody>{people.map((p, i) => <tr key={p.key}><td className="pt-n">{i + 1}</td>
+          <td>{p.role === 'Member' ? <span className="pt-member">{p.name || '—'}</span> : <Link to={`/studio/apply/calls/${callId}/applicants?view=pipeline&app=${p.id}`}><b>{p.name || '—'}</b></Link>}</td>
+          {teams && <td><small className={p.role === 'Individual' ? 'muted' : ''}>{p.role}</small></td>}
+          <td className="mono">{p.reference}</td><td>{p.email || <span className="apo-pill apo-t-warn">No email</span>}</td>
           {wait && <td><StatusBadge category="stage" status={p.status} size="sm" /></td>}
           {cols.map((c) => <td key={c.key}>{p.values[c.key] || <span className="muted">—</span>}</td>)}</tr>)}</tbody></table></div>
         <p className="pt-foot muted">Sorted by name. This list holds personal data: exports and prints are recorded in the activity log.</p></section>}
@@ -161,11 +168,13 @@ function printSheet(d: Data, people: Person[], cols: Col[], sheet: { sign: boole
   doc.body.append(el('h1', `Participants · ${d.call.title}`),
     el('p', `${d.call.reference}${d.call.location ? ` · ${d.call.location}` : ''} · ${people.length} ${people.length === 1 ? 'person' : 'people'}${wait ? ' (with the waiting list)' : ''} · printed ${when}`));
   const table = el('table'); const head = el('tr');
-  for (const h of ['#', 'Name', 'Reference', ...(wait ? ['List'] : []), ...cols.map((c) => c.label), ...(sheet.present ? ['Present'] : []), ...(sheet.sign ? ['Signature'] : [])]) head.append(el('th', h));
+  for (const h of ['#', 'Name', ...(people.some((p) => p.role === 'Member') ? ['Role'] : []), 'Reference', ...(wait ? ['List'] : []), ...cols.map((c) => c.label), ...(sheet.present ? ['Present'] : []), ...(sheet.sign ? ['Signature'] : [])]) head.append(el('th', h));
   const thead = el('thead'); thead.append(head); const tbody = el('tbody');
   people.forEach((p, i) => {
     const tr = el('tr');
-    tr.append(el('td', String(i + 1), 'n'), el('td', p.name), el('td', p.reference, 'ref'));
+    tr.append(el('td', String(i + 1), 'n'), el('td', p.name));
+    if (people.some((x) => x.role === 'Member')) tr.append(el('td', p.role ?? ''));
+    tr.append(el('td', p.reference, 'ref'));
     if (wait) tr.append(el('td', p.status === 'selected' ? 'Selected' : 'Waiting list'));
     for (const c of cols) tr.append(el('td', p.values[c.key] ?? ''));
     if (sheet.present) tr.append(el('td', '☐', 'box'));

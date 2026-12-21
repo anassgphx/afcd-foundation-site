@@ -28,6 +28,7 @@ import { filePath } from './files.ts';
 import * as REP from './report.ts';
 import * as FU from './followups.ts';
 import * as CI from './checkin.ts';
+import * as TM from './team.ts';
 import { previewLogo } from '../settings/routes.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { HTTPException } from 'hono/http-exception';
@@ -131,6 +132,14 @@ export function registerApplyRoutes(api: Hono<Env>) {
   api.post('/apply/submissions/:id/restore', perm('apply.submission.manage'), async (c) => c.json(await S.restoreSubmission(c.var.db, actor(c), c.req.param('id'))));
   api.post('/apply/submissions/:id/printed', perm('apply.submission.read'), perm('apply.export'), async (c) => c.json(await S.recordPrint(c.var.db, actor(c), c.req.param('id'), await c.req.json().catch(() => ({})))));
   api.post('/apply/submissions/:id/applicant', perm('apply.submission.manage'), async (c) => c.json(await S.correctApplicant(c.var.db, actor(c), c.req.param('id'), await c.req.json().catch(() => ({})))));
+  // teams: correct the list of team members (or read it from the answers again), and ask the lead for missing emails
+  api.put('/apply/submissions/:id/team', perm('apply.submission.manage'), async (c) => c.json(await TM.setTeam(c.var.db, actor(c), c.req.param('id'), await c.req.json().catch(() => ({})))));
+  api.post('/apply/submissions/:id/team/ask', perm('apply.submission.read'), perm('apply.message'), async (c) => c.json(await TM.askLead(c.var.db, c.var.cfg, actor(c), c.req.param('id'))));
+  api.get('/apply/calls/:id/team/preview', perm('apply.submission.read'), async (c) => {
+    const p = await TM.previewLeadEmail(c.var.db, c.var.cfg, c.req.param('id'), c.req.query('lang'));
+    const logo = previewLogo(c.var.cfg.siteRoot);
+    return c.json({ ...p, html: p.html?.replace(/https?:\/\/[^"]*\/assets\/brand\/afcd-logo(-white)?\.png/g, (u, w) => (w ? logo.dark : logo.uri) || u) });
+  });
   api.post('/apply/submissions/:id/notes', perm('apply.submission.manage'), async (c) => c.json(await S.addNote(c.var.db, actor(c), c.req.param('id'), await c.req.json().catch(() => ({})))));
   api.get('/apply/calls', perm('apply.read'), async (c) => c.json(await C.listCalls(c.var.db, scopeOf(c))));
   api.get('/apply/calls/export.csv', perm('apply.export'), async (c) => {

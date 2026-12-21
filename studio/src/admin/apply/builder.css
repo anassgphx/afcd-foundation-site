@@ -271,3 +271,9 @@
 .fb-qp > .btn { align-self: flex-start; }
 @media (min-width: 1180px) { .fb-compact .fb-sec { display: none; } }
 @media (max-width: 1179px) { .fb-simple { grid-template-columns: minmax(0, 1fr); } .fb-simple > .fb-rail { display: none; } }
+/* Team members question (teams 0054) */
+.fv-team { display: grid; gap: 10px; }
+.fv-team-row { border: 1px solid var(--edge, #E4E4E7); border-radius: 12px; padding: 10px 12px; margin: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.fv-team-row legend { font-size: 12px; font-weight: 600; padding: 0 4px; }
+.fv-team > .btn { justify-self: start; }
+@media (max-width: 640px) { .fv-team-row { grid-template-columns: 1fr; } }

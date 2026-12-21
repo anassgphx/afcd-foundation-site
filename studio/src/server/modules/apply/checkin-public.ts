@@ -3,6 +3,7 @@
 //   /checkin/v1/qr/<token>.png   that QR code as an image, for the email
 //   /checkin/v1/g/<key>     guest registration (the private link staff share)
 //   /checkin/v1/v/<key>     self check-in at the venue (the QR code on the welcome desk), event day only
+//   /checkin/v1/t/<token>   the lead of a team application adds team members' missing emails (team.ts)
 // Opening a link changes nothing: answers are sent with the page's buttons (POST), so mail scanners can't reply for
 // anyone. Pages are never indexed and show only the person's own details.
 import type { Context, Hono } from 'hono';
@@ -11,6 +12,7 @@ import type { DB } from '../../db/client.ts';
 import type { Config } from '../../config.ts';
 import { clientIp, type Env } from '../../http.ts';
 import * as CI from './checkin.ts';
+import * as TM from './team.ts';
 
 type L = CI.Lng;
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
@@ -163,6 +165,36 @@ ${field('name', w.name, 'text', true, 'name')}${field('email', w.email, 'email',
     if (r.error === 'invalid') return guestPage(c, k, { notice: { tone: 'warn', text: w.gInvalid[r.field] ?? w.gInvalid[''] }, values: b });
     if (r.error === 'exists') return guestPage(c, k, { notice: { tone: 'info', text: `${w.gExists}. ${w.gExistsText}` }, values: b });
     return guestPage(c, k, { values: { lang: l } });
+  });
+
+  // ---------------------------------------------------------------- a team lead adds missing emails
+  const T = {
+    en: { title: 'Your team members', intro: 'Add the email of each team member we cannot write to yet. You can only fill in what is missing; to change anything else, reply to our email.', member: 'Team member',
+      email: 'Email', phone: 'Phone (optional)', save: 'Save', saved: 'Thank you, the emails are saved.', bad: 'Some answers were not saved: check the emails and phone numbers.', none: 'Every team member has an email. Nothing more is needed. Thank you!', ref: 'Application' },
+    fr: { title: 'Les membres de votre équipe', intro: 'Ajoutez l’e-mail de chaque membre à qui nous ne pouvons pas encore écrire. Vous ne pouvez compléter que ce qui manque ; pour toute autre modification, répondez à notre e-mail.', member: 'Membre de l’équipe',
+      email: 'E-mail', phone: 'Téléphone (facultatif)', save: 'Enregistrer', saved: 'Merci, les e-mails sont enregistrés.', bad: 'Certaines réponses n’ont pas été enregistrées : vérifiez les e-mails et numéros.', none: 'Chaque membre a un e-mail. Rien d’autre n’est nécessaire. Merci !', ref: 'Candidature' },
+    ar: { title: 'أعضاء فريقك', intro: 'أضف البريد الإلكتروني لكل عضو لا يمكننا مراسلته بعد. يمكنك فقط إكمال ما ينقص؛ لأي تغيير آخر، رد على رسالتنا.', member: 'عضو الفريق',
+      email: 'البريد الإلكتروني', phone: 'الهاتف (اختياري)', save: 'حفظ', saved: 'شكرًا، تم حفظ العناوين.', bad: 'لم تُحفظ بعض الإجابات: تحقق من العناوين والأرقام.', none: 'لكل عضو بريد إلكتروني. لا حاجة لشيء آخر. شكرًا!', ref: 'الطلب' },
+  } as const;
+  const teamPage = async (c: Context<Env>, token: string, o: { notice?: Notice; lang?: L } = {}) => {
+    const s = await TM.byTeamToken(db, cfg, token);
+    const l = o.lang ?? (c.req.query('lang') ? guess(c) : CI.lng(s?.lang ?? '')), w = W[l], t = T[l];
+    if (!s) return html(c, shell(l, w.gone, `<h1>${esc(w.gone)}</h1><p>${esc(w.goneText)}</p>`, switcher(c.req.path, l)), 404);
+    const gaps = s.team.filter((m) => !m.email || !m.phone);
+    const rows = s.team.map((m, i) => `<h2>${esc(t.member)} ${i + 2}: ${esc(m.name || '—')}</h2>${m.email ? `<p>${esc(t.email)}: ${esc(m.email)}</p>`
+      : `<label for="e_${esc(m.key)}">${esc(t.email)}</label><input id="e_${esc(m.key)}" name="email_${esc(m.key)}" type="email" autocomplete="off" maxlength="200">`}${m.phone ? '' : `<label for="p_${esc(m.key)}">${esc(t.phone)}</label><input id="p_${esc(m.key)}" name="phone_${esc(m.key)}" type="tel" autocomplete="off" maxlength="40">`}`).join('');
+    const missing = s.team.some((m) => !m.email);
+    const inner = `<h1>${esc(t.title)}</h1><p>${esc(s.title)} · ${esc(t.ref)} ${esc(s.reference)}</p>${notice(o.notice)}${!missing && !o.notice ? notice({ tone: 'ok', text: t.none }) : ''}
+      ${gaps.length ? `<p>${esc(t.intro)}</p><form method="post"><input type="hidden" name="lang" value="${l}">${rows}<div class="row"><button type="submit">${esc(t.save)}</button></div></form>` : ''}`;
+    return html(c, shell(l, t.title, inner, switcher(c.req.path, l)));
+  };
+  app.get('/checkin/v1/t/:token', (c) => teamPage(c, c.req.param('token')));
+  app.post('/checkin/v1/t/:token', limit, async (c) => {
+    const k = c.req.param('token'), b = await form(c), l = CI.lng(b.lang), t = T[l];
+    if (tooMany(c, 't')) return teamPage(c, k, { notice: { tone: 'warn', text: W[l].slow }, lang: l });
+    if (!(await TM.byTeamToken(db, cfg, k))) return teamPage(c, k, { lang: l });
+    const r = await TM.leadFills(db, cfg, k, b);
+    return teamPage(c, k, { notice: r.bad ? { tone: 'warn', text: t.bad } : { tone: 'ok', text: r.missing ? t.saved : `${t.saved} ${t.none}` }, lang: l });
   });
 
   // ---------------------------------------------------------------- self check-in at the venue

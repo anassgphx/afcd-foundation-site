@@ -125,7 +125,7 @@ export function CallApplicants({ callId }: { callId: string }) {
 
 function Pipeline({ call, fixed, onDrafts, bin = false, setBin, stage: key, setStage, q, setQ, eligibility, setEligibility }: { call: string; fixed?: boolean; onDrafts?: () => void; bin?: boolean; setBin?: (v: boolean) => void; stage: string; setStage: (v: string) => void; q: string; setQ: (v: string) => void; eligibility: string; setEligibility: (v: string) => void }) {
   const can = useCan();
-  const [counts, setCounts] = useState<Counts | null>(null); const [search, setSearch] = useState(q); const [gen, setGen] = useState(0);
+  const [counts, setCounts] = useState<Counts | null>(null); const [search, setSearch] = useState(q); const [gen, setGen] = useState(0); const [team, setTeam] = useState('');
   // the application drawer: ?app=<id> in the address, so it can be linked to, and Back closes it
   const [app, setApp] = useState(() => new URLSearchParams(location.search).get('app') ?? '');
   const [ids, setIds] = useState<string[]>([]); const pushed = useRef(false);
@@ -150,15 +150,16 @@ function Pipeline({ call, fixed, onDrafts, bin = false, setBin, stage: key, setS
     {!ranked && !decisions && <div className="pl-tools">
       <label className="apl-search"><Icon n="search" width={16} height={16} /><input className="input" type="search" placeholder="Search by name, email or reference" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search applications" /></label>
       <select className="select" value={eligibility} onChange={(e) => setEligibility(e.target.value)} aria-label="Eligibility"><option value="">Any eligibility</option>{Object.entries(ELIG).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+      <select className="select" value={team} onChange={(e) => setTeam(e.target.value)} aria-label="Individuals or teams"><option value="">Individuals and teams</option><option value="individual">Individuals</option><option value="team">Teams</option></select>
       {counts && counts.drafts > 0 && can('apply.submission.read') && <button type="button" className="apl-chip" title="Started, not submitted yet. See who." onClick={onDrafts}><Icon n="clock" width={13} height={13} />{counts.drafts} unfinished</button>}
       {setBin && (bin || (counts?.deleted ?? 0) > 0) && <button type="button" className={`btn btn-sm pl-bin${bin ? ' on' : ''}`} aria-pressed={bin} onClick={() => setBin(!bin)}>{bin ? 'Back to applicants' : `Deleted (${counts?.deleted ?? 0})`}</button>}
     </div>}
-    {bin ? <SubmissionsTable bin call={call} onChanged={changed} onOpen={openApp} onRows={setIds} reloadKey={gen} status="" eligibility={eligibility} q={q}
+    {bin ? <SubmissionsTable bin call={call} onChanged={changed} onOpen={openApp} onRows={setIds} reloadKey={gen} status="" eligibility={eligibility} q={q} team={team}
       hint="Deleted applications. Nothing was erased: Restore puts one back where it was." />
     : ranked || decisions ? <>
       <div className="pl-hint pl-hint-card">{stage.hint}{stage.key === 'review' && can('apply.evaluation.manage') && <> <Link to={`/studio/apply/calls/${call}/reviews`}>Assign reviewers</Link></>}</div>
       {decisions ? <DecisionStage key={call} callId={call} onChanged={changed} onOpen={openApp} onRows={setIds} reloadKey={gen} /> : <ShortlistStage key={`${call}:${stage.key}`} callId={call} stages={stage.statuses} onChanged={changed} onOpen={openApp} onRows={setIds} reloadKey={gen} />}
-    </> : <SubmissionsTable call={call} onChanged={changed} onOpen={openApp} onRows={setIds} reloadKey={gen} status={stage.statuses.join(',')} eligibility={eligibility} q={q}
+    </> : <SubmissionsTable call={call} onChanged={changed} onOpen={openApp} onRows={setIds} reloadKey={gen} status={stage.statuses.join(',')} eligibility={eligibility} q={q} team={team}
       hint={stage.hint ? <>{stage.hint}{!call && ['review', 'shortlist', 'decision'].includes(stage.key) && !fixed && ' Choose a call above to rank by score and decide.'}</> : undefined} />}
     {app && <ApplicationDrawer key="drawer" id={app} ids={ids.includes(app) ? ids : [app]} onClose={closeApp} onNav={openApp} onChanged={changed} />}
   </>;

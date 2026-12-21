@@ -1,7 +1,7 @@
 // AFCD Apply public form (built to ../assets/apply.js by `npm run build:apply`). Renders the call's published form with
 // the same engine the server runs, saves a draft as the applicant types, and never says "submitted" unless the server
 // answered with a reference. Plain DOM, text nodes only: nothing from the form or the server is inserted as HTML.
-import { applicantField, evaluate, FIELD_TYPES, FILE_TYPES, formMinutes, gridPair, optionLabel, otherOptionOf, scaleRange, t, validate, wordCount, type Answers, type Field, type FileRef, type FormDef, type Lang } from '../server/modules/apply/engine.ts';
+import { applicantField, evaluate, FIELD_TYPES, FILE_TYPES, formMinutes, gridPair, optionLabel, otherOptionOf, scaleRange, t, teamLimits, validate, wordCount, type Answers, type Field, type FileRef, type FormDef, type Lang } from '../server/modules/apply/engine.ts';
 
 import { daysLeftText } from './days-left.ts';
 import { legalLinks, legalParts, unnamed, type LegalKind } from './legal.ts';
@@ -381,6 +381,33 @@ function boot() {
                 x.addEventListener('change', () => { cur.set(r.value, pair); save(); }); return h('td', { 'data-label': t(o.label, lang) }, h('label', { className: 'ap-grid-cell' }, x, h('span', { className: 'ap-grid-l' }, t(o.label, lang)))); }))))));
         break;
       }
+      case 'team': {
+        // one card per team member (the applicant leads and is not one of them): name and email, phone and age as asked
+        type Row = { name: string; email: string; phone?: string; age?: string };
+        const T = { en: ['Team member', 'Full name', 'Email', 'Phone', 'Age', '+ Add a team member', 'Remove', '(optional)'], fr: ['Membre de l’équipe', 'Nom complet', 'E-mail', 'Téléphone', 'Âge', '+ Ajouter un membre', 'Retirer', '(facultatif)'],
+          ar: ['عضو الفريق', 'الاسم الكامل', 'البريد الإلكتروني', 'الهاتف', 'العمر', '+ إضافة عضو', 'إزالة', '(اختياري)'] }[lang === 'fr' || lang === 'ar' ? lang : 'en'];
+        const [lo, hi] = teamLimits(f);
+        let rows: Row[] = Array.isArray(val) ? (val as Row[]).map((r) => ({ ...r })) : [];
+        if (!rows.length) rows = Array.from({ length: Math.max(1, lo) }, () => ({ name: '', email: '' }));
+        const box = h('div', { className: 'ap-team', id, role: 'group', 'aria-labelledby': `${id}-l`, 'aria-describedby': describedby });
+        const save = () => { const kept = rows.filter((r) => r.name.trim() || r.email.trim() || (r.phone ?? '').trim() || (r.age ?? '').trim()); set(kept.length ? kept.map((r) => ({ ...r })) : null); };
+        const input = (i: number, k: keyof Row, label: string, type: string, auto: string, max: number) => {
+          const x = h('input', { className: 'ap-input', id: `${id}-${i}-${k}`, type, autocomplete: auto, maxlength: max, value: rows[i][k] ?? '' }) as HTMLInputElement;
+          x.addEventListener('input', () => { rows[i][k] = x.value; save(); });
+          return h('div', { className: 'ap-team-f' }, h('label', { for: `${id}-${i}-${k}` }, label), x);
+        };
+        const draw = () => {
+          box.replaceChildren(...[...rows.map((_, i) => h('fieldset', { className: 'ap-team-row' }, h('legend', {}, `${T[0]} ${i + 2}`),
+            input(i, 'name', T[1], 'text', 'off', 200), input(i, 'email', T[2], 'email', 'off', 200),
+            c.askPhone && c.askPhone !== 'off' ? input(i, 'phone', `${T[3]}${c.askPhone === 'optional' ? ` ${T[7]}` : ''}`, 'tel', 'off', 40) : null,
+            c.askAge ? input(i, 'age', T[4], 'text', 'off', 40) : null,
+            rows.length > Math.max(1, lo) ? h('button', { type: 'button', className: 'ap-btn ap-team-x', onclick: () => { rows.splice(i, 1); save(); draw(); } }, T[6]) : null)),
+            rows.length < hi ? h('button', { type: 'button', className: 'ap-btn ap-team-add', onclick: () => { rows.push({ name: '', email: '' }); draw(); (box.querySelector(`#${CSS.escape(`${id}-${rows.length - 1}-name`)}`) as HTMLElement | null)?.focus(); } }, T[5]) : null].filter((x) => x !== null) as HTMLElement[]);
+        };
+        draw();
+        control = box;
+        break;
+      }
       case 'linear_scale': case 'rating': {
         // one radio per whole number; a rating shows stars filled up to the choice
         const [lo, hi] = scaleRange(f), star = f.type === 'rating';
@@ -506,6 +533,7 @@ function boot() {
       if (v === undefined) return '—';
       if (typeof v === 'boolean') return u(v ? 'yes' : 'no');
       const opt = (x: string) => optionLabel(f, x, lang);
+      if (f.type === 'team' && Array.isArray(v)) return (v as { name: string; email: string; phone?: string; age?: string }[]).map((r) => [r.name, r.email, r.phone, r.age].filter(Boolean).join(' · ')).join(' / ');
       if (Array.isArray(v)) return v.map((x) => (typeof x === 'string' ? opt(x) : (x as FileRef).name)).join(', ');
       return typeof v === 'string' && f.config?.options ? opt(v) : String(v);
     };

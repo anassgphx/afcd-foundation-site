@@ -1,6 +1,7 @@
 // AFCD Apply: application forms and templates. A call has one working form (saved with optimistic concurrency) and
 // immutable published versions; templates are built-in (code) or custom (database, versioned). Definitions are checked
 // twice: their shape (definition.ts) on every save, their meaning (engine.analyze) before publishing.
+import { refreshTeams } from './team.ts';
 import { createHash } from 'node:crypto';
 import { and, desc, eq, isNull, max, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -135,6 +136,11 @@ export async function saveForm(db: DB, me: Me, callId: string, raw: unknown, how
  *  has opened, a version that would not fit answers already given (removed questions, changed types, removed options)
  *  is refused: add a new question instead. */
 export async function publishForm(db: DB, me: Me, callId: string, raw: unknown) {
+  const out = await publishFormVersion(db, me, callId, raw);
+  await refreshTeams(db, callId);   // questions newly marked as team members apply to applications already received too
+  return out;
+}
+async function publishFormVersion(db: DB, me: Me, callId: string, raw: unknown) {
   const b = z.object({ rev: z.number().int().min(1), note: z.string().trim().max(300).default('') }).strict().safeParse(raw ?? {});
   if (!b.success) throw new AppError(422, 'Send the revision you are publishing.');
   return db.transaction(async (tx) => {

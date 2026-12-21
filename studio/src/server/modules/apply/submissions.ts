@@ -43,6 +43,7 @@ const listSchema = z.object({
   // one status, or several separated by commas (a pipeline stage such as shortlisted,interview)
   status: z.string().max(200).transform((v) => [...new Set(v.split(',').map((x) => x.trim()).filter(Boolean))]).pipe(z.array(z.enum(APPLICATION_STATUSES)).max(APPLICATION_STATUSES.length)).optional(), eligibility: z.enum(ELIGIBILITY).optional(),
   bin: z.literal('1').optional(),   // 1 = only applications in the bin; otherwise the bin is left out
+  team: z.enum(['individual', 'team']).optional(),   // applications with no team members, or with at least one
   q: z.string().trim().max(120).optional(), cursor: z.string().max(200).optional(), limit: z.coerce.number().int().min(10).max(100).default(50),
 });
 const enc = (d: Date, id: string) => Buffer.from(`${d.toISOString()}|${id}`).toString('base64url');
@@ -62,9 +63,10 @@ export async function listSubmissions(db: DB, raw: Record<string, string | undef
   const sc = within(applySubmissions.callId, calls); if (sc) where.push(sc);
   if (f.status?.length) where.push(f.status.length === 1 ? eq(applySubmissions.status, f.status[0]) : inArray(applySubmissions.status, f.status));
   if (f.eligibility) where.push(eq(applySubmissions.eligibility, f.eligibility));
+  if (f.team) where.push(f.team === 'team' ? sql`jsonb_array_length(${applySubmissions.team}) > 0` : sql`jsonb_array_length(${applySubmissions.team}) = 0`);
   if (f.q) {
     const like = `%${f.q.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
-    where.push(or(ilike(applySubmissions.reference, like), ilike(applySubmissions.applicantName, like), ilike(applySubmissions.applicantEmail, like))!);
+    where.push(or(ilike(applySubmissions.reference, like), ilike(applySubmissions.applicantName, like), ilike(applySubmissions.applicantEmail, like), sql`${applySubmissions.team}::text ilike ${like}`)!);   // a team member's name or email finds their team
   }
   const base = and(...where);
   const page = f.cursor ? (() => { const c = dec(f.cursor!); return or(lt(applySubmissions.submittedAt, c.at), and(eq(applySubmissions.submittedAt, c.at), lt(applySubmissions.id, c.id))); })() : undefined;
@@ -72,13 +74,13 @@ export async function listSubmissions(db: DB, raw: Record<string, string | undef
     id: applySubmissions.id, reference: applySubmissions.reference, applicantName: applySubmissions.applicantName, applicantEmail: applySubmissions.applicantEmail,
     status: applySubmissions.status, eligibility: applySubmissions.eligibility, overridden: sql<boolean>`${applySubmissions.eligibilityOverride} is not null`,
     submittedAt: applySubmissions.submittedAt, deletedAt: applySubmissions.deletedAt, lang: applySubmissions.lang, callId: applySubmissions.callId, callReference: applyCalls.reference, callTitle: applyCalls.title,
-    past: pastParticipant(calls),
+    past: pastParticipant(calls), teamSize: sql<number>`jsonb_array_length(${applySubmissions.team}) + 1`,
   }).from(applySubmissions).innerJoin(applyCalls, eq(applyCalls.id, applySubmissions.callId))
     .where(page ? (base ? and(base, page) : page) : base).orderBy(desc(applySubmissions.submittedAt), desc(applySubmissions.id)).limit(f.limit + 1);
-  const [{ total }] = await db.select({ total: count() }).from(applySubmissions).where(base);
+  const [{ total, people }] = await db.select({ total: count(), people: sql<number>`coalesce(sum(jsonb_array_length(${applySubmissions.team}) + 1), 0)::int` }).from(applySubmissions).where(base);
   const more = rows.length > f.limit;
   const items = rows.slice(0, f.limit);
-  return { items, total, next: more ? enc(items[items.length - 1].submittedAt, items[items.length - 1].id) : null };
+  return { items, total, people, next: more ? enc(items[items.length - 1].submittedAt, items[items.length - 1].id) : null };
 }
 
 /** Counts per call for the filters and the overview (never personal data). */
@@ -303,7 +305,7 @@ export async function correctApplicant(db: DB, me: Me, id: string, raw: unknown)
         await tx.update(applyDrafts).set({ answers: next, rev: sql`${applyDrafts.rev} + 1` }).where(eq(applyDrafts.id, copy.id));
       }
     }
-    if (changes.email) await tx.update(applyMessages).set({ toEmail: changes.email.to }).where(and(eq(applyMessages.submissionId, s.id), eq(applyMessages.status, 'queued')));
+    if (changes.email) await tx.update(applyMessages).set({ toEmail: changes.email.to }).where(and(eq(applyMessages.submissionId, s.id), eq(applyMessages.memberKey, ''), eq(applyMessages.status, 'queued')));
     await tx.insert(applySubmissionEvents).values({ submissionId: s.id, actorId: me.id, kind: 'corrected', body: b.data.reason, meta: { changes } });
     await audit(tx, me, 'apply.submission.correct', { type: 'apply_submission', id: s.id }, `Corrected the ${fields.join(', ')} of ${s.reference}`, { fields });   // never the values
   });

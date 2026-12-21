@@ -1,6 +1,7 @@
 // Shared UI: icons, status badges, toasts, modal, router helpers, session context.
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { isTopDialog, useDialogFocus } from './focus.ts';
+import { createPortal } from 'react-dom';
 
 // ---------------------------------------------------------------- Session
 /** A link to a page of the website that also switches on its "Edit this page" button in this browser (assets/main.js). */
@@ -48,7 +49,9 @@ export function Modal({ title, onClose, children, footer, size, wide }: { title:
   useDialogFocus(box);
   // only the pop-up on top closes; preventDefault tells what is under it that Escape is used
   useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented && isTopDialog(box.current)) { e.preventDefault(); onClose(); } }; document.addEventListener('keydown', k); return () => document.removeEventListener('keydown', k); }, [onClose]);
-  return (
+  // drawn at the page's root, so no sticky panel or table header around the button can cover it (drawn in place
+  // where there is no page, as when rendered to a string)
+  const dialog = (
     <div className="overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div ref={box} tabIndex={-1} className={`modal${size === 'sm' ? ' modal-sm' : ''}`} role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : undefined} style={wide ? { width: 'min(1400px, 100%)', height: 'calc(100vh - 40px)' } : undefined}>
         <div className="modal-h"><h2>{title}</h2><span style={{ flex: 1 }} /><button className="btn btn-ghost icon-btn" onClick={onClose} aria-label="Close"><Icon n="x" /></button></div>
@@ -57,6 +60,7 @@ export function Modal({ title, onClose, children, footer, size, wide }: { title:
       </div>
     </div>
   );
+  return typeof document === 'undefined' ? dialog : createPortal(dialog, document.body);
 }
 
 // ---------------------------------------------------------------- Status

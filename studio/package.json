@@ -37,8 +37,10 @@
     "@tiptap/starter-kit": "2.27.3",
     "drizzle-orm": "^0.45.4",
     "hono": "^4.13.19",
+    "jsqr": "1.4.0",
     "nodemailer": "10.3.1",
     "pg": "^8.23.1",
+    "qrcode-generator": "2.0.4",
     "sharp": "^0.35.5",
     "zod": "^4.6.7"
   },

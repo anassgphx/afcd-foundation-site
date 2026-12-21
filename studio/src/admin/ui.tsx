@@ -119,6 +119,8 @@ const PATHS: Record<string, string> = {
   user: 'M10 10a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM3.5 17a6.5 6.5 0 0 1 13 0',
   lock: 'M5 9h10v8H5zM7 9V6.5a3 3 0 0 1 6 0V9M10 12.5v1.5',
   edit: 'M4 16h3l8.5-8.5-3-3L4 13v3ZM11.5 5.5l3 3',
+  qr: 'M3 3h5v5H3zM12 3h5v5h-5zM3 12h5v5H3zM12 12h2v2h-2zM15 15h2v2h-2zM12 16v1M16 12h1M5.5 5.5h.01M14.5 5.5h.01M5.5 14.5h.01',
+  download: 'M10 3v10M6 9l4 4 4-4M4 16h12',
   eyeoff: 'M3 3l14 14M8.2 5a8 8 0 0 1 1.8-.2c5 0 8 5.2 8 5.2a14 14 0 0 1-2.3 2.8M12.1 12.2A2.5 2.5 0 0 1 7.8 8M5.4 6.6C3.4 8 2 10 2 10s3 5.5 8 5.5a7.6 7.6 0 0 0 3.2-.7',
 };
 export function Icon({ n, ...p }: { n: string } & React.SVGProps<SVGSVGElement>) {

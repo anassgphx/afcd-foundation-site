@@ -53,6 +53,7 @@ import { registerPublicationRoutes } from './modules/publications/routes.ts';
 import { registerTeamRoutes } from './modules/team/routes.ts';
 import { registerApplyEvaluationRoutes, registerApplyFormRoutes, registerApplyMessageRoutes, registerApplyRoutes } from './modules/apply/routes.ts';
 import { registerApplyPublicRoutes } from './modules/apply/public.ts';
+import { registerCheckinPublicRoutes } from './modules/apply/checkin-public.ts';
 import { projectManageRoutes } from './modules/projects/manage.ts';
 import { pillarVideoRoutes } from './modules/pillars/video.ts';
 import { contentDeleteRoutes } from './modules/content/delete.ts';
@@ -116,6 +117,8 @@ export function createApp(db: DB, cfg: Config, opts: { runner?: BuildRunner; goo
   });
   // AFCD Apply applicant API (/apply/v1): outside /studio, no staff session or cookie (modules/apply/public.ts)
   registerApplyPublicRoutes(app, db, cfg);
+  // AFCD Apply event check-in pages for participants and guests (/checkin/v1; modules/apply/checkin-public.ts)
+  registerCheckinPublicRoutes(app, db, cfg);
   // Mailing list: confirm and unsubscribe pages for subscribers (/mail/v1; modules/mailing/public.ts)
   registerMailingPublicRoutes(app, db, cfg);
   app.use('/studio/*', loadSession);

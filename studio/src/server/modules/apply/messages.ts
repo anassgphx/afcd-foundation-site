@@ -29,21 +29,36 @@ export type Key = (typeof KEYS)[number];
 /** The follow-up to people who started and did not submit (followups.ts). Its text is edited with the others, but it is
  *  not one of KEYS: those are for applications, and this one needs a personal link only followups.ts can make. */
 export const UNFINISHED = 'unfinished';
-export type TextKey = Key | typeof UNFINISHED;
-const TEXT_KEYS: readonly TextKey[] = [UNFINISHED, ...KEYS];
+/** The event check-in emails to selected participants and approved guests (checkin.ts): like the follow-up, they carry a
+ *  personal link only checkin.ts can make, so they are not KEYS either. */
+export const CHECKIN_INVITE = 'checkin_invite', CHECKIN_REMINDER = 'checkin_reminder';
+type LinkKey = typeof UNFINISHED | typeof CHECKIN_INVITE | typeof CHECKIN_REMINDER;
+export type TextKey = Key | LinkKey;
+const TEXT_KEYS: readonly TextKey[] = [UNFINISHED, ...KEYS, CHECKIN_INVITE, CHECKIN_REMINDER];
 const isTextKey = (k: string): k is TextKey => (TEXT_KEYS as readonly string[]).includes(k);
 export const UNFINISHED_VARIABLES: Record<string, string> = {
   applicant_name: 'The person’s name, as they typed it', call_title: VARIABLES.call_title, deadline: 'The call’s deadline', contact_email: VARIABLES.contact_email, continue_link: 'Their personal link (message only)',
 };
+export const CHECKIN_VARIABLES: Record<string, string> = {
+  applicant_name: 'The person’s name', call_title: VARIABLES.call_title, event_date: 'The event’s date', event_time: 'The event’s start time', venue: 'The hotel or venue',
+  address: 'The venue’s address', contact_email: VARIABLES.contact_email, checkin_link: 'Their personal check-in link (message only)',
+};
+/** Emails with a personal link: a title and a button besides subject and message, and the link kept out of the subject. */
+export const LINK_KEYS: Record<LinkKey, { variables: Record<string, string>; link: string }> = {
+  unfinished: { variables: UNFINISHED_VARIABLES, link: 'continue_link' },
+  checkin_invite: { variables: CHECKIN_VARIABLES, link: 'checkin_link' },
+  checkin_reminder: { variables: CHECKIN_VARIABLES, link: 'checkin_link' },
+};
+const linkKey = (k: TextKey): k is LinkKey => k in LINK_KEYS;
 export const KEY_LABEL: Record<TextKey, string> = {
-  unfinished: 'Follow-up to unfinished applications',
+  unfinished: 'Follow-up to unfinished applications', checkin_invite: 'Event check-in (48 hours before)', checkin_reminder: 'Event check-in reminder',
   receipt: 'Application received', stage_eligibility_review: 'Eligibility check started', missing_documents: 'Missing documents or information', stage_under_evaluation: 'Application in review', stage_shortlisted: 'Shortlisted',
   stage_interview: 'Invitation to interview', reminder: 'Reminder', stage_withdrawn: 'Withdrawal confirmed',
   decision_selected: 'Decision: selected', decision_waitlisted: 'Decision: waitlisted', decision_not_selected: 'Decision: not selected',
 };
 /** Where each template belongs in the applicant's journey (the editor groups them this way). */
-export const KEY_GROUP: Record<TextKey, 'unfinished' | 'received' | 'review' | 'decision'> = {
-  unfinished: 'unfinished',
+export const KEY_GROUP: Record<TextKey, 'unfinished' | 'received' | 'review' | 'decision' | 'event'> = {
+  unfinished: 'unfinished', checkin_invite: 'event', checkin_reminder: 'event',
   receipt: 'received', stage_eligibility_review: 'review', missing_documents: 'review', stage_under_evaluation: 'review', stage_shortlisted: 'review', stage_interview: 'review', reminder: 'review', stage_withdrawn: 'review',
   decision_selected: 'decision', decision_waitlisted: 'decision', decision_not_selected: 'decision',
 };
@@ -60,6 +75,22 @@ export const BUILT_IN: Record<TextKey, Record<Lang, MessageVariant>> = {
       body: 'Vous avez commencé une candidature à « {{call_title}} », mais vous ne l’avez pas encore envoyée. Vos réponses sont enregistrées.\n\nDate limite : {{deadline}}.\n\nLe bouton ouvre votre candidature là où vous vous êtes arrêté(e). Le lien est personnel et valable une seule fois : merci de ne pas transférer cet e-mail.\n\nSi vous ne souhaitez plus postuler, vous pouvez ignorer cet e-mail. Nous ne vous enverrons pas d’autre rappel de ce type.\n\nSi le bouton ne fonctionne pas, copiez cette adresse dans votre navigateur :\n{{continue_link}}' },
     ar: { subject: 'أكمل طلبك: {{call_title}}', heading: 'أكمل طلبك', button: 'متابعة طلبي',
       body: 'بدأت طلبًا إلى «{{call_title}}» ولم ترسله بعد. إجاباتك محفوظة.\n\nآخر أجل: {{deadline}}.\n\nيفتح الزر طلبك من حيث توقفت. الرابط شخصي وصالح مرة واحدة، لذا يرجى عدم إعادة توجيه هذه الرسالة.\n\nإذا لم تعد ترغب في التقديم، يمكنك تجاهل هذه الرسالة. لن نرسل إليك تذكيرًا آخر من هذا النوع.\n\nإذا لم يعمل الزر، انسخ هذا العنوان في متصفحك:\n{{continue_link}}' },
+  },
+  checkin_invite: {
+    en: { subject: 'Check in for {{call_title}}: {{event_date}}', heading: 'See you soon', button: 'Check in now',
+      body: 'Dear {{applicant_name}},\n\nWe look forward to welcoming you to “{{call_title}}”.\n\nDate: {{event_date}}\nTime: {{event_time}}\nVenue: {{venue}}\nAddress: {{address}}\n\nPlease confirm now whether you are coming, using the button below. It takes a few seconds.\n\nYour QR code is below. Show it on your phone (or printed) when you arrive at the hotel: we scan it to check you in.\n\nThis link and QR code are personal: please do not forward this email. If you have a question, write to {{contact_email}}.\n\nIf the button does not work, copy this address into your browser:\n{{checkin_link}}' },
+    fr: { subject: 'Enregistrement pour {{call_title}} : {{event_date}}', heading: 'À très bientôt', button: 'Je m’enregistre',
+      body: 'Bonjour {{applicant_name}},\n\nNous avons hâte de vous accueillir à « {{call_title}} ».\n\nDate : {{event_date}}\nHeure : {{event_time}}\nLieu : {{venue}}\nAdresse : {{address}}\n\nMerci de confirmer dès maintenant votre présence avec le bouton ci-dessous. Cela ne prend que quelques secondes.\n\nVotre code QR se trouve ci-dessous. Présentez-le sur votre téléphone (ou imprimé) à votre arrivée à l’hôtel : nous le scannons pour vous enregistrer.\n\nCe lien et ce code QR sont personnels : merci de ne pas transférer cet e-mail. Pour toute question, écrivez à {{contact_email}}.\n\nSi le bouton ne fonctionne pas, copiez cette adresse dans votre navigateur :\n{{checkin_link}}' },
+    ar: { subject: 'تسجيل الحضور في {{call_title}}: {{event_date}}', heading: 'نراك قريبًا', button: 'سجّل حضورك الآن',
+      body: 'مرحبًا {{applicant_name}}،\n\nيسعدنا استقبالك في «{{call_title}}».\n\nالتاريخ: {{event_date}}\nالوقت: {{event_time}}\nالمكان: {{venue}}\nالعنوان: {{address}}\n\nيرجى تأكيد حضورك الآن بالضغط على الزر أدناه. لن يستغرق ذلك سوى ثوانٍ.\n\nرمز QR الخاص بك أدناه. أظهره على هاتفك (أو مطبوعًا) عند وصولك إلى الفندق: سنمسحه لتسجيل حضورك.\n\nهذا الرابط ورمز QR شخصيان: يرجى عدم إعادة توجيه هذه الرسالة. لأي سؤال، راسلنا على {{contact_email}}.\n\nإذا لم يعمل الزر، انسخ هذا العنوان في متصفحك:\n{{checkin_link}}' },
+  },
+  checkin_reminder: {
+    en: { subject: 'Reminder: please confirm for {{call_title}}', heading: 'Are you coming?', button: 'Confirm now',
+      body: 'Dear {{applicant_name}},\n\nWe have not yet received your answer for “{{call_title}}” on {{event_date}} at {{event_time}}, at {{venue}}.\n\nPlease tell us whether you are coming, using the button below, so we can prepare your welcome.\n\nYour QR code is below. Show it when you arrive at the hotel.\n\nIf you have a question, write to {{contact_email}}.\n\nIf the button does not work, copy this address into your browser:\n{{checkin_link}}' },
+    fr: { subject: 'Rappel : merci de confirmer pour {{call_title}}', heading: 'Serez-vous présent(e) ?', button: 'Confirmer',
+      body: 'Bonjour {{applicant_name}},\n\nNous n’avons pas encore reçu votre réponse pour « {{call_title}} », le {{event_date}} à {{event_time}}, à {{venue}}.\n\nMerci de nous dire si vous serez présent(e), avec le bouton ci-dessous, afin que nous préparions votre accueil.\n\nVotre code QR se trouve ci-dessous. Présentez-le à votre arrivée à l’hôtel.\n\nPour toute question, écrivez à {{contact_email}}.\n\nSi le bouton ne fonctionne pas, copiez cette adresse dans votre navigateur :\n{{checkin_link}}' },
+    ar: { subject: 'تذكير: يرجى تأكيد حضورك في {{call_title}}', heading: 'هل ستحضر؟', button: 'أكّد الآن',
+      body: 'مرحبًا {{applicant_name}}،\n\nلم نتوصل بعد بردك بخصوص «{{call_title}}» يوم {{event_date}} على الساعة {{event_time}} في {{venue}}.\n\nيرجى إخبارنا بحضورك بالضغط على الزر أدناه، حتى نستعد لاستقبالك.\n\nرمز QR الخاص بك أدناه. أظهره عند وصولك إلى الفندق.\n\nلأي سؤال، راسلنا على {{contact_email}}.\n\nإذا لم يعمل الزر، انسخ هذا العنوان في متصفحك:\n{{checkin_link}}' },
   },
   receipt: {
     en: V('We received your application: {{call_title}}', 'Dear {{applicant_name}},\n\nThank you for applying to “{{call_title}}”. We received your application on {{submitted_date}}.\n\nYour reference is {{reference}}. Please keep it for any question about your application.\n\nWe will contact you by email once the selection is complete. If you have a question, write to {{contact_email}}.'),
@@ -150,7 +181,7 @@ export async function effective(db: DB, callId: string | null, key: TextKey) {
 }
 export async function listTemplates(db: DB, callId: string | null) {
   if (callId && !uuid.safeParse(callId).success) throw new AppError(404, 'Call not found.');
-  return { variables: VARIABLES, templates: await Promise.all(TEXT_KEYS.map(async (k) => ({ ...(await effective(db, callId, k)), ...(k === UNFINISHED ? { variables: UNFINISHED_VARIABLES } : {}) }))) };
+  return { variables: VARIABLES, templates: await Promise.all(TEXT_KEYS.map(async (k) => ({ ...(await effective(db, callId, k)), ...(linkKey(k) ? { variables: LINK_KEYS[k].variables } : {}) }))) };
 }
 
 const variantSchema = z.object({ subject: z.string().trim().min(3).max(200).refine((v) => !/[\r\n]/.test(v), 'One line only.'), body: z.string().trim().min(10).max(10000) }).strict();
@@ -158,7 +189,8 @@ const line = (min: number, max: number) => z.string().trim().min(min).max(max).r
 const unfinishedSchema = variantSchema.extend({ heading: line(3, 120), button: line(2, 60) }).strict();
 export async function saveTemplate(db: DB, me: Me, callId: string | null, key: string, raw: unknown) {
   if (!isTextKey(key)) throw new AppError(404, 'Unknown template.');
-  const one = key === UNFINISHED ? unfinishedSchema : variantSchema, known = key === UNFINISHED ? UNFINISHED_VARIABLES : VARIABLES;
+  const lk = linkKey(key) ? LINK_KEYS[key] : null;
+  const one = lk ? unfinishedSchema : variantSchema, known = lk ? lk.variables : VARIABLES;
   if (callId && !uuid.safeParse(callId).success) throw new AppError(404, 'Call not found.');
   const b = z.object({ variants: z.object({ en: one, fr: one.optional(), ar: one.optional() }).strict(), rev: z.number().int().min(0) }).strict().safeParse(raw);
   if (!b.success) throw new AppError(422, b.error.issues[0]?.message ?? 'Check the template.', b.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })));
@@ -166,7 +198,7 @@ export async function saveTemplate(db: DB, me: Me, callId: string | null, key: s
   const bad = texts.flatMap((v) => [v.subject, v.body, v.heading ?? ''].flatMap((t) => unknownVariables(t, known)));
   if (bad.length) throw new AppError(422, `Unknown variable${bad.length > 1 ? 's' : ''}: ${[...new Set(bad)].map((x) => `{{${x}}}`).join(', ')}.`);
   // the personal link opens someone's saved answers: it stays out of subjects, which show in notifications and lists
-  if (texts.some((v) => /\{\{\s*continue_link\s*\}\}/.test(`${v.subject} ${v.heading ?? ''}`))) throw new AppError(422, 'Use {{continue_link}} in the message only, not in the subject or title.');
+  if (lk && texts.some((v) => new RegExp(`\\{\\{\\s*${lk.link}\\s*\\}\\}`).test(`${v.subject} ${v.heading ?? ''}`))) throw new AppError(422, `Use {{${lk.link}}} in the message only, not in the subject or title.`);
   if (texts.some((v) => /\{\{/.test(v.button ?? ''))) throw new AppError(422, 'The button text can’t contain variables.');
   const cur = await stored(db, callId, key);
   if ((cur?.rev ?? 0) !== b.data.rev) throw new AppError(409, 'Someone else saved this template after you opened it. Reload and try again.');

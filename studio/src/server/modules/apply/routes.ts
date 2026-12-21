@@ -27,6 +27,7 @@ import { callAnalytics, callAnswers, callCross, callFunnel, overviewTrends, prog
 import { filePath } from './files.ts';
 import * as REP from './report.ts';
 import * as FU from './followups.ts';
+import * as CI from './checkin.ts';
 import { previewLogo } from '../settings/routes.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { HTTPException } from 'hono/http-exception';
@@ -88,6 +89,32 @@ export function registerApplyRoutes(api: Hono<Env>) {
     return c.json({ ...p, html: p.html?.replace(/https?:\/\/[^"]*\/assets\/brand\/afcd-logo(-white)?\.png/g, (u, w) => (w ? logo.dark : logo.uri) || u) });
   });
   api.post('/apply/calls/:id/unfinished/remind', perm('apply.submission.read'), perm('apply.message'), async (c) => c.json(await FU.queueFollowups(c.var.db, c.var.cfg, actor(c), c.req.param('id'), await c.req.json().catch(() => ({})))));
+  // event check-in: the selected participants and guests, the check-in email 48 hours before, QR codes at the door (checkin.ts)
+  const jb = (c: { req: { json: () => Promise<unknown> } }) => c.req.json().catch(() => ({}));
+  api.get('/apply/calls/:id/checkin', perm('apply.submission.read'), async (c) => c.json(await CI.checkinView(c.var.db, c.var.cfg, c.req.param('id'))));
+  api.put('/apply/calls/:id/checkin/event', perm('apply.call.manage'), async (c) => c.json(await CI.saveEvent(c.var.db, actor(c), c.req.param('id'), await jb(c))));
+  api.post('/apply/calls/:id/checkin/links/:which', perm('apply.call.manage'), async (c) => c.json(await CI.newLink(c.var.db, actor(c), c.req.param('id'), c.req.param('which'))));
+  api.get('/apply/calls/:id/checkin/preview', perm('apply.submission.read'), async (c) => {
+    const p = await CI.previewEmail(c.var.db, c.var.cfg, c.req.param('id'), c.req.query('kind') ?? 'invite', c.req.query('lang'));
+    const logo = previewLogo(c.var.cfg.siteRoot);
+    // the QR picture in the preview is a sample (Studio's pages load no pictures from other addresses)
+    const sample = `data:image/svg+xml;base64,${Buffer.from(CI.qrSvg('https://example.org/checkin-preview', 6)).toString('base64')}`;
+    return c.json({ ...p, html: p.html?.replace(/https?:\/\/[^"]*\/assets\/brand\/afcd-logo(-white)?\.png/g, (u, w) => (w ? logo.dark : logo.uri) || u).replace(/https?:\/\/[^"]*\/checkin\/v1\/qr\/[^"]+\.png/g, sample) });
+  });
+  api.post('/apply/calls/:id/checkin/send', perm('apply.submission.read'), perm('apply.message'), async (c) => c.json(await CI.sendInvites(c.var.db, c.var.cfg, actor(c), c.req.param('id'), await jb(c))));
+  api.post('/apply/calls/:id/checkin/remind', perm('apply.submission.read'), perm('apply.message'), async (c) => c.json(await CI.sendReminders(c.var.db, c.var.cfg, actor(c), c.req.param('id'), await jb(c))));
+  api.post('/apply/calls/:id/checkin/guests', perm('apply.submission.manage'), async (c) => c.json(await CI.addGuest(c.var.db, actor(c), c.req.param('id'), await jb(c)), 201));
+  api.post('/apply/calls/:id/checkin/guests/decide', perm('apply.submission.manage'), async (c) => c.json(await CI.decideGuests(c.var.db, actor(c), c.req.param('id'), await jb(c))));
+  api.delete('/apply/calls/:id/checkin/guests/:gid', perm('apply.submission.manage'), async (c) => c.json(await CI.removeGuest(c.var.db, actor(c), c.req.param('id'), c.req.param('gid'))));
+  api.post('/apply/calls/:id/checkin/scan', perm('apply.submission.read'), async (c) => c.json(await CI.scan(c.var.db, actor(c), c.req.param('id'), await jb(c))));
+  api.put('/apply/calls/:id/checkin/people/:pid', perm('apply.submission.read'), async (c) => c.json(await CI.setArrived(c.var.db, actor(c), c.req.param('id'), c.req.param('pid'), await jb(c))));
+  api.post('/apply/calls/:id/checkin/export', perm('apply.submission.read'), perm('apply.export'), async (c) => {
+    const b = await jb(c) as { which?: string };
+    const x = await CI.exportList(c.var.db, actor(c), c.req.param('id'), b.which ?? 'all');
+    c.header('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); c.header('Cache-Control', 'private, no-store'); c.header('X-Content-Type-Options', 'nosniff');
+    c.header('Content-Disposition', `attachment; filename="${x.name.replace(/[^\w.-]/g, '_')}"`);
+    return c.body(new Uint8Array(x.bytes));
+  });
   // Excel export of chosen applications: needs both reading applications and exporting; recorded in the audit log
   api.post('/apply/submissions/export.xlsx', perm('apply.submission.read'), perm('apply.export'), async (c) => {
     const x = await EX.exportApplicants(c.var.db, actor(c), await c.req.json().catch(() => ({})));

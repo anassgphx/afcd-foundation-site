@@ -1193,6 +1193,61 @@ export const applyFollowups = pgTable('apply_followups', {
   sentAt: timestamp('sent_at', { withTimezone: true }),
 }, (t) => [index('apply_followups_status_idx').on(t.status)]);
 
+// ---------------------------------------------------------------- AFCD Apply: event check-in (0053)
+/** The event the selected people of a call attend: day and start time (in the call's time zone), the hotel or venue, and
+ *  the guest list settings. One row per call, only once staff set it up (modules/apply/checkin.ts). The keys open the
+ *  guest registration page and the self check-in page at the venue; making a new one stops the old link working. */
+export const applyEvents = pgTable('apply_events', {
+  callId: uuid('call_id').primaryKey().references(() => applyCalls.id, { onDelete: 'cascade' }),
+  date: text('date').notNull(),                                    // YYYY-MM-DD
+  time: text('time').notNull(),                                    // HH:MM, the call's time zone
+  venue: text('venue').notNull().default(''),
+  address: text('address').notNull().default(''),
+  mapUrl: text('map_url').notNull().default(''),
+  autoSend: boolean('auto_send').notNull().default(true),          // the check-in email goes out by itself 48 hours before
+  guestsOpen: boolean('guests_open').notNull().default(false),
+  guestsApprove: boolean('guests_approve').notNull().default(true), // staff approve each guest before they get a QR code
+  guestsLimit: integer('guests_limit'),
+  guestKey: text('guest_key').notNull(),
+  selfCheckIn: boolean('self_check_in').notNull().default(false),
+  venueKey: text('venue_key').notNull(),
+  updatedBy: uuid('updated_by').references(() => users.id, { onDelete: 'set null' }),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [uniqueIndex('apply_events_guest_key_uq').on(t.guestKey), uniqueIndex('apply_events_venue_key_uq').on(t.venueKey)]);
+
+/** Everyone expected at the event: the selected participants (from their application, name and email copied when the
+ *  check-in starts) and the guests (who registered with the guest link or were added by staff). The token is the
+ *  person's link and QR code. `mail` is the email waiting to go out (invite | reminder); invitedAt/remindedAt say what
+ *  was sent, so each goes once. */
+export const applyAttendees = pgTable('apply_attendees', {
+  id: id(),
+  callId: uuid('call_id').notNull().references(() => applyCalls.id, { onDelete: 'cascade' }),
+  kind: text('kind').notNull(),                                    // participant | guest
+  submissionId: uuid('submission_id').references(() => applySubmissions.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
+  email: text('email').notNull(),                                  // lower case
+  phone: text('phone').notNull().default(''),
+  organization: text('organization').notNull().default(''),
+  lang: text('lang').notNull().default('en'),
+  approval: text('approval').notNull().default('approved'),        // pending | approved | declined (guests only)
+  token: text('token').notNull(),
+  rsvp: text('rsvp').notNull().default('pending'),                 // pending | coming | not_coming
+  rsvpAt: timestamp('rsvp_at', { withTimezone: true }),
+  arrival: text('arrival').notNull().default(''),                  // HH:MM they expect to arrive, optional
+  mail: text('mail'),                                              // invite | reminder, waiting to be sent
+  mailAttempts: integer('mail_attempts').notNull().default(0),
+  mailTriedAt: timestamp('mail_tried_at', { withTimezone: true }),
+  mailFailed: boolean('mail_failed').notNull().default(false),
+  invitedAt: timestamp('invited_at', { withTimezone: true }),
+  remindedAt: timestamp('reminded_at', { withTimezone: true }),
+  checkedInAt: timestamp('checked_in_at', { withTimezone: true }),
+  checkedInBy: uuid('checked_in_by').references(() => users.id, { onDelete: 'set null' }),
+  checkInVia: text('check_in_via'),                                // scan | list | self
+  addedBy: uuid('added_by').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: createdAt(),
+}, (t) => [uniqueIndex('apply_attendees_token_uq').on(t.token), uniqueIndex('apply_attendees_email_uq').on(t.callId, t.email),
+  uniqueIndex('apply_attendees_submission_uq').on(t.submissionId), index('apply_attendees_mail_idx').on(t.mail)]);
+
 // ---------------------------------------------------------------- AFCD Apply: submitted applications (0030)
 // One row per application, written in a single transaction when the applicant submits: the exact form version, the
 // answers the server validated (hidden answers dropped, calculations recomputed), consent texts and times, and the

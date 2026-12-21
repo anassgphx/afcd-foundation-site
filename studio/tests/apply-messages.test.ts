@@ -162,7 +162,7 @@ describe('apply communications', () => {
     await smtpOn();
     const sids = await Promise.all([await apply(8), await apply(9, {}, 'fr'), await apply(10)].map(async (r) => (await subOf(r)).id));
     const tpl = (await mgr.get('/apply/email-templates?call=' + callId)).body.templates as { key: string; group: string; stage: string | null }[];
-    expect(tpl.map((t) => t.key)).toEqual(['unfinished', 'receipt', 'stage_eligibility_review', 'missing_documents', 'stage_under_evaluation', 'stage_shortlisted', 'stage_interview', 'reminder', 'stage_withdrawn', 'decision_selected', 'decision_waitlisted', 'decision_not_selected']);
+    expect(tpl.map((t) => t.key)).toEqual(['unfinished', 'receipt', 'stage_eligibility_review', 'missing_documents', 'stage_under_evaluation', 'stage_shortlisted', 'stage_interview', 'reminder', 'stage_withdrawn', 'decision_selected', 'decision_waitlisted', 'decision_not_selected', 'checkin_invite', 'checkin_reminder']);
     expect(tpl.find((t) => t.key === 'stage_interview')).toMatchObject({ group: 'review', stage: 'interview' });
     for (const id of sids.slice(0, 2)) await mgr.post(`/apply/submissions/${id}/status`, { to: 'under_evaluation' });
     const send = (ids: string[], confirm = ids.length, key = 'stage_under_evaluation') => mgr.post('/apply/messages/stage', { callId, key, submissionIds: ids, confirm });

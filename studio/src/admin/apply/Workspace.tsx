@@ -9,6 +9,7 @@ import { CallFormBuilder } from './Forms.tsx';
 import { CallApplicants, STAGES, stageCount } from './Applicants.tsx';
 import { CallAnalytics } from './Analytics.tsx';
 import { CallParticipants } from './Participants.tsx';
+import { CallCheckIn } from './CheckIn.tsx';
 import { CallReviews } from './Evaluation.tsx';
 import { CallEmails } from './Communications.tsx';
 import './workspace.css';
@@ -64,7 +65,7 @@ function Framed({ id, tab }: { id: string; tab: Exclude<CallTab, 'details' | 'fo
   if (!c) return <Loading />;
   return <div className="cw-root">
     <CallHeader c={c} tab={tab} onChanged={load} />
-    {tab === 'overview' ? <CallOverview c={c} /> : tab === 'applicants' ? <CallApplicants callId={id} /> : tab === 'analytics' ? <CallAnalytics call={c} /> : tab === 'participants' ? <CallParticipants callId={id} /> : tab === 'reviews' ? <CallReviews callId={id} /> : <CallEmails callId={id} />}
+    {tab === 'overview' ? <CallOverview c={c} /> : tab === 'applicants' ? <CallApplicants callId={id} /> : tab === 'analytics' ? <CallAnalytics call={c} /> : tab === 'participants' ? <CallParticipants callId={id} /> : tab === 'reviews' ? <CallReviews callId={id} /> : tab === 'checkin' ? <CallCheckIn callId={id} /> : <CallEmails callId={id} />}
   </div>;
 }
 

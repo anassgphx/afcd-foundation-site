@@ -252,7 +252,9 @@ function Send({ callId }: { callId: string }) {
 const GROUPS: [string, string, string][] = [['unfinished', 'Before applying', 'Sent only when someone presses Remind in Applicants → Unfinished. The button with the person’s own link is always added.'],
   ['received', '1 · Application received', 'Sent automatically after each application when receipts are on (Send tab).'],
   ['review', '2 · During the review', 'Stage emails, sent from the Send tab to the applications at that stage.'],
-  ['decision', '3 · Decision', 'Sent from the Send tab once a decision is approved.']];
+  ['decision', '3 · Decision', 'Sent from the Send tab once a decision is approved.'],
+  ['event', '4 · Event check-in', 'Sent from the call’s Check-in tab: automatically 48 hours before the event, and as a reminder when someone presses Remind. The button with the person’s own check-in link and their QR code are always added.']];
+const LINK_VAR: Record<string, string> = { unfinished: 'continue_link', checkin_invite: 'checkin_link', checkin_reminder: 'checkin_link' };
 type Tpl = { key: string; label: string; group?: string; stage?: string | null; variants: Record<'en' | 'fr' | 'ar', { subject: string; body: string; heading?: string; button?: string }>; variables?: Record<string, string>; source: string; rev: number; defaultRev: number };
 const UNF_FIELDS: ['subject' | 'heading' | 'body' | 'button', string, number][] = [['subject', 'Subject', 200], ['heading', 'Title', 120], ['body', 'Message', 10000], ['button', 'Button', 60]];
 function Templates({ callId, defaultOnly }: { callId: string; defaultOnly?: boolean }) {
@@ -274,9 +276,9 @@ function Templates({ callId, defaultOnly }: { callId: string; defaultOnly?: bool
       setBusy(true);
       try { await put(`/apply/email-templates/${edit.key}${q}`, { variants: edit.variants, rev: scope === 'call' ? (edit.source === 'call' ? edit.rev : 0) : edit.defaultRev }); toast('Template saved.'); setEdit(null); await load(); }
       catch (e) { toast(errText(e), true); } finally { setBusy(false); } }}>Save</button></>}>
-      <div className="modal-b stack"><small className="muted">Variables: {Object.keys(edit.variables ?? data.variables).map((v) => `{{${v}}}`).join(' ')}. They are filled in as plain text.{edit.key === 'unfinished' && ' Use {{continue_link}} in the message only.'}</small>
+      <div className="modal-b stack"><small className="muted">Variables: {Object.keys(edit.variables ?? data.variables).map((v) => `{{${v}}}`).join(' ')}. They are filled in as plain text.{LINK_VAR[edit.key] && ` Use {{${LINK_VAR[edit.key]}}} in the message only.`}</small>
         {(['en', 'fr', 'ar'] as const).map((l) => <div key={l} className="cm-box" dir={l === 'ar' ? 'rtl' : undefined}><b>{l === 'en' ? 'English' : l === 'fr' ? 'Français' : 'العربية'}</b>
-          {edit.key === 'unfinished' ? UNF_FIELDS.map(([k, label, max]) => <label key={k} className="field"><span>{label}</span>{k === 'body'
+          {LINK_VAR[edit.key] ? UNF_FIELDS.map(([k, label, max]) => <label key={k} className="field"><span>{label}</span>{k === 'body'
             ? <textarea className="textarea" rows={9} maxLength={max} value={edit.variants[l].body} onChange={(e) => setEdit({ ...edit, variants: { ...edit.variants, [l]: { ...edit.variants[l], body: e.target.value } } })} aria-label={`${label} (${l})`} />
             : <input className="input" maxLength={max} value={edit.variants[l][k] ?? ''} onChange={(e) => setEdit({ ...edit, variants: { ...edit.variants, [l]: { ...edit.variants[l], [k]: e.target.value } } })} aria-label={`${label} (${l})`} />}</label>) : <>
           <input className="input" maxLength={200} value={edit.variants[l]?.subject ?? ''} onChange={(e) => setEdit({ ...edit, variants: { ...edit.variants, [l]: { ...edit.variants[l], subject: e.target.value } } })} aria-label={`Subject (${l})`} />

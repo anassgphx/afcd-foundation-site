@@ -24,6 +24,8 @@ export type EmailContent = {
   heading?: string; preheader?: string;
   button?: { label: string; url: string } | null;
   details?: { title?: string; rows: { label: string; value: string }[] } | null;
+  /** a picture after the button, such as a personal QR code (an https address; email apps block data: images) */
+  image?: { url: string; alt: string; width: number; caption?: string } | null;
   signature?: string;                                      // already filled in; plain text
   lang?: Lang;                                             // html lang; 'ar' is laid out right to left
   unsubscribe?: { url: string; text: string; label: string } | null;   // mailing list: footer line with the person's own link
@@ -230,6 +232,8 @@ export function renderEmail(c: EmailContent, b: Brand, d: Design): { html: strin
 
   const button = btnUrl ? `<table role="presentation" class="e-btnt" cellpadding="0" cellspacing="0" border="0" style="margin:10px 0 28px"><tr><td class="e-btn" align="center" bgcolor="${INK}" style="border-radius:10px;background:${INK};mso-padding-alt:14px 28px"><a href="${esc(btnUrl)}" target="_blank" style="display:inline-block;padding:14px 28px;font-family:${font};font-size:15px;font-weight:600;line-height:20px;color:#FFFFFF;text-decoration:none;border-radius:10px">${esc(c.button!.label)}&nbsp;&nbsp;${rtl ? '&larr;' : '&rarr;'}</a></td></tr></table>` : '';
 
+  const imgUrl = c.image ? safeUrl(c.image.url) : '';
+  const picture = imgUrl ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 28px"><tr><td align="center" style="padding:16px;background:#FFFFFF;border:1px solid ${LINE};border-radius:12px"><img src="${esc(imgUrl)}" width="${c.image!.width}" height="${c.image!.width}" alt="${esc(c.image!.alt)}" style="display:block;border:0;outline:none;width:${c.image!.width}px;height:${c.image!.width}px">${c.image!.caption ? `<p class="e-mu" style="margin:10px 0 0;font-family:${font};font-size:12px;line-height:16px;color:${MUTED};text-align:center">${esc(c.image!.caption)}</p>` : ''}</td></tr></table>` : '';
   const details = rows.length || c.details?.title?.trim() ? `<table role="presentation" class="e-panel" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:6px 0 28px;background:${PANEL};border:1px solid ${LINE};border-radius:12px"><tr><td style="padding:20px 22px 12px">
 ${c.details?.title?.trim() ? `<p class="e-mu" style="margin:0 0 14px;font-size:12px;line-height:16px;font-weight:600;letter-spacing:${rtl ? '0' : '0.06em'};text-transform:uppercase;color:${MUTED}">${esc(c.details.title.trim())}</p>` : ''}
 ${rows.length ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${rows.map((r) => r.label.trim()
@@ -288,6 +292,7 @@ ${preheader ? `<div style="display:none;font-size:1px;line-height:1px;max-height
 ${c.heading?.trim() ? `<h1 class="e-ink e-h1" style="margin:0 0 20px;font-family:${font};font-size:24px;line-height:31px;font-weight:700;letter-spacing:${rtl ? '0' : '-0.02em'};color:${INK}">${esc(c.heading.trim())}</h1>` : ''}
 ${bodyHtml(parts.filter((p) => p.kind !== 'quote'), start, rtl)}
 ${button}
+${picture}
 ${details}
 ${signature}
 ${bodyHtml(parts.filter((p) => p.kind === 'quote'), start, rtl)}

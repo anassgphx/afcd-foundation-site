@@ -65,7 +65,7 @@ export const ROLE_DESCRIPTIONS: Record<Role, string> = {
   content_reviewer: 'Reviews and approves content and calls for applications before they go live.',
   media_manager: 'Uploads, edits and removes images and files in the media library.',
   seo_manager: 'Works on search: page titles, descriptions, redirects and SEO settings.',
-  read_only: 'Can look around Studio without changing anything.',
+  read_only: 'Can look around Studio without changing anything, apart from scoring applications assigned to them.',
   application_manager: 'Runs calls for applications: forms, applicants, reviews, decisions and emails to applicants.',
   application_reviewer: 'Scores only the applications assigned to them.',
   application_viewer: 'Sees calls, applications, the applications table and analytics. Cannot change, export or email anything.',
@@ -73,7 +73,7 @@ export const ROLE_DESCRIPTIONS: Record<Role, string> = {
 
 const READ: Permission[] = ['dashboard.read', 'project.read', 'media.read', 'page.read', 'news.read', 'partner.read', 'pillar.read', 'about.read', 'team.read', 'event.read', 'opportunity.read', 'publication.read', 'seo.read', 'translation.read'];
 
-export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
+const BASE: Record<Role, readonly Permission[]> = {
   super_admin: PERMISSIONS,
   website_admin: PERMISSIONS.filter((p) => p !== 'users.manage'),
   content_editor: [...READ, 'project.create', 'project.update', 'project.seo', 'media.upload', 'media.update', 'page.create', 'page.update', 'news.create', 'news.update', 'partner.create', 'partner.update', 'pillar.create', 'pillar.update', 'about.update', 'team.create', 'team.update', 'event.create', 'event.update', 'opportunity.create', 'opportunity.update', 'publication.create', 'publication.update', 'seo.update', 'translation.update'],
@@ -88,6 +88,12 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   // reads applicants' answers and documents; changing, exporting and emailing stay with the manager
   application_viewer: ['dashboard.read', 'apply.read', 'apply.submission.read'],
 };
+
+// Anyone with a Studio account can be asked to review applications: a manager assigns them some, and they see and score
+// only those (My reviews). Nothing else about calls or applicants comes with it.
+export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = Object.fromEntries(
+  ROLES.map((r) => [r, BASE[r].includes('apply.review') ? BASE[r] : [...BASE[r], 'apply.review']]),
+) as Record<Role, readonly Permission[]>;
 
 export function can(role: Role, perm: Permission): boolean {
   return ROLE_PERMISSIONS[role]?.includes(perm) ?? false;

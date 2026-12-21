@@ -38,7 +38,8 @@ describe('evaluation', () => {
   beforeEach(async () => {
     h = await makeApp();
     for (const [e, r] of [['mgr@afcd.test', 'application_manager'], ['mgr2@afcd.test', 'application_manager'], ['rev@afcd.test', 'content_reviewer'], ['r1@afcd.test', 'application_reviewer'],
-      ['r2@afcd.test', 'application_reviewer'], ['ed@afcd.test', 'content_editor']] as const) await addUser(h.db, e, r);
+      ['r2@afcd.test', 'application_reviewer'], ['ed@afcd.test', 'content_editor'], ['ro@afcd.test', 'read_only'], ['gone@afcd.test', 'content_editor']] as const) await addUser(h.db, e, r);
+    await h.db.update(users).set({ active: false }).where(eq(users.email, 'gone@afcd.test'));
     ids = Object.fromEntries((await h.db.select().from(users)).map((u) => [u.email, u.id]));
     mgr = await client(h.app, 'mgr@afcd.test');
     const rv = await client(h.app, 'rev@afcd.test');
@@ -63,7 +64,7 @@ describe('evaluation', () => {
     expect((await mgr.put(`/apply/calls/${callId}/rubric`, { criteria: RUBRIC, settings: { mode: 'double', reviewersPerApplication: 2, blind: true, disagreementPoints: 20 }, rev: 0 })).body.rev).toBe(1);
     expect((await mgr.post(`/apply/calls/${callId}/assignments`, { submissionIds: subs, reviewerIds: [ids['r1@afcd.test']] })).status).toBe(409);   // not published
     expect((await mgr.post(`/apply/calls/${callId}/rubric/publish`)).body.version).toBe(1);
-    expect((await mgr.post(`/apply/calls/${callId}/assignments`, { submissionIds: subs, reviewerIds: [ids['ed@afcd.test']] })).status).toBe(422);  // cannot review
+    expect((await mgr.post(`/apply/calls/${callId}/assignments`, { submissionIds: subs, reviewerIds: [ids['gone@afcd.test']] })).status).toBe(422);  // a deactivated account cannot review
     const a = await mgr.post(`/apply/calls/${callId}/assignments`, { submissionIds: subs, reviewerIds: [ids['r1@afcd.test'], ids['r2@afcd.test']] });
     expect(a.body).toEqual({ created: 6, notEnoughReviewers: 0 });
     expect((await mgr.post(`/apply/calls/${callId}/assignments`, { submissionIds: subs, reviewerIds: [ids['r1@afcd.test'], ids['r2@afcd.test']] })).body.created).toBe(0);   // idempotent
@@ -98,6 +99,28 @@ describe('evaluation', () => {
     expect((await r2.post(`/apply/reviews/${c}/coi`, { hasConflict: true })).status).toBe(422);    // needs a note
     expect((await r2.post(`/apply/reviews/${c}/coi`, { hasConflict: true, note: 'Applicant is my cousin' })).body.status).toBe('conflict');
     expect((await r2.get(`/apply/reviews/${c}`)).body.application).toBeNull();
+  });
+
+  it('lets anyone with a Studio account review what is assigned to them, and nothing more', async () => {
+    await mgr.put(`/apply/calls/${callId}/rubric`, { criteria: RUBRIC, settings: { mode: 'double', reviewersPerApplication: 2, blind: true, disagreementPoints: 20 }, rev: 0 });
+    await mgr.post(`/apply/calls/${callId}/rubric/publish`);
+    // every active account is offered to managers, whatever its role; a deactivated one is not
+    const pool = ((await mgr.get(`/apply/reviewers?call=${callId}`)).body as { email: string }[]).map((u) => u.email);
+    expect(pool).toEqual(expect.arrayContaining(['ed@afcd.test', 'ro@afcd.test', 'r1@afcd.test']));
+    expect(pool).not.toContain('gone@afcd.test');
+    expect((await mgr.post(`/apply/calls/${callId}/assignments`, { submissionIds: [subs[0]], reviewerIds: [ids['ed@afcd.test'], ids['r1@afcd.test']] })).body.created).toBe(2);
+    const ed = await client(h!.app, 'ed@afcd.test'), r1 = await client(h!.app, 'r1@afcd.test');
+    const mine = (await ed.get('/apply/my-reviews')).body as { id: string }[];
+    expect(mine).toHaveLength(1);
+    expect((await ed.get(`/apply/reviews/${mine[0].id}`)).status).toBe(200);
+    // no calls, no applications list, no one else's review
+    expect((await ed.get('/apply/calls')).status).toBe(403);
+    expect((await ed.get('/apply/submissions')).status).toBe(403);
+    expect((await ed.get(`/apply/submissions/${subs[0]}`)).status).toBe(403);
+    const other = ((await r1.get('/apply/my-reviews')).body as { id: string }[])[0].id;
+    expect([403, 404]).toContain((await ed.get(`/apply/reviews/${other}`)).status);
+    // and a read-only account with nothing assigned sees an empty list
+    expect((await (await client(h!.app, 'ro@afcd.test')).get('/apply/my-reviews')).body).toEqual([]);
   });
 
   it('locks final reviews, computes scores on the server and flags disagreement', async () => {

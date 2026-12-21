@@ -126,7 +126,7 @@ describe('apply: review fixes', () => {
   }
   const assign = (sub: string, who: string[]) => mgr.post(`/apply/calls/${id}/assignments`, { submissionIds: [sub], reviewerIds: who.map((w) => ids[w]) });
 
-  it('hides names and file names from blind reviewers, whatever the question is called', async () => {
+  it('shows reviewers names and files, even under a rubric published as blind', async () => {
     await rubric(); const s = await apply('a@example.org');
     const [v] = await h!.db.select().from(applyFormVersions).where(eq(applyFormVersions.id, s.versionId));
     const def = structuredClone(v.definition) as any;
@@ -137,7 +137,8 @@ describe('apply: review fixes', () => {
     const r1 = await client(h!.app, 'r1@afcd.test'); const a = (await r1.get('/apply/my-reviews')).body[0].id;
     await r1.post(`/apply/reviews/${a}/coi`, { hasConflict: false });
     const view = (await r1.get(`/apply/reviews/${a}`)).body;
-    expect(JSON.stringify(view)).not.toContain('Secret'); expect(view.application.answers.motivation).toBeTruthy();
+    expect(view.application.answers.q_who).toBe('Secret Person'); expect(view.application.answers.q_marked).toBe('Secret Person');
+    expect(JSON.stringify(view.application.answers.cv)).toContain('CV_Secret_Person.pdf'); expect(view.application.answers.motivation).toBeTruthy();
   });
 
   it('keeps a declared conflict: it cannot be removed, and that reviewer is not chosen again', async () => {

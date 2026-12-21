@@ -70,7 +70,7 @@ describe('evaluation', () => {
     expect((await mgr.post(`/apply/calls/${callId}/assignments`, { submissionIds: subs, reviewerIds: [ids['r1@afcd.test'], ids['r2@afcd.test']] })).body.created).toBe(0);   // idempotent
   }
 
-  it('assigns reviewers, who see only their own work, blind, after declaring conflicts', async () => {
+  it('assigns reviewers, who see only their own work, in full, after declaring conflicts', async () => {
     await setup();
     expect((await h!.db.select().from(applySubmissions)).every((s) => s.status === 'under_evaluation')).toBe(true);
     const r1 = await client(h!.app, 'r1@afcd.test'), r2 = await client(h!.app, 'r2@afcd.test');
@@ -88,12 +88,14 @@ describe('evaluation', () => {
     expect((await r1.post(`/apply/reviews/${a}/coi`, { hasConflict: false })).body.status).toBe('in_progress');
     expect((await r1.post(`/apply/reviews/${a}/coi`, { hasConflict: true, note: 'changed my mind' })).status).toBe(409);
     const v = (await r1.get(`/apply/reviews/${a}`)).body;
-    expect(v.application.answers).not.toHaveProperty('email');
-    expect(v.application.answers).not.toHaveProperty('full_name');
-    expect(v.application.applicantName).toBeNull();
-    expect(v.application.reference).toMatch(/^Application \d{4}$/);
+    // the whole application, even though this rubric was published with the old blind setting on
+    expect(v.application.answers).toHaveProperty('email');
+    expect(v.application.answers).toHaveProperty('full_name');
+    expect(v.application.applicantName).toBeTruthy();
+    expect(v.application.reference).toMatch(/^AFCD-/);
     expect(v.application.answers.motivation).toBeTruthy();
-    expect(v.application.files).toBeNull();
+    expect(v.application.hidden).toEqual([]);
+    expect(Array.isArray(v.application.files)).toBe(true);
     // a conflict closes the assignment for that reviewer
     const c = (await r2.get('/apply/my-reviews')).body[0].id;
     expect((await r2.post(`/apply/reviews/${c}/coi`, { hasConflict: true })).status).toBe(422);    // needs a note

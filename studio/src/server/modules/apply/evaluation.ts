@@ -1,5 +1,5 @@
 // AFCD Apply evaluation: rubric (working copy + immutable versions), reviewer assignments, conflict-of-interest
-// declarations, blind mode, draft and final reviews, and scores. Reviewers reach ONLY their own assignments (every query
+// declarations, draft and final reviews, and scores. Reviewers reach ONLY their own assignments (every query
 // filters on reviewer = me); a final review is locked; scores are integers computed on the server from the rubric
 // version the assignment uses, so the same review always gives the same score.
 import { and, asc, count, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
@@ -10,9 +10,8 @@ import { applyAssignments, applyCalls, applyFiles, applyFormVersions, applyRevie
 import { AppError } from '../../http.ts';
 import { audit, type Actor } from '../../audit.ts';
 import { can, type Role } from '../../rbac.ts';
-import { allFields, applicantField, type FormDef } from './engine.ts';
+import { type FormDef } from './engine.ts';
 import { callScope, within } from './access.ts';
-import { isPersonal } from './personal.ts';
 
 type Me = NonNullable<Actor>;
 const uuid = z.string().uuid();
@@ -55,7 +54,7 @@ const settingsSchema = z.object({
   if (need && s.reviewersPerApplication !== need) ctx.addIssue({ code: 'custom', path: ['reviewersPerApplication'], message: `${s.mode === 'single' ? 'One reviewer' : 'Two reviewers'} per application in this mode.` });
   if (!need && s.reviewersPerApplication < 2) ctx.addIssue({ code: 'custom', path: ['reviewersPerApplication'], message: 'A committee, panel or consensus needs at least 2 reviewers.' });
 });
-const DEFAULT_SETTINGS: RubricSettings = { mode: 'double', reviewersPerApplication: 2, blind: true, disagreementPoints: 20 };
+const DEFAULT_SETTINGS: RubricSettings = { mode: 'double', reviewersPerApplication: 2, blind: false, disagreementPoints: 20 };
 const DEFAULT_CRITERIA: RubricCriterion[] = [
   { id: 'motivation', label: 'Motivation and commitment', weight: 30, min: 1, max: 5, commentRequired: true },
   { id: 'relevance', label: 'Relevance of experience', weight: 30, min: 1, max: 5 },
@@ -229,13 +228,6 @@ export async function declare(db: DB, me: Me, assignmentId: string, raw: unknown
   return { status: b.data.hasConflict ? 'conflict' : 'in_progress' };
 }
 
-/** Fields hidden in blind mode: contact details, names (by marking, ID or wording, as personal.ts decides), anything the
- *  form marks sensitive, and files: the answer to a file question holds the file's name, which often is the person's. */
-function blindFields(def: FormDef) {
-  const name = applicantField(def, 'name')?.id;
-  return new Set(allFields(def).filter((f) => f.private || f.id === name || isPersonal(f, def) || ['email', 'phone', 'url', 'file'].includes(f.type) || /(^|_)(name|full_name|contact_name|surname|first_name|last_name)$/.test(f.id)).map((f) => f.id));
-}
-
 export async function reviewView(db: DB, me: Me, assignmentId: string) {
   const a = await mine(db, me, assignmentId);
   const [v] = await db.select().from(applyRubricVersions).where(eq(applyRubricVersions.id, a.rubricVersionId));
@@ -246,11 +238,11 @@ export async function reviewView(db: DB, me: Me, assignmentId: string) {
   if (!a.coi || a.coi.hasConflict) return { ...base, application: null };   // nothing about the applicant before the declaration
   const [fv] = await db.select().from(applyFormVersions).where(eq(applyFormVersions.id, s.versionId));
   const def = fv.definition as unknown as FormDef;
-  const hide = v.settings.blind ? blindFields(def) : new Set<string>();
-  const answers = Object.fromEntries(Object.entries(s.answers).filter(([k]) => !hide.has(k)));
-  return { ...base, application: { reference: v.settings.blind ? `Application ${s.reference.slice(-4)}` : s.reference, applicantName: v.settings.blind ? null : s.applicantName,
-    eligibility: s.eligibility, formVersion: fv.number, definition: def, answers, hidden: [...hide],
-    files: v.settings.blind ? null : await db.select({ id: applyFiles.id, fieldId: applyFiles.fieldId, name: applyFiles.originalName, bytes: applyFiles.bytes }).from(applyFiles).where(eq(applyFiles.submissionId, s.id)) } };
+  // Reviewers see the whole application: every Studio user already sees applicants' names and details in Applicants, so
+  // hiding them here would protect nothing. The old blind setting stays stored on rubric versions but no longer hides anything.
+  return { ...base, application: { reference: s.reference, applicantName: s.applicantName,
+    eligibility: s.eligibility, formVersion: fv.number, definition: def, answers: s.answers, hidden: [] as string[],
+    files: await db.select({ id: applyFiles.id, fieldId: applyFiles.fieldId, name: applyFiles.originalName, bytes: applyFiles.bytes }).from(applyFiles).where(eq(applyFiles.submissionId, s.id)) } };
 }
 
 const draftSchema = z.object({ scores: z.record(z.string().regex(ID), z.number().int()), comments: z.record(z.string().regex(ID), z.string().max(3000)), overallComment: z.string().max(5000), recommendation: z.enum(['yes', 'maybe', 'no']).nullable(), rev: z.number().int().min(0) }).strict();
@@ -331,13 +323,10 @@ export async function workloadSummary(db: DB, calls: string[] | null = null) {
   return { pending: list.reduce((s, w) => s + w.pending, 0), reviewers: list };
 }
 
-/** A file of an application, for its reviewer: only after declaring no conflict, and never in blind mode (CVs and
- *  letters name the applicant). Recorded like staff downloads. */
+/** A file of an application, for its reviewer: only after declaring no conflict. Recorded like staff downloads. */
 export async function reviewerFile(db: DB, me: Me, assignmentId: string, fileId: string) {
   const a = await mine(db, me, assignmentId);
   if (!a.coi || a.coi.hasConflict) throw new AppError(404, 'File not found.');
-  const [v] = await db.select().from(applyRubricVersions).where(eq(applyRubricVersions.id, a.rubricVersionId));
-  if (v.settings.blind) throw new AppError(409, 'Files are hidden in blind review.');
   if (!uuid.safeParse(fileId).success) throw new AppError(404, 'File not found.');
   const [f] = await db.select().from(applyFiles).where(and(eq(applyFiles.id, fileId), eq(applyFiles.submissionId, a.submissionId)));
   if (!f) throw new AppError(404, 'File not found.');

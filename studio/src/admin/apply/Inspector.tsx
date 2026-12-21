@@ -125,7 +125,7 @@ export function FieldInspector({ d, f, change, locked, kept, onSelect, onDelete 
           for (const p of dd.pages) for (const x of p.fields) { if (x.id === f.id) { if (role) x.applicant = role; else delete x.applicant; } else if (role && x.applicant === role) delete x.applicant; }
         })}><option value="">Nothing in particular</option>{(Object.entries(APPLICANT_ROLES) as [ApplicantRole, { label: string; types: string[] }][]).filter(([, r]) => r.types.includes(f.type)).map(([k, r]) => <option key={k} value={k}>{r.label}</option>)}</select>
         <small className="muted">Used for the applicants list, search, emails and corrections. Older forms are matched by question ID.</small></label>}
-      <Check label="Sensitive answer" checked={!!f.private} onChange={(v) => up((x) => { if (v) x.private = true; else delete x.private; })} hint="Hidden from reviewers in blind mode and left out of exports unless chosen." />
+      <Check label="Sensitive answer" checked={!!f.private} onChange={(v) => up((x) => { if (v) x.private = true; else delete x.private; })} hint="Left out of exports unless chosen." />
       {f.type === 'calculated' && <CalcEditor d={d} f={f} cfg={cfg} />}
     </div>}
   </div>;

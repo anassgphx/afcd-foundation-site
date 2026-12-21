@@ -1,5 +1,5 @@
 // AFCD Apply → reviews. Managers: rubric (criteria, weights, scales, mode, blind), assignments and progress in each
-// call's Reviews tab. Reviewers: their own assignments only, a conflict-of-interest declaration first, then a blind view of the
+// call's Reviews tab. Reviewers: their own assignments only, a conflict-of-interest declaration first, then the full view of the
 // application and the scoring form (draft, then final and locked).
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, post, put, ApiError } from '../api.ts';
@@ -67,7 +67,6 @@ export function MyReviewsPage() {
   useEffect(() => { api<Mine[]>('/apply/my-reviews').then(setRows).catch(() => setRows([])); api<MyRubric[]>('/apply/my-reviews/rubrics').then(setRubrics).catch(() => {}); }, []);
   const p = reviewProgress(rows ?? []);
   const open = (rows ?? []).filter((r) => !isDone(r)); const done = (rows ?? []).filter(isDone);
-  const blind = rubrics.some((r) => r.blind);
   const pct = p.total ? Math.round((p.done / p.total) * 100) : 0;
   const conflictNote = <section className="card mr-side"><h2>Know this applicant?</h2><p>If you recognise someone, declare a conflict when the application opens. It goes to another reviewer and nobody sees why.</p></section>;
   return <div className="mr2">
@@ -78,7 +77,7 @@ export function MyReviewsPage() {
         <section className="card mr2-prog">
           <div className="mr2-ring" style={{ '--p': pct } as React.CSSProperties} role="img" aria-label={`${p.done} of ${p.total} reviews finished`}><span><b>{p.done}</b>/{p.total}</span></div>
           <div className="mr2-pt"><b>{p.left ? `${p.left} review${p.left === 1 ? '' : 's'} left${p.oneCall ? ` for ${p.oneCall}` : ''}` : 'All your reviews are finished'}</b>
-            <small>{blind ? 'Blind review: names and contact details are hidden' : 'Scores are saved as you go; a review is locked once final'}</small></div>
+            <small>Scores are saved as you go; a review is locked once final</small></div>
           <dl className="mr2-counts"><div><dd>{p.notStarted}</dd><dt>Not started</dt></div><div><dd>{p.started}</dd><dt>In progress</dt></div><div><dd>{p.done}</dd><dt>Finished</dt></div></dl>
         </section>
         <section className="card mr2-list"><h2>To review</h2>
@@ -121,7 +120,6 @@ function RubricEditor({ callId, onPublished }: { callId: string; onPublished?: (
       <label className="field"><span>Mode</span><select className="select" value={r.settings.mode} onChange={(e) => set((x) => { x.settings.mode = e.target.value as Settings['mode']; x.settings.reviewersPerApplication = e.target.value === 'single' ? 1 : e.target.value === 'double' ? 2 : Math.max(3, x.settings.reviewersPerApplication); })}>{MODES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
       <label className="field"><span>Reviewers per application</span><input className="input" type="number" min={1} max={12} disabled={['single', 'double'].includes(r.settings.mode)} value={r.settings.reviewersPerApplication} onChange={(e) => set((x) => { x.settings.reviewersPerApplication = Number(e.target.value) || 1; })} /></label>
       <label className="field"><span>Flag disagreement above (points of 100)</span><input className="input" type="number" min={1} max={100} value={r.settings.disagreementPoints} onChange={(e) => set((x) => { x.settings.disagreementPoints = Number(e.target.value) || 1; })} /></label>
-      <label className="ap-check"><input type="checkbox" checked={r.settings.blind} onChange={(e) => set((x) => { x.settings.blind = e.target.checked; })} />Blind review: reviewers do not see names, contact details, sensitive answers or files</label>
     </div>
     <table className="table ev-crit"><thead><tr><th>Criterion</th><th>Weight</th><th>Scale</th><th>Comment</th><th /></tr></thead><tbody>
       {r.criteria.map((c, i) => <tr key={i}>
@@ -250,8 +248,8 @@ export function ReviewScreen({ id }: { id: string }) {
   const stage: [string, Tone, string] = v.assignment.status === 'final' ? ['Final', 'ok', 'checkcircle'] : v.assignment.coi?.hasConflict ? ['Conflict declared', 'warn', 'lock']
     : !v.assignment.coi ? ['Not started', 'neutral', 'history'] : scored || f.overallComment || f.recommendation ? ['Draft', 'info', 'edit'] : ['Not started', 'neutral', 'history'];
   const head = <div className="ed-head"><div className="min-w-0"><Link to="/studio/apply/reviews" className="ed-back"><Icon n="chev" width={14} height={14} style={{ transform: 'rotate(180deg)' }} />My reviews</Link>
-    <div className="evr-title"><span className={`apo-ico apo-t-${stage[1]}`}><Icon n="eye" /></span><h1 className="sb-h1">{v.application?.reference ?? 'Application'}</h1></div>
-    <div className="sb-meta"><span>{v.call.title}</span><span className="apo-pill apo-t-teal">Rubric v{v.rubric.number}</span>{v.rubric.settings.blind && <span className="apo-pill apo-t-violet"><Icon n="eyeoff" />Blind review</span>}
+    <div className="evr-title"><span className={`apo-ico apo-t-${stage[1]}`}><Icon n="eye" /></span><h1 className="sb-h1">{v.application?.applicantName || v.application?.reference || 'Application'}</h1></div>
+    <div className="sb-meta">{v.application?.applicantName && <span>{v.application.reference}</span>}<span>{v.call.title}</span><span className="apo-pill apo-t-teal">Rubric v{v.rubric.number}</span>
       <span className={`apo-pill apo-t-${stage[1]}`}>{stage[0]}</span></div></div></div>;
   if (!v.assignment.coi) return <>{head}<section className="card ev-pad ev-coi apo-t-warn"><ChipTitle icon="lock" tone="warn" as="h2">Conflict of interest</ChipTitle>
     <p>Before you see this application: do you know the applicant personally, work or study with them, or have any interest in the outcome?</p>
@@ -260,7 +258,7 @@ export function ReviewScreen({ id }: { id: string }) {
   if (v.assignment.coi.hasConflict) return <>{head}<Empty icon="lock" tone="warn" title="You declared a conflict of interest">This application is not shown to you. The evaluation managers will reassign it.</Empty></>;
   const a = v.application!;
   const show = (fd: Field, x: unknown) => x === undefined || x === null || x === '' ? <span className="muted">No answer</span> : typeof x === 'boolean' ? (x ? 'Yes' : 'No')
-    : Array.isArray(x) ? (fd.type === 'file' ? (a.files ? (x as { id: string; name: string }[]).map((y) => <a key={y.id} href={`/studio/api/apply/reviews/${id}/files/${y.id}`}>{y.name} </a>) : 'File (hidden in blind review)') : (x as string[]).map((y) => optionLabel(fd, y)).join(', '))
+    : Array.isArray(x) ? (fd.type === 'file' ? (a.files ? (x as { id: string; name: string }[]).map((y) => <a key={y.id} href={`/studio/api/apply/reviews/${id}/files/${y.id}`}>{y.name} </a>) : 'File') : (x as string[]).map((y) => optionLabel(fd, y)).join(', '))
     : <span className="sb-pre">{typeof x === 'string' && fd.config?.options ? optionLabel(fd, x) : String(x)}</span>;
   const live = locked ? v.review?.totalBp : null;
   const RECO: Record<string, [string, Tone]> = { yes: ['Recommend', 'ok'], maybe: ['Maybe', 'warn'], no: ['Do not recommend', 'bad'] };
@@ -272,7 +270,7 @@ export function ReviewScreen({ id }: { id: string }) {
       { key: 'state', label: 'Status', n: locked ? `${pts(v.review?.totalBp)} / 100` : stage[0], tone: stage[1], icon: stage[2], sub: locked ? 'Final and locked' : state || 'Saved as a draft while you type' },
     ]} />
     <div className="ev-grid">
-      <section className="card sb-card evr-sheet">{v.rubric.settings.blind && <p className="apo-pill apo-t-violet ev-blind"><Icon n="eyeoff" />Blind review: {a.hidden.length} answer{a.hidden.length === 1 ? '' : 's'} (names, contact details, sensitive answers) and files are hidden.</p>}
+      <section className="card sb-card evr-sheet">
         {ev && ev.path.map((pid, pi) => { const pg = a.definition.pages.find((x) => x.id === pid)!; const fs = pg.fields.filter((fd) => (FIELD_TYPES[fd.type].input || fd.type === 'calculated') && ev.visibleFields.has(fd.id) && !a.hidden.includes(fd.id));
           return fs.length ? <div key={pid} className="sb-page"><h2><span className="evr-num">{String(pi + 1).padStart(2, '0')}</span>{t(pg.title)}</h2><dl>{fs.map((fd) => <div key={fd.id}><dt>{t(fd.label)}</dt><dd>{show(fd, fd.type === 'calculated' ? ev.values[fd.id] : a.answers[fd.id])}</dd></div>)}</dl></div> : null; })}</section>
       <aside className="card ev-pad ev-score">

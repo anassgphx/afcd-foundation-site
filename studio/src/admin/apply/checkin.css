@@ -23,6 +23,11 @@
 .cki-who small { font-size: var(--fs-sm); color: var(--muted); }
 .cki-kind { display: inline-flex; padding: 2px 8px; border-radius: 6px; font-size: var(--fs-sm); background: var(--sunken); color: var(--ink-2); }
 .cki-kind.is-guest { background: #F5F3FF; color: #5B21B6; }
+.cki-who.is-member { padding-left: 18px; }
+.cki-who.is-member b span { color: var(--muted); margin-left: -18px; display: inline-block; width: 18px; }
+.cki-noemail { color: #92400E !important; }
+.cki-type { display: inline-grid; gap: 2px; justify-items: start; }
+.cki-type small { font-size: var(--fs-sm); color: var(--muted); }
 .cki-tag { display: inline-flex; padding: 3px 9px; border-radius: 99px; font-size: var(--fs-sm); font-weight: 500; white-space: nowrap; background: var(--sunken); color: var(--ink-2); }
 .cki-tag.is-ok { background: #ECFDF5; color: #065F46; }
 .cki-tag.is-info { background: #EFF6FF; color: #1E40AF; }

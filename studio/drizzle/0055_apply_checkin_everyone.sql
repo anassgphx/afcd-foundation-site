@@ -1,0 +1,2 @@
+DROP INDEX "apply_attendees_email_uq";--> statement-breakpoint
+CREATE UNIQUE INDEX "apply_attendees_email_uq" ON "apply_attendees" USING btree ("call_id","email") WHERE "apply_attendees"."email" <> '';

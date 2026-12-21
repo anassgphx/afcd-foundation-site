@@ -47,6 +47,8 @@ export function CallParticipants({ callId }: { callId: string }) {
   const people = expand(wait ? [...d.selected, ...d.waitlisted] : d.selected, phoneKeys);
   const teams = people.some((p) => p.role === 'Member');
   const places = d.call.places;
+  // a team takes one place per person: the lead and each member
+  const nPeople = d.selected.reduce((x, p) => x + 1 + (p.team?.length ?? 0), 0), nTeams = d.selected.filter((p) => p.team?.length).length;
 
   async function exportAs(format: 'csv' | 'xlsx') {
     setBusy(format);
@@ -68,9 +70,9 @@ export function CallParticipants({ callId }: { callId: string }) {
     <section className="card pt-head">
       <span className="apo-ico apo-t-ok"><Icon n="checkcircle" /></span>
       <div className="pt-count">
-        <span><b>{d.selected.length}</b>{places ? ` of ${places} places` : ''} selected{(() => { const n = d.selected.reduce((x, p) => x + (p.team?.length ?? 0), 0); return n ? ` · ${d.selected.length + n} people with team members` : ''; })()}</span>
-        {places ? <span className="pt-meter" aria-hidden="true"><i style={{ width: `${Math.min(100, (d.selected.length / places) * 100)}%` }} /></span> : null}
-        <small>{d.waitlisted.length ? `${d.waitlisted.length} on the waiting list` : 'No one on the waiting list'}{places && d.selected.length > places ? ` · ${d.selected.length - places} over the number of places` : ''}</small>
+        <span><b>{nPeople}</b>{places ? ` of ${places} places` : ''} {nPeople === 1 ? 'person' : 'people'} selected{nTeams ? ` · ${d.selected.length} applications, ${nTeams} ${nTeams === 1 ? 'team' : 'teams'}` : ''}</span>
+        {places ? <span className="pt-meter" aria-hidden="true"><i style={{ width: `${Math.min(100, (nPeople / places) * 100)}%` }} /></span> : null}
+        <small>{d.waitlisted.length ? `${d.waitlisted.length} on the waiting list` : 'No one on the waiting list'}{places && nPeople > places ? ` · ${nPeople - places} over the number of places` : ''}</small>
       </div>
       <span className="pt-sp" />
       {d.waitlisted.length > 0 && <label className="ap-check pt-wait"><input type="checkbox" checked={wait} onChange={(e) => setWait(e.target.checked)} />Include the waiting list</label>}

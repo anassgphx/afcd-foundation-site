@@ -517,7 +517,9 @@ function DecisionTab({ d, outbox, me, role, initial, onDone, onEmail }: { d: Det
   const canPropose = can('apply.submission.manage') && DECIDABLE.includes(d.status) && !proposed;
   const canDecide = can('apply.decide');
   const selfOk = role === 'super_admin';
-  const full = !!d.call.places && d.call.selected >= d.call.places;
+  // a team takes one place per person; an application already selected is in the count already
+  const need = d.status === 'selected' ? 0 : 1 + (d.team?.length ?? 0);
+  const full = !!d.call.places && d.call.selected + Math.max(need, 1) > d.call.places;
   const confirmText = outcome === 'selected' ? 'I confirm that this applicant is selected for this call.' : outcome === 'not_selected' ? 'I confirm that this application will be marked Not selected.' : 'I confirm that this applicant goes on the waiting list.';
   async function decide(ids: string[], approve: boolean, n = note) {
     await post('/apply/decisions/decide', { ids, approve, note: n, confirm: ids.length, ...(over ? { overCapacity: true } : {}) });
@@ -567,7 +569,7 @@ function DecisionTab({ d, outbox, me, role, initial, onDone, onEmail }: { d: Det
     {canPropose && <section className="adr-card adr-span"><div className="adr-card-h"><h3>Decide</h3>{d.call.places ? <span className="adr-places"><span className="apo-meter" aria-hidden="true"><i style={{ width: `${Math.min(100, Math.round((d.call.selected / d.call.places) * 100))}%` }} /></span>{d.call.selected} of {d.call.places} places taken</span> : null}</div>
       <div className="adr-outcomes" role="radiogroup" aria-label="Decision">{(['selected', 'waitlisted', 'not_selected'] as const).map((k) => <label key={k} className={`adr-outcome apo-t-${decTone(k)}${outcome === k ? ' on' : ''}`}>
         <input type="radio" name="outcome" checked={outcome === k} onChange={() => { setOutcome(k); setSure(false); }} /><StatusBadge category="decision" status={k} /><small>{k === 'selected' ? 'Takes one of the places.' : k === 'waitlisted' ? 'Gets a place if one becomes free.' : 'Not selected this time. Can apply again.'}</small></label>)}</div>
-      {outcome === 'selected' && full && <div className="notice n-warn"><div>All {d.call.places} places are taken. Approving needs an explicit override with a note.</div></div>}
+      {outcome === 'selected' && full && <div className="notice n-warn"><div>{d.call.selected >= d.call.places! ? `All ${d.call.places} places are taken.` : `This ${need > 1 ? `team of ${need}` : 'application'} needs ${need} place${need === 1 ? '' : 's'}; ${d.call.places! - d.call.selected} left.`} Approving needs an explicit override with a note.</div></div>}
       {outcome === 'selected' && full && selfOk && canDecide && <label className="ap-check"><input type="checkbox" checked={over} onChange={(e) => setOver(e.target.checked)} />Select beyond the places</label>}
       {over && <label className="field"><span>Why go over the places (kept with the decision)</span><textarea className="textarea" rows={2} maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} /></label>}
       <label className="field"><span>Reason (kept with the decision; not shown to the applicant)</span><textarea className="textarea" rows={3} maxLength={2000} value={reason} onChange={(e) => setReason(e.target.value)} /></label>

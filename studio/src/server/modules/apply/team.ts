@@ -5,7 +5,7 @@
 // through a private link; once changed by hand the list is kept as it is (Reset reads it from the answers again).
 // (Not the website's own team pages: those are modules/team.)
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
-import { and, desc, eq, gt, inArray, isNull } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { DB } from '../../db/client.ts';
 import type { Config } from '../../config.ts';
@@ -88,6 +88,8 @@ export async function refreshTeams(db: DB, callId: string, ids?: string[]) {
 export const teamLabel = (team: Member[] | null | undefined) => (team?.length ? `Team of ${team.length + 1}` : 'Individual');
 /** People in a set of applications: each applicant plus their team members. */
 export const peopleIn = (rows: { team: Member[] | null }[]) => rows.reduce((n, r) => n + 1 + (r.team?.length ?? 0), 0);
+/** SQL: the people in the matching applications (the lead plus each team member): a team takes one place per person. */
+export const PEOPLE_SQL = sql<number>`coalesce(sum(1 + jsonb_array_length(coalesce(${applySubmissions.team}, '[]'::jsonb))), 0)::int`;
 
 const memberIn = z.object({
   key: z.string().regex(/^[a-z0-9]{1,12}$/).optional(),

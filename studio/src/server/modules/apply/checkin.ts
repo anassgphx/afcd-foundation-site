@@ -124,34 +124,46 @@ export async function newLink(db: DB, me: Me, callId: string, which: string) {
 /** Adds the selected participants who have no row yet (name, email and language from their application), and each team
  *  member of a selected team application who has an email (a team member without one can be added by hand once staff or
  *  the lead fill it in). A guest who registered with the same email becomes that participant. Idempotent. */
+/** Keeps the check-in list in step with the selected applications: one row per person, the lead and every team member,
+ *  with or without an email (no email: staff check them in at the desk; nothing is emailed). A row left by a deleted or
+ *  no-longer-selected application moves to the application that now holds that person's email; names follow edits,
+ *  and an email added later (staff, or the lead's link) is filled in. Rows are never deleted: they keep check-in history. */
 export async function syncParticipants(db: DB, callId: string) {
   const subs = await db.select({ id: applySubmissions.id, name: applySubmissions.applicantName, email: applySubmissions.applicantEmail, lang: applySubmissions.lang, team: applySubmissions.team })
     .from(applySubmissions).where(and(eq(applySubmissions.callId, callId), isNull(applySubmissions.deletedAt), eq(applySubmissions.status, 'selected'))).orderBy(asc(applySubmissions.submittedAt));
   if (!subs.length) return;
-  const have = await db.select({ id: A.id, submissionId: A.submissionId, memberKey: A.memberKey, email: A.email, kind: A.kind }).from(A).where(eq(A.callId, callId));
-  const byPerson = new Set(have.filter((h) => h.submissionId).map((h) => `${h.submissionId}:${h.memberKey}`));
-  const byEmail = new Map(have.map((h) => [h.email, h]));
-  for (const s of subs) {
-    const people = [{ key: '', name: s.name, email: s.email, phone: '' }, ...(s.team ?? []).map((m) => ({ key: m.key, name: m.name, email: m.email, phone: m.phone }))];
-    for (const p of people) {
-      if (byPerson.has(`${s.id}:${p.key}`)) continue;
-      const email = p.email.trim().toLowerCase();
-      if (!EMAIL.test(email)) continue;
-      const same = byEmail.get(email);
-      if (same?.kind === 'guest') {
-        await db.update(A).set({ kind: 'participant', submissionId: s.id, memberKey: p.key, approval: 'approved', name: p.name.trim() || email }).where(eq(A.id, same.id));
-        byEmail.set(email, { ...same, kind: 'participant' }); continue;
-      }
-      if (same) continue;                                                 // one email in two selected applications: one row
-      await db.insert(A).values({ callId, kind: 'participant', submissionId: s.id, memberKey: p.key, name: p.name.trim() || email, email, phone: p.phone, lang: lng(s.lang), token: token() }).onConflictDoNothing();
-      byEmail.set(email, { id: '', submissionId: s.id, memberKey: p.key, email, kind: 'participant' });
+  const have = await db.select({ id: A.id, submissionId: A.submissionId, memberKey: A.memberKey, email: A.email, kind: A.kind, name: A.name }).from(A).where(eq(A.callId, callId));
+  const people = subs.flatMap((s) => [{ sub: s, key: '', name: s.name, email: s.email, phone: '' }, ...(s.team ?? []).map((m) => ({ sub: s, key: m.key, name: m.name, email: m.email, phone: m.phone }))])
+    .map((p) => ({ ...p, email: EMAIL.test(p.email.trim().toLowerCase()) ? p.email.trim().toLowerCase() : '', name: p.name.trim() }));
+  const live = new Set(people.map((p) => `${p.sub.id}:${p.key}`));
+  const byPerson = new Map(have.filter((h) => h.submissionId).map((h) => [`${h.submissionId}:${h.memberKey}`, h]));
+  const byEmail = new Map(have.filter((h) => h.email).map((h) => [h.email, h]));
+  for (const p of people) {
+    const pk = `${p.sub.id}:${p.key}`, row = byPerson.get(pk);
+    if (row) {                                                            // known person: follow name edits, fill a missing email
+      const set: Partial<typeof A.$inferInsert> = {};
+      if (p.name && p.name !== row.name) set.name = p.name;
+      if (!row.email && p.email && !byEmail.has(p.email)) { set.email = p.email; byEmail.set(p.email, { ...row, email: p.email }); }
+      if (Object.keys(set).length) await db.update(A).set(set).where(eq(A.id, row.id));
+      continue;
     }
+    const same = p.email ? byEmail.get(p.email) : undefined;
+    if (same && (same.kind === 'guest' || !live.has(`${same.submissionId}:${same.memberKey}`))) {
+      // a guest who is now selected, or a row left by a deleted / no-longer-selected application: it becomes this person's
+      await db.update(A).set({ kind: 'participant', submissionId: p.sub.id, memberKey: p.key, approval: 'approved', name: p.name || p.email }).where(eq(A.id, same.id));
+      const moved = { ...same, kind: 'participant', submissionId: p.sub.id, memberKey: p.key };
+      byEmail.set(p.email, moved); byPerson.set(pk, moved); continue;
+    }
+    if (same) continue;                                                   // one email in two selected applications: one row
+    const [made] = await db.insert(A).values({ callId, kind: 'participant', submissionId: p.sub.id, memberKey: p.key, name: p.name || p.email || 'Team member', email: p.email, phone: p.phone, lang: lng(p.sub.lang), token: token() })
+      .onConflictDoNothing().returning({ id: A.id });
+    if (made) { const r = { id: made.id, submissionId: p.sub.id, memberKey: p.key, email: p.email, kind: 'participant', name: p.name }; byPerson.set(pk, r); if (p.email) byEmail.set(p.email, r); }
   }
 }
 
 // ---------------------------------------------------------------- The list
-export type Status = 'pending_approval' | 'declined' | 'not_selected' | 'not_sent' | 'queued' | 'failed' | 'no_reply' | 'coming' | 'not_coming';
-type Person = { id: string; kind: 'participant' | 'guest'; name: string; email: string; phone: string; organization: string; lang: string; reference: string | null; teamMember: boolean;
+export type Status = 'pending_approval' | 'declined' | 'not_selected' | 'no_email' | 'not_sent' | 'queued' | 'failed' | 'no_reply' | 'coming' | 'not_coming';
+type Person = { id: string; kind: 'participant' | 'guest'; name: string; email: string; phone: string; organization: string; lang: string; reference: string | null; teamMember: boolean; lead: string | null; teamSize: number;
   approval: string; rsvp: string; rsvpAt: Date | null; arrival: string; invitedAt: Date | null; remindedAt: Date | null; mail: string | null; mailFailed: boolean;
   checkedInAt: Date | null; checkInVia: string | null; checkedInBy: string | null; status: Status; createdAt: Date };
 
@@ -159,9 +171,11 @@ type Person = { id: string; kind: 'participant' | 'guest'; name: string; email: 
 const eligible = (p: { kind: string; approval: string; stillSelected: boolean }) => (p.kind === 'participant' ? p.stillSelected : p.approval === 'approved');
 
 async function rows(db: DB, callId: string) {
-  return (await db.select({ a: A, subStatus: applySubmissions.status, subDeleted: applySubmissions.deletedAt, reference: applySubmissions.reference, by: users.name })
+  return (await db.select({ a: A, subStatus: applySubmissions.status, subDeleted: applySubmissions.deletedAt, reference: applySubmissions.reference, lead: applySubmissions.applicantName, team: applySubmissions.team, by: users.name })
     .from(A).leftJoin(applySubmissions, eq(applySubmissions.id, A.submissionId)).leftJoin(users, eq(users.id, A.checkedInBy))
-    .where(eq(A.callId, callId)).orderBy(asc(A.name))).map((r) => ({ ...r.a, reference: r.reference, checkedInByName: r.by, stillSelected: r.a.kind === 'participant' && r.subStatus === 'selected' && !r.subDeleted }));
+    .where(eq(A.callId, callId)).orderBy(asc(A.name))).map((r) => ({ ...r.a, reference: r.reference, checkedInByName: r.by, lead: r.lead, teamSize: 1 + (r.team?.length ?? 0),
+      // still expected: the application is selected, and a team member is still in its team
+      stillSelected: r.a.kind === 'participant' && r.subStatus === 'selected' && !r.subDeleted && (!r.a.memberKey || !!r.team?.some((m) => m.key === r.a.memberKey)) }));
 }
 type Full = Awaited<ReturnType<typeof rows>>[number];
 
@@ -170,12 +184,14 @@ function statusOf(p: Full): Status {
   if (p.kind === 'guest' && p.approval === 'declined') return 'declined';
   if (p.kind === 'participant' && !p.stillSelected) return 'not_selected';
   if (p.rsvp === 'not_coming') return 'not_coming';
+  if (!p.email) return 'no_email';                                      // a team member without an email: checked in at the desk
   if (p.mail) return 'queued';
   if (p.mailFailed && !p.invitedAt) return 'failed';
   if (p.rsvp === 'coming') return 'coming';
   return p.invitedAt ? 'no_reply' : 'not_sent';
 }
 const person = (p: Full): Person => ({ id: p.id, kind: p.kind as Person['kind'], name: p.name, email: p.email, phone: p.phone, organization: p.organization, lang: p.lang, reference: p.reference, teamMember: !!p.memberKey,
+  lead: p.kind === 'participant' && p.teamSize > 1 ? p.lead : null, teamSize: p.kind === 'participant' ? p.teamSize : 1,
   approval: p.approval, rsvp: p.rsvp, rsvpAt: p.rsvpAt, arrival: p.arrival, invitedAt: p.invitedAt, remindedAt: p.remindedAt, mail: p.mail, mailFailed: p.mailFailed,
   checkedInAt: p.checkedInAt, checkInVia: p.checkInVia, checkedInBy: p.checkedInByName, status: statusOf(p), createdAt: p.createdAt });
 
@@ -201,7 +217,7 @@ export async function checkinView(db: DB, cfg: Config, callId: string, now = new
       guestsLimit: ev.guestsLimit, selfCheckIn: ev.selfCheckIn, links: links(cfg, ev), start, sendAt: start ? new Date(start.getTime() - LEAD) : null, phase: phaseOf(ev, c.timeZone, now), today: isEventDay(ev, c.timeZone, now) } : null,
     counts: { expected: live.length, participants: n((p) => p.kind === 'participant'), guests: n((p) => p.kind === 'guest'), pendingGuests: all.filter((p) => p.status === 'pending_approval').length,
       emailed: n((p) => !!p.invitedAt), coming: n((p) => p.rsvp === 'coming'), notComing: n((p) => p.rsvp === 'not_coming'), noReply: n((p) => p.status === 'no_reply'),
-      notSent: n((p) => !p.invitedAt && p.rsvp !== 'not_coming'), arrived: n((p) => !!p.checkedInAt) },
+      notSent: n((p) => !!p.email && !p.invitedAt && p.rsvp !== 'not_coming'), noEmail: n((p) => p.status === 'no_email'), arrived: n((p) => !!p.checkedInAt) },
     people: all, blocked: sendBlocked(cfg, ev, c, now), mailReady: mailSettings(cfg).ready,
   };
 }
@@ -248,7 +264,7 @@ export async function sendInvites(db: DB, cfg: Config, me: Me, callId: string, r
   const why = sendBlocked(cfg, ev, c, now); if (why) throw new AppError(409, why);
   await syncParticipants(db, c.id);
   const want = b.data.ids ? new Set(b.data.ids) : null;
-  const go = (await rows(db, c.id)).filter((p) => (!want || want.has(p.id)) && eligible(p) && !p.invitedAt && !p.mail && p.rsvp !== 'not_coming');
+  const go = (await rows(db, c.id)).filter((p) => (!want || want.has(p.id)) && eligible(p) && !!p.email && !p.invitedAt && !p.mail && p.rsvp !== 'not_coming');
   const queued = go.length ? (await db.update(A).set({ mail: 'invite', mailAttempts: 0, mailTriedAt: null, mailFailed: false })
     .where(and(inArray(A.id, go.map((p) => p.id)), isNull(A.mail), isNull(A.invitedAt))).returning({ id: A.id })).length : 0;
   if (queued) await audit(db, me, 'apply.checkin.send', { type: 'apply_call', id: c.id }, `Check-in email to ${queued} ${queued === 1 ? 'person' : 'people'} of ${c.reference}`, { count: queued });
@@ -279,7 +295,7 @@ export async function runCheckins(db: DB, cfg: Config, now = new Date()) {
     const ph = phaseOf(ev, c.timeZone, now);
     if (!ev.autoSend || (ph !== 'checkin' && ph !== 'day')) continue;
     await syncParticipants(db, c.id);
-    const go = (await rows(db, c.id)).filter((p) => eligible(p) && !p.invitedAt && !p.mail && !p.mailFailed && p.rsvp !== 'not_coming');
+    const go = (await rows(db, c.id)).filter((p) => eligible(p) && !!p.email && !p.invitedAt && !p.mail && !p.mailFailed && p.rsvp !== 'not_coming');
     if (go.length) {
       const n = (await db.update(A).set({ mail: 'invite', mailAttempts: 0, mailTriedAt: null }).where(and(inArray(A.id, go.map((p) => p.id)), isNull(A.mail), isNull(A.invitedAt))).returning({ id: A.id })).length;
       if (n) await audit(db, null, 'apply.checkin.send', { type: 'apply_call', id: c.id }, `Check-in email to ${n} ${n === 1 ? 'person' : 'people'} of ${c.reference} (automatic, 48 hours before)`, { count: n });
@@ -395,8 +411,14 @@ export async function setArrived(db: DB, me: Me, callId: string, id: string, raw
 }
 
 // ---------------------------------------------------------------- Download
-const STATUS_TEXT: Record<Status, string> = { pending_approval: 'Waiting for approval', declined: 'Declined', not_selected: 'No longer selected', not_sent: 'Email not sent yet', queued: 'Email being sent',
+const STATUS_TEXT: Record<Status, string> = { pending_approval: 'Waiting for approval', declined: 'Declined', not_selected: 'No longer selected', no_email: 'No email (check in at the desk)', not_sent: 'Email not sent yet', queued: 'Email being sent',
   failed: 'Email failed', no_reply: 'No reply', coming: 'Coming', not_coming: 'Can’t come' };
+/** "Lead · team of 3" / "Team member of Amina" / "": how a person belongs to a team (lists and downloads). */
+export const teamText = (p: { kind: string; teamMember: boolean; lead: string | null; teamSize: number }) =>
+  p.kind !== 'participant' || p.teamSize < 2 ? '' : p.teamMember ? `Team member of ${p.lead ?? 'the lead'}` : `Lead · team of ${p.teamSize}`;
+/** Teams kept together: each application's lead first, then its members; guests after. */
+const grouped = <T extends { kind: string; reference: string | null; teamMember: boolean; name: string }>(xs: T[]) =>
+  [...xs].sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'participant' ? -1 : 1) || (a.reference ?? '').localeCompare(b.reference ?? '') || Number(a.teamMember) - Number(b.teamMember) || a.name.localeCompare(b.name));
 const VIA: Record<string, string> = { scan: 'QR code scanned', list: 'Ticked in the list', self: 'Self check-in at the venue' };
 
 /** The attendance list as a spreadsheet: everyone, or only those who came. Recorded like any export of personal data. */
@@ -404,10 +426,10 @@ export async function exportList(db: DB, me: Me, callId: string, which: string) 
   const c = await loadCall(db, callId); const ev = await needEvent(db, c.id);
   await syncParticipants(db, c.id);
   const only = which === 'arrived';
-  const people = (await rows(db, c.id)).map(person).filter((p) => (only ? !!p.checkedInAt : true));
+  const people = grouped((await rows(db, c.id)).map(person).filter((p) => (only ? !!p.checkedInAt : true)));
   const time = (d: Date | null) => (d ? new Intl.DateTimeFormat('en-GB', { timeZone: c.timeZone, dateStyle: 'short', timeStyle: 'short' }).format(d) : '');
-  const cols = [['Type', 12], ['Name', 28], ['Email', 30], ['Phone', 16], ['Organisation', 24], ['Reference', 14], ['Reply', 20], ['Expected arrival', 12], ['Arrived at', 16], ['How', 22], ['Checked in by', 20]] as const;
-  const out: Cell[][] = people.map((p) => [p.kind === 'participant' ? (p.teamMember ? 'Team member' : 'Participant') : 'Guest', p.name, p.email, p.phone, p.organization, p.reference ?? '', STATUS_TEXT[p.status], p.arrival,
+  const cols = [['Type', 12], ['Name', 28], ['Email', 30], ['Phone', 16], ['Organisation', 24], ['Reference', 14], ['Team', 26], ['Reply', 20], ['Expected arrival', 12], ['Arrived at', 16], ['How', 22], ['Checked in by', 20]] as const;
+  const out: Cell[][] = people.map((p) => [p.kind === 'participant' ? (p.teamMember ? 'Team member' : 'Participant') : 'Guest', p.name, p.email, p.phone, p.organization, p.reference ?? '', teamText(p), STATUS_TEXT[p.status], p.arrival,
     time(p.checkedInAt), p.checkInVia ? VIA[p.checkInVia] ?? p.checkInVia : '', p.checkedInBy ?? '']);
   const bytes = workbook([{ name: only ? 'Arrived' : 'Attendance', title: `${c.reference} · ${c.title}`, note: `${ev.venue}, ${ev.date} ${ev.time} · ${only ? `${people.length} arrived` : `${people.length} people`} · exported ${time(new Date())}`,
     columns: cols.map(([header, width]) => ({ header, width })), rows: out.map((r) => r.map((v) => ({ v: v as string, s: XS.text }))) }], { title: `${c.reference} attendance`, author: 'AFCD Studio' });

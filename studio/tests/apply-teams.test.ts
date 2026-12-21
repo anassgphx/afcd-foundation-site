@@ -163,18 +163,50 @@ describe('apply: teams', () => {
     expect(sent.find((m) => m.to === 'a1@example.org')!.text).toContain('Dear Applicant 1');
   });
 
-  it('gives each selected team member with an email their own check-in entry', async () => {
+  it('lists every selected person at check-in, lead and members, with or without an email, teams together', async () => {
+    await smtpOn();
     await edit((d) => { addMarked(d); addTeamQuestion(d); });
     const ref = (await apply(1, { ...noEmail, team: [{ name: 'Member One', email: 'one@example.org', phone: '0600000001' }] })).reference!;
     await h!.db.update(applySubmissions).set({ status: 'selected' }).where(eq(applySubmissions.reference, ref));
     const day = new Date(Date.now() + 10 * 86400_000).toISOString().slice(0, 10);
     const ev = await mgr.put(`/apply/calls/${callId}/checkin/event`, { date: day, time: '10:00', venue: 'Hotel Example', address: '1 Example Avenue' });
     expect(ev.status, JSON.stringify(ev.body)).toBe(200);
-    const v = (await mgr.get(`/apply/calls/${callId}/checkin`)).body as { people: { name: string; email: string; teamMember?: boolean }[] };
-    expect(v.people.map((p) => [p.name, p.email, !!p.teamMember]).sort()).toEqual([['Applicant 1', 'a1@example.org', false], ['Member One', 'one@example.org', true]]);
+    type P = { name: string; email: string; teamMember?: boolean; lead: string | null; teamSize: number; status: string };
+    const view = async () => (await mgr.get(`/apply/calls/${callId}/checkin`)).body as { people: P[]; counts: Record<string, number> };
+    let v = await view();
+    expect(v.people.map((p) => [p.name, p.email, !!p.teamMember]).sort()).toEqual([['Applicant 1', 'a1@example.org', false], ['Member One', 'one@example.org', true], ['No Email', '', true]]);
+    expect(v.counts).toMatchObject({ expected: 3, notSent: 2, noEmail: 1 });
+    expect(v.people.find((p) => p.name === 'No Email')).toMatchObject({ status: 'no_email', lead: 'Applicant 1', teamSize: 3 });
     const rows = await h!.db.select().from(applyAttendees);
-    expect(new Set(rows.map((r) => r.token)).size).toBe(2);
+    expect(new Set(rows.map((r) => r.token)).size).toBe(3);
     expect(rows.find((r) => r.email === 'one@example.org')!.phone).toBe('0600000001');
+    // sending skips the person without an email; staff can still check them in
+    expect((await mgr.post(`/apply/calls/${callId}/checkin/send`, { all: true })).body.queued).toBe(2);
+    const ne = rows.find((r) => r.email === '')!;
+    expect((await mgr.put(`/apply/calls/${callId}/checkin/people/${ne.id}`, { arrived: true })).status).toBe(200);
+    // an email added later (staff or the lead's link) reaches the check-in row, which can then be emailed
+    const s = await subOf(ref);
+    await h!.db.update(applySubmissions).set({ team: s.team.map((m) => (m.name === 'No Email' ? { ...m, email: 'late@example.org' } : m)) }).where(eq(applySubmissions.id, s.id));
+    v = await view();
+    expect(v.people.find((p) => p.name === 'No Email')!.email).toBe('late@example.org');
+    expect((await h!.db.select().from(applyAttendees)).length).toBe(3);
+  });
+
+  it('moves a check-in entry left by a deleted duplicate to the application that is selected now', async () => {
+    const day = new Date(Date.now() + 10 * 86400_000).toISOString().slice(0, 10);
+    await mgr.put(`/apply/calls/${callId}/checkin/event`, { date: day, time: '10:00', venue: 'Hotel Example', address: '1 Example Avenue' });
+    const r1 = (await apply(1)).reference!;
+    await h!.db.update(applySubmissions).set({ status: 'selected' }).where(eq(applySubmissions.reference, r1));
+    await mgr.get(`/apply/calls/${callId}/checkin`);
+    // the same person applied again; the first application is deleted and the second selected, with a teammate
+    const second = await subOf(r1);
+    await h!.db.update(applySubmissions).set({ deletedAt: new Date() }).where(eq(applySubmissions.id, second.id));
+    const [dup] = await h!.db.insert(applySubmissions).values({ ...second, id: undefined as never, reference: `${r1}-B`, idempotencyKey: 'dup-key-0123456789abcdef', draftId: null, deletedAt: null,
+      team: [{ key: 't1', name: 'Member Two', email: 'two@example.org', phone: '', age: '', source: 'staff' }] }).returning();
+    const v = (await mgr.get(`/apply/calls/${callId}/checkin`)).body as { people: { name: string; reference: string; status: string; teamMember?: boolean }[] };
+    expect(v.people.filter((p) => p.status !== 'not_selected').map((p) => [p.name, p.reference, !!p.teamMember]).sort())
+      .toEqual([['Applicant 1', dup.reference, false], ['Member Two', dup.reference, true]]);
+    expect((await h!.db.select().from(applyAttendees)).length).toBe(2);   // the old row moved, nothing duplicated
   });
 
   it('lets the lead add only the missing emails through a private link', async () => {

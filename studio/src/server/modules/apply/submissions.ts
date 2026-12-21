@@ -3,6 +3,7 @@
 // reason and a confirmed count) and eligibility corrections that keep the automatic result next to the staff one.
 import { readFileSync, existsSync } from 'node:fs';
 import { alias } from 'drizzle-orm/pg-core';
+import { PEOPLE_SQL } from './team.ts';
 import { and, asc, count, desc, eq, ilike, inArray, isNotNull, isNull, lt, or, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import type { DB } from '../../db/client.ts';
@@ -132,7 +133,7 @@ export async function getSubmission(db: DB, id: string) {
     .from(applyDecisions).leftJoin(proposer, eq(proposer.id, applyDecisions.proposedBy)).leftJoin(decider, eq(decider.id, applyDecisions.decidedBy))
     .where(eq(applyDecisions.submissionId, s.id)).orderBy(desc(applyDecisions.createdAt));
   const [cx] = await db.select({ eligibility: applyCalls.eligibility, places: applyCalls.places }).from(applyCalls).where(eq(applyCalls.id, s.callId));
-  const [{ n: selected }] = await db.select({ n: count() }).from(applySubmissions).where(and(eq(applySubmissions.callId, s.callId), eq(applySubmissions.status, 'selected'), isNull(applySubmissions.deletedAt)));
+  const [{ n: selected }] = await db.select({ n: PEOPLE_SQL }).from(applySubmissions).where(and(eq(applySubmissions.callId, s.callId), eq(applySubmissions.status, 'selected'), isNull(applySubmissions.deletedAt)));   // people, not applications
   const { ipHash: _ip, idempotencyKey: _k, ...rest } = s;
   return { ...rest, call: { ...c, eligibility: cx?.eligibility ?? [], places: cx?.places ?? null, selected }, version: v, files, events, decisions, moves: MOVES[s.status] ?? [] };
 }

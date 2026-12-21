@@ -84,6 +84,18 @@ describe('decision center', () => {
     expect((await admin.post('/apply/decisions/decide', { ids: [ids[1]], approve: true, note: 'Second place funded by a partner', overCapacity: true, confirm: 1 })).status).toBe(200);
   });
 
+  it('counts each team member as a place: a team of 2 does not fit in 1 place without an override', async () => {
+    const t = await apply(5);
+    await h!.db.update(applySubmissions).set({ team: [{ key: 't1', name: 'Member Example', email: 'member@example.org', phone: '', age: '', source: 'staff' }] }).where(eq(applySubmissions.id, t.id));
+    await admin.post(`/apply/submissions/${t.id}/status`, { to: 'under_evaluation', reason: '' });
+    await admin.post('/apply/decisions', { ids: [t.id], outcome: 'selected', reason: 'Strong team', confirm: 1 });
+    const [id] = (await admin.get(`/apply/decisions?call=${callId}`)).body.map((x: { id: string }) => x.id);
+    const no = await admin.post('/apply/decisions/decide', { ids: [id], approve: true, note: '', confirm: 1 });
+    expect(no.status).toBe(409); expect(no.body.error).toContain('select 2 people for 1 place');
+    expect((await admin.post('/apply/decisions/decide', { ids: [id], approve: true, note: 'The partner funds the second seat', overCapacity: true, confirm: 1 })).status).toBe(200);
+    expect((await admin.get(`/apply/submissions/${t.id}`)).body.call.selected).toBe(2);   // people, not applications
+  });
+
   it('moves to any stage, decides from any open stage, and reopens a decision only with a reason', async () => {
     const s = await apply(7), t = await apply(8);
     const go = (id: string, to: string, reason = '') => admin.post(`/apply/submissions/${id}/status`, { to, reason });

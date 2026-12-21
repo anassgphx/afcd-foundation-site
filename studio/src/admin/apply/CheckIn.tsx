@@ -11,28 +11,28 @@ import { DataTable, EmptyState, ListToolbar, TableSkeleton, useUrlState, type Co
 import { Attention, Stats } from './kit.tsx';
 import './checkin.css';
 
-type Status = 'pending_approval' | 'declined' | 'not_selected' | 'not_sent' | 'queued' | 'failed' | 'no_reply' | 'coming' | 'not_coming';
-type Person = { id: string; kind: 'participant' | 'guest'; name: string; email: string; phone: string; organization: string; lang: string; reference: string | null; teamMember?: boolean; approval: string;
+type Status = 'pending_approval' | 'declined' | 'not_selected' | 'no_email' | 'not_sent' | 'queued' | 'failed' | 'no_reply' | 'coming' | 'not_coming';
+type Person = { id: string; kind: 'participant' | 'guest'; name: string; email: string; phone: string; organization: string; lang: string; reference: string | null; teamMember?: boolean; lead?: string | null; teamSize?: number; approval: string;
   rsvp: string; rsvpAt: string | null; arrival: string; invitedAt: string | null; remindedAt: string | null; mail: string | null; mailFailed: boolean; checkedInAt: string | null;
   checkInVia: string | null; checkedInBy: string | null; status: Status; createdAt: string };
 type Ev = { date: string; time: string; venue: string; address: string; mapUrl: string; autoSend: boolean; guestsOpen: boolean; guestsApprove: boolean; guestsLimit: number | null;
   selfCheckIn: boolean; links: { guest: string; venue: string }; start: string | null; sendAt: string | null; phase: 'before' | 'checkin' | 'day' | 'after'; today: boolean };
 type Data = { call: { id: string; reference: string; title: string; timeZone: string }; event: Ev | null; people: Person[]; blocked: string | null; mailReady: boolean;
-  counts: { expected: number; participants: number; guests: number; pendingGuests: number; emailed: number; coming: number; notComing: number; noReply: number; notSent: number; arrived: number } };
+  counts: { expected: number; participants: number; guests: number; pendingGuests: number; emailed: number; coming: number; notComing: number; noReply: number; notSent: number; noEmail?: number; arrived: number } };
 type Preview = { subject: string; text: string; html?: string };
 
 const errText = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong. Check your connection and try again.');
 const people = (n: number) => `${n} ${n === 1 ? 'person' : 'people'}`;
 const LANG: Record<string, string> = { en: 'English', fr: 'French', ar: 'Arabic' };
 const expected = (p: Person) => p.status !== 'pending_approval' && p.status !== 'declined' && p.status !== 'not_selected';
-const canInvite = (p: Person) => expected(p) && !p.invitedAt && !p.mail && p.rsvp !== 'not_coming';
+const canInvite = (p: Person) => expected(p) && !!p.email && !p.invitedAt && !p.mail && p.rsvp !== 'not_coming';
 const canRemind = (p: Person) => expected(p) && !!p.invitedAt && !p.remindedAt && !p.mail && p.rsvp === 'pending';
 const pending = (p: Person) => p.status === 'pending_approval';
 const at = (iso: string | null, tz: string, withDay = false) => (iso ? new Date(iso).toLocaleString('en-GB', { timeZone: tz, ...(withDay ? { day: 'numeric', month: 'short' } : {}), hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : '');
 const longDate = (ev: Ev, tz: string) => (ev.start ? new Date(ev.start).toLocaleDateString('en-GB', { timeZone: tz, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : ev.date);
 
 const REPLY: Record<Status, [string, string]> = {
-  pending_approval: ['Waiting for approval', 'warn'], declined: ['Declined', 'plain'], not_selected: ['No longer selected', 'plain'], not_sent: ['Not emailed yet', 'plain'],
+  pending_approval: ['Waiting for approval', 'warn'], declined: ['Declined', 'plain'], not_selected: ['No longer selected', 'plain'], no_email: ['No email · check in at the desk', 'warn'], not_sent: ['Not emailed yet', 'plain'],
   queued: ['Email being sent', 'info'], failed: ['Email failed', 'bad'], no_reply: ['No reply yet', 'warn'], coming: ['Coming', 'ok'], not_coming: ['Can’t come', 'bad'],
 };
 const VIA: Record<string, string> = { scan: 'QR code', list: 'ticked in the list', self: 'self check-in' };
@@ -79,9 +79,13 @@ export function CallCheckIn({ callId }: { callId: string }) {
   const phase = ev.phase === 'before' ? (ev.autoSend ? `Check-in emails go out by themselves on ${at(ev.sendAt, tz, true)} (48 hours before).` : 'Automatic sending is off: send the check-in email yourself.')
     : ev.phase === 'checkin' ? `Check-in is open. ${people(c.emailed)} emailed so far.` : ev.phase === 'day' ? 'The event has started. Scan QR codes at the door.' : 'The event is over. You can still download the list.';
   const columns: Column<Person>[] = [
-    { key: 'person', header: 'Person', sort: (p) => p.name.toLowerCase(), render: (p) => <div className="cki-who"><b>{p.name}</b><a href={`mailto:${p.email}`}>{p.email}</a>
+    { key: 'person', header: 'Person', sort: (p) => p.name.toLowerCase(), render: (p) => <div className={`cki-who${p.teamMember ? ' is-member' : ''}`}><b>{p.teamMember && <span aria-hidden="true">↳ </span>}{p.name}</b>
+      {p.email ? <a href={`mailto:${p.email}`}>{p.email}</a> : <small className="cki-noemail">No email</small>}
       {(p.organization || p.reference) && <small>{[p.organization, p.reference].filter(Boolean).join(' · ')}</small>}</div> },
-    { key: 'kind', header: 'Type', hideBelow: 700, sort: (p) => p.kind, render: (p) => <span className={`cki-kind is-${p.kind}`}>{p.kind === 'participant' ? (p.teamMember ? 'Team member' : 'Participant') : 'Guest'}</span> },
+    // the default order: each team together, lead first (sorting by name stays one click away)
+    { key: 'kind', header: 'Type', hideBelow: 700, sort: (p) => `${p.kind === 'participant' ? 0 : 1}|${p.reference ?? ''}|${p.teamMember ? 1 : 0}|${p.name.toLowerCase()}`,
+      render: (p) => <span className="cki-type"><span className={`cki-kind is-${p.kind}`}>{p.kind === 'guest' ? 'Guest' : p.teamMember ? 'Team member' : (p.teamSize ?? 1) > 1 ? 'Lead' : 'Participant'}</span>
+        {p.kind === 'participant' && (p.teamSize ?? 1) > 1 && <small>{p.teamMember ? `of ${p.lead ?? 'the lead'}` : `team of ${p.teamSize}`}</small>}</span> },
     { key: 'email', header: 'Check-in email', hideBelow: 900, sort: (p) => p.invitedAt ?? (p.mail ? '1' : '0'), render: (p) => <span className="sub">{p.mail ? 'Sending…' : p.invitedAt ? `Sent ${at(p.invitedAt, tz, true)}${p.remindedAt ? ` · reminded ${at(p.remindedAt, tz, true)}` : ''}` : p.mailFailed ? 'Could not be sent' : expected(p) ? 'Not yet' : '—'}</span> },
     { key: 'reply', header: 'Reply', sort: (p) => Object.keys(REPLY).indexOf(p.status), render: (p) => <span className={`cki-tag is-${REPLY[p.status][1]}`}>{REPLY[p.status][0]}{p.status === 'coming' && p.arrival ? ` · ${p.arrival}` : ''}</span> },
     { key: 'arrived', header: 'Arrived', sort: (p) => p.checkedInAt ?? '', render: (p) => p.checkedInAt
@@ -113,7 +117,7 @@ export function CallCheckIn({ callId }: { callId: string }) {
       </div>
     </section>
     <Stats label="Check-in" items={[
-      { label: 'Expected', n: c.expected, sub: `${c.participants} participant${c.participants === 1 ? '' : 's'} · ${c.guests} guest${c.guests === 1 ? '' : 's'}`, tone: 'info', icon: 'users', onClick: () => set('who', 'all'), on: st.who === 'all' },
+      { label: 'Expected', n: c.expected, sub: `${c.participants} participant${c.participants === 1 ? '' : 's'} · ${c.guests} guest${c.guests === 1 ? '' : 's'}${c.noEmail ? ` · ${c.noEmail} without email` : ''}`, tone: 'info', icon: 'users', onClick: () => set('who', 'all'), on: st.who === 'all' },
       { label: 'Coming', n: c.coming, sub: c.expected ? `${Math.round((c.coming / c.expected) * 100)}% confirmed` : '', tone: 'ok', icon: 'checkcircle', meter: c.expected ? (c.coming / c.expected) * 100 : 0 },
       { label: 'Can’t come', n: c.notComing, tone: 'bad', icon: 'undo' },
       { label: 'No reply yet', n: c.noReply, sub: c.notSent ? `${c.notSent} not emailed yet` : '', tone: 'warn', icon: 'mail' },
@@ -132,7 +136,7 @@ export function CallCheckIn({ callId }: { callId: string }) {
     </section>
     <section className="card">
       <ListToolbar tabs={TABS.map(([k, l, f]) => [k, l, base.filter(f).length])} value={tab[0]} onChange={(v) => set('who', v)} q={st.find} setQ={(v) => set('find', v)} placeholder="Search by name, email or organisation" />
-      <DataTable id="apply-checkin" rows={shown} total={base.length} rowKey={(p) => p.id} columns={columns} initialSort={{ key: 'person', dir: 'asc' }}
+      <DataTable id="apply-checkin" rows={shown} total={base.length} rowKey={(p) => p.id} columns={columns} initialSort={{ key: 'kind', dir: 'asc' }}
         rowMenu={(p) => [
           ...(expected(p) ? [p.checkedInAt ? { label: 'Undo check-in', icon: 'undo', run: () => void arrive(p, false) } : { label: 'Check in', icon: 'checkcircle', run: () => void arrive(p, true), quick: true }] : []),
           ...(mayGuests && p.kind === 'guest' && p.approval !== 'approved' ? [{ label: 'Approve', icon: 'check', run: () => void decide([p], 'approved'), quick: pending(p) }] : []),

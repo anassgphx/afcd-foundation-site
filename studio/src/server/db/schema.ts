@@ -1247,7 +1247,7 @@ export const applyAttendees = pgTable('apply_attendees', {
   // teams (0054): '' for the applicant, else the team member's key (ApplyTeamMember.key); one row per person of an application
   memberKey: text('member_key').notNull().default(''),
   createdAt: createdAt(),
-}, (t) => [uniqueIndex('apply_attendees_token_uq').on(t.token), uniqueIndex('apply_attendees_email_uq').on(t.callId, t.email),
+}, (t) => [uniqueIndex('apply_attendees_token_uq').on(t.token), uniqueIndex('apply_attendees_email_uq').on(t.callId, t.email).where(sql`${t.email} <> ''`),   // team members without an email: several rows with ''
   uniqueIndex('apply_attendees_person_uq').on(t.submissionId, t.memberKey), index('apply_attendees_mail_idx').on(t.mail)]);
 
 // ---------------------------------------------------------------- AFCD Apply: submitted applications (0030)

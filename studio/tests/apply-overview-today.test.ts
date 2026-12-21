@@ -90,11 +90,11 @@ describe('my reviews: progress and where to continue', () => {
 describe('my reviews: scoring criteria', () => {
   let h: Awaited<ReturnType<typeof makeApp>> | undefined;
   afterEach(async () => { await h?.close(); h = undefined; });
-  it('answers reviewers (empty without assignments) and refuses others', async () => {
+  it('answers every Studio user (empty without assignments)', async () => {
     h = await makeApp();
     await addUser(h.db, 'mgr@afcd.test', 'application_manager'); await addUser(h.db, 'ed@afcd.test', 'content_editor');
     const r = await (await client(h.app, 'mgr@afcd.test')).get('/apply/my-reviews/rubrics');
     expect(r.status).toBe(200); expect(r.body).toEqual([]);
-    expect((await (await client(h.app, 'ed@afcd.test')).get('/apply/my-reviews/rubrics')).status).toBe(403);
+    expect((await (await client(h.app, 'ed@afcd.test')).get('/apply/my-reviews/rubrics')).body).toEqual([]);
   });
 });

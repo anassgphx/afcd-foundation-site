@@ -67,7 +67,7 @@ export const ROLE_DESCRIPTIONS: Record<Role, string> = {
   seo_manager: 'Works on search: page titles, descriptions, redirects and SEO settings.',
   read_only: 'Can look around Studio without changing anything, apart from scoring applications assigned to them.',
   application_manager: 'Runs calls for applications: forms, applicants, reviews, decisions and emails to applicants.',
-  application_reviewer: 'Scores only the applications assigned to them.',
+  application_reviewer: 'Sees every application and scores the ones assigned to them.',
   application_viewer: 'Sees calls, applications, the applications table and analytics. Cannot change, export or email anything.',
 };
 
@@ -89,11 +89,13 @@ const BASE: Record<Role, readonly Permission[]> = {
   application_viewer: ['dashboard.read', 'apply.read', 'apply.submission.read'],
 };
 
-// Anyone with a Studio account can be asked to review applications: a manager assigns them some, and they see and score
-// only those (My reviews). Nothing else about calls or applicants comes with it.
+// Every Studio account takes part in evaluating applications: it sees the calls and every application with the
+// applicant's name, email and answers (read only), and scores the applications a manager assigns to it (My reviews).
+// Changing, exporting and emailing applicants stay with the roles that have those rights.
+const EVALUATE: Permission[] = ['apply.read', 'apply.submission.read', 'apply.review'];
 export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = Object.fromEntries(
-  ROLES.map((r) => [r, BASE[r].includes('apply.review') ? BASE[r] : [...BASE[r], 'apply.review']]),
-) as Record<Role, readonly Permission[]>;
+  ROLES.map((r) => [r, [...BASE[r], ...EVALUATE.filter((x) => !BASE[r].includes(x))]]),
+) as unknown as Record<Role, readonly Permission[]>;
 
 export function can(role: Role, perm: Permission): boolean {
   return ROLE_PERMISSIONS[role]?.includes(perm) ?? false;

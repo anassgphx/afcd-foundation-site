@@ -171,7 +171,7 @@ describe('decision center', () => {
   it('keeps applications from people who may not read them', async () => {
     const s = await apply(6);
     const rv = await client(h!.app, 'rev@afcd.test');
-    expect((await rv.get(`/apply/submissions/${s.id}`)).status).toBe(403);
+    expect((await rv.get(`/apply/submissions/${s.id}`)).status).toBe(200);   // every Studio user reads applications, read only
     expect((await rv.post(`/apply/submissions/${s.id}/status`, { to: 'under_evaluation', reason: '' })).status).toBe(403);
   });
 });

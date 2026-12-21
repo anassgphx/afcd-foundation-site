@@ -154,9 +154,9 @@ describe('responses table', () => {
     await h.db.update(applySubmissions).set({ deletedAt: new Date() }).where(eq(applySubmissions.id, binned.id!));
     expect(await total({ all: [{ key: 'city', op: 'is', value: 'Casablanca' }] })).toBe(apps.filter((a) => a.city === 'Casablanca').length - 1);
     await h.db.update(applySubmissions).set({ deletedAt: null }).where(eq(applySubmissions.id, binned.id!));
-    expect((await q({}, rev)).status).toBe(403);
-    expect((await rev.get(`/apply/calls/${callId}/responses/columns`)).status).toBe(403);
-    expect((await (await client(h.app, 'rev@afcd.test')).post(`/apply/calls/${callId}/responses/ids`, {})).status).toBe(403);
+    expect((await q({}, rev)).status).toBe(200);
+    expect((await rev.get(`/apply/calls/${callId}/responses/columns`)).status).toBe(200);
+    expect((await (await client(h.app, 'rev@afcd.test')).post(`/apply/calls/${callId}/responses/ids`, {})).status).toBe(200);
   });
 
   it('saves views, personal or shared, and keeps others’ personal views private', async () => {
@@ -174,7 +174,7 @@ describe('responses table', () => {
     expect((await mgr.raw('PUT', `/apply/calls/${callId}/views/${mine.body.id}`, { name: 'Marrakech, renamed', config })).status).toBe(200);
     expect((await mgr.raw('DELETE', `/apply/calls/${callId}/views/${mine.body.id}`)).status).toBe(200);
     expect((await mgr.get(`/apply/calls/${callId}/views`)).body).toHaveLength(1);
-    expect((await rev.get(`/apply/calls/${callId}/views`)).status).toBe(403);
+    expect(((await rev.get(`/apply/calls/${callId}/views`)).body as { personal?: boolean; owner?: string }[]).length).toBeLessThanOrEqual(1);   // shared views only, never someone else’s personal one
   });
 });
 
@@ -246,7 +246,7 @@ describe('analytics', () => {
     const ages = sub.map((a) => a.age).filter((x): x is number => x !== null);
     expect(q('age').median).toBeCloseTo(median(ages), 6);
     expect((await stats({ all: [{ key: 'nope', op: 'is', value: 'x' }] })).status).toBe(422);
-    expect((await stats({}, rev)).status).toBe(403);
+    expect((await stats(undefined, rev)).status).toBe(200);
   });
 });
 
@@ -308,6 +308,6 @@ describe('exports and the Applications Viewer role', () => {
     expect((await viewer.post(`/apply/calls/${callId}/views`, { name: 'Team', shared: true, config })).status).toBe(403);
     expect((await viewer.post(`/apply/submissions/${apps[0].id}/status`, { to: 'withdrawn', reason: 'Trying' })).status).toBe(403);
     expect((await viewer.post('/apply/messages/compose/context', { submissionIds: [apps[0].id] })).status).toBe(403);
-    expect((await (await client(h.app, 'ar@afcd.test')).post(`/apply/calls/${callId}/responses`, {})).status).toBe(403);
+    expect((await (await client(h.app, 'ar@afcd.test')).post(`/apply/calls/${callId}/responses`, {})).status).toBe(200);
   });
 });

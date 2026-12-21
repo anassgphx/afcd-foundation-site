@@ -123,12 +123,12 @@ describe('apply: staff side of applications', () => {
     call = await openCall();
   });
 
-  it('keeps applications from roles that should not see personal data', async () => {
+  it('shows applications to every Studio user, read only', async () => {
     await (await apply(call.slug, youth())).submit();
-    for (const e of ['ar@afcd.test', 'ed@afcd.test', 'rev@afcd.test']) expect((await (await client(h!.app, e)).get('/apply/submissions')).status, e).toBe(403);
+    for (const e of ['ar@afcd.test', 'ed@afcd.test', 'rev@afcd.test']) expect((await (await client(h!.app, e)).get('/apply/submissions')).status, e).toBe(200);
     const o = (await (await client(h!.app, 'ar@afcd.test')).get('/apply/overview')).body;
     expect(o.applications.total).toBe(1);
-    expect(o.recent).toBeNull();
+    expect(o.recent).toHaveLength(1);
     expect((await call.mgr.get('/apply/overview')).body.recent).toHaveLength(1);
   });
 

@@ -74,7 +74,7 @@ describe('evaluation', () => {
     await setup();
     expect((await h!.db.select().from(applySubmissions)).every((s) => s.status === 'under_evaluation')).toBe(true);
     const r1 = await client(h!.app, 'r1@afcd.test'), r2 = await client(h!.app, 'r2@afcd.test');
-    expect((await r1.get('/apply/submissions')).status).toBe(403);                  // reviewers never get the list of applications
+    expect((await r1.get('/apply/submissions')).status).toBe(200);                  // every Studio user sees the applications (read only)
     expect((await r1.get(`/apply/calls/${callId}/evaluation`)).status).toBe(403);
     const mine = (await r1.get('/apply/my-reviews')).body;
     expect(mine).toHaveLength(3);
@@ -101,7 +101,7 @@ describe('evaluation', () => {
     expect((await r2.get(`/apply/reviews/${c}`)).body.application).toBeNull();
   });
 
-  it('lets anyone with a Studio account review what is assigned to them, and nothing more', async () => {
+  it('lets anyone with a Studio account see every application and score what is assigned to them', async () => {
     await mgr.put(`/apply/calls/${callId}/rubric`, { criteria: RUBRIC, settings: { mode: 'double', reviewersPerApplication: 2, blind: true, disagreementPoints: 20 }, rev: 0 });
     await mgr.post(`/apply/calls/${callId}/rubric/publish`);
     // every active account is offered to managers, whatever its role; a deactivated one is not
@@ -113,10 +113,15 @@ describe('evaluation', () => {
     const mine = (await ed.get('/apply/my-reviews')).body as { id: string }[];
     expect(mine).toHaveLength(1);
     expect((await ed.get(`/apply/reviews/${mine[0].id}`)).status).toBe(200);
-    // no calls, no applications list, no one else's review
-    expect((await ed.get('/apply/calls')).status).toBe(403);
-    expect((await ed.get('/apply/submissions')).status).toBe(403);
-    expect((await ed.get(`/apply/submissions/${subs[0]}`)).status).toBe(403);
+    // every application, with the applicant's name and email, read only
+    expect((await ed.get('/apply/calls')).status).toBe(200);
+    const list = await ed.get(`/apply/submissions?call=${callId}`);
+    expect(list.status).toBe(200);
+    expect(JSON.stringify(list.body)).toContain('a0@example.org'); expect(JSON.stringify(list.body)).toContain('Applicant 2');
+    expect((await ed.get(`/apply/submissions/${subs[0]}`)).status).toBe(200);
+    // but no changes, exports, emails to applicants or evaluation management, and no one else's review
+    expect((await ed.post(`/apply/calls/${callId}/assignments`, { submissionIds: [subs[1]], reviewerIds: [ids['ed@afcd.test']] })).status).toBe(403);
+    expect((await ed.get(`/apply/calls/${callId}/evaluation`)).status).toBe(403);
     const other = ((await r1.get('/apply/my-reviews')).body as { id: string }[])[0].id;
     expect([403, 404]).toContain((await ed.get(`/apply/reviews/${other}`)).status);
     // and a read-only account with nothing assigned sees an empty list

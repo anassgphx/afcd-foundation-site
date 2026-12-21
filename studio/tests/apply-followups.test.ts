@@ -164,7 +164,7 @@ describe('apply: unfinished applications', () => {
     await addUser(h!.db, 'view@afcd.test', 'application_viewer'); await addUser(h!.db, 'judge@afcd.test', 'application_reviewer');
     const view = await client(h!.app, 'view@afcd.test'), judge = await client(h!.app, 'judge@afcd.test');
     expect((await view.get(`/apply/calls/${id}/unfinished`)).status).toBe(200); expect((await remind([a.id], view)).status).toBe(403);
-    expect((await judge.get(`/apply/calls/${id}/unfinished`)).status).toBe(403); expect((await remind([a.id], judge)).status).toBe(403);
+    expect((await judge.get(`/apply/calls/${id}/unfinished`)).status).toBe(200); expect((await remind([a.id], judge)).status).toBe(403);
     expect((await mgr.get('/apply/calls/00000000-0000-4000-8000-000000000000/unfinished')).status).toBe(404);
     expect((await remind([])).status).toBe(422); expect(await h!.db.select().from(applyFollowups)).toHaveLength(0);
   });

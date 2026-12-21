@@ -49,7 +49,7 @@ describe('apply: where applicants stop', () => {
     expect(f.steps[1]).toMatchObject({ reached: 3, here: 1 });
     expect(f.steps.at(-1)).toMatchObject({ key: 'review', label: 'Review & submit', reached: 2, here: 1 });
     expect(JSON.stringify(f)).not.toContain('example.org');
-    expect((await (await client(h!.app, 'editor@afcd.test')).get(`/apply/calls/${id}/analytics/funnel`)).status).toBe(403);
+    expect((await (await client(h!.app, 'editor@afcd.test')).get(`/apply/calls/${id}/analytics/funnel`)).status).toBe(200);
     expect((await mgr.get('/apply/calls/not-a-call/analytics/funnel')).status).toBe(404);
   });
 });

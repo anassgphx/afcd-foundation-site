@@ -44,10 +44,11 @@ describe('apply calls', () => {
   }
   const detail = async (id: string) => (await (await client(h!.app, 'admin@afcd.test')).get(`/apply/calls/${id}`)).body;
 
-  it('lets only Apply roles in, and keeps applicants’ future data away from content roles', async () => {
+  it('lets every Studio user see calls, and only Apply roles change them', async () => {
     const ed = await client(h!.app, 'ed@afcd.test'), ro = await client(h!.app, 'ro@afcd.test'), ar = await client(h!.app, 'ar@afcd.test');
-    expect((await ed.get('/apply/calls')).status).toBe(403);
-    expect((await ro.get('/apply/overview')).status).toBe(403);
+    expect((await ed.get('/apply/calls')).status).toBe(200);
+    expect((await ro.get('/apply/overview')).status).toBe(200);
+    expect((await ed.post('/apply/calls', call())).status).toBe(403);
     expect((await ar.get('/apply/calls')).status).toBe(200);
     expect((await ar.post('/apply/calls', call())).status).toBe(403);
     const anon = await h!.app.request('/studio/api/apply/calls');

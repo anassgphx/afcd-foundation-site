@@ -107,9 +107,9 @@ describe('dashboard overview', () => {
     const boss = await client(h.app, 'boss@afcd.test');
     const calls = async (c: typeof boss) => (await c.get('/overview')).body.upcoming.filter((u: any) => u.kind === 'Call');
     expect(await calls(boss)).toEqual([expect.objectContaining({ title: 'OPEN-1', href: `/studio/apply/calls/${open.id}`, apps: 0 })]);
-    // reviewers see the deadline, not the number of applications
+    // every Studio user sees the deadline and how many applications came in
     const r = await calls(await client(h.app, 'rev@afcd.test'));
-    expect(r).toHaveLength(1); expect(r[0].apps).toBeUndefined();
+    expect(r).toHaveLength(1); expect(r[0].apps).toBe(0);
     // someone limited to one program sees only its calls
     const [viewer] = await h.db.select().from(users).where(eq(users.email, 'viewer@afcd.test'));
     const [proj] = await h.db.select().from(projects).limit(1);

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, post } from '../api.ts';
 import { Badge, Icon, Link, LiveBadge, ago, navigate, useCan, useMe, useToast, siteLink } from '../ui.tsx';
+import { stageTiles, todayTasks, type Task } from '../apply/today.ts';
 import '../dashboard.css';
 
 type Mod = { key: string; label: string; href: string; icon: string; live: number; drafts: number; review: number; ready?: number; edits?: number; note?: string; scheduled?: number };
@@ -19,7 +20,13 @@ type Data = {
   recent: { kind: string; title: string; status: string; live: boolean; href: string; at: string }[];
   delivery: { id: string; label: string; what: string; status: string; at: string; error: string | null }[];
 };
-type Cache = { d: Data; langs: Lang[] | null; unread: number | null; at: number };
+/** Applications › Overview's numbers (GET /apply/overview), for people who may see applications. Counts only. */
+type Apps = {
+  applications: { total: number; drafts: number; status: Record<string, number>; eligibility: Record<string, number> };
+  waiting: { title: string }[]; myPending: number | null; toApprove: number | null;
+  trends: { days: { day: string; n: number }[]; last30: number; prev30: number; byCall: { id: string; title: string; status: string; project: string | null; total: number; pending: number }[] };
+};
+type Cache = { d: Data; langs: Lang[] | null; unread: number | null; apps?: Apps | null; at: number };
 type Lang = { lang: string; name: string; native: string; dir: string; total: number; translated: number; status: string | null; live: boolean; publishedLive: boolean };
 
 const KIND_ICON: Record<string, string> = { Project: 'folder', Story: 'log', Event: 'calendar', Opportunity: 'spark', Publication: 'book', Partner: 'partner', 'Team member': 'users', Page: 'layers', Homepage: 'home', 'Contact page': 'mail' };
@@ -41,7 +48,7 @@ function causeOf(err: string) {
 
 export function Dashboard() {
   const me = useMe(); const can = useCan(); const toast = useToast();
-  const canTr = can('translation.read'); const canInbox = can('forms.read');
+  const canTr = can('translation.read'); const canInbox = can('forms.read'); const canApply = can('apply.read');
   // Instant view: the last numbers this user saw (this browser tab only, at most 30 minutes old) show at once,
   // and fresh numbers replace them as soon as they arrive.
   const cacheKey = `studio.dash.${me.user.id}`;
@@ -49,23 +56,25 @@ export function Dashboard() {
   const [d, setD] = useState<Data | null>(cached?.d ?? null); const [err, setErr] = useState('');
   const [langs, setLangs] = useState<Lang[] | null>(cached?.langs ?? null);
   const [unread, setUnread] = useState<number | null>(cached?.unread ?? null);
+  const [apps, setApps] = useState<Apps | null>(cached?.apps ?? null);
   const [at, setAt] = useState<number | null>(cached?.at ?? null); const atRef = useRef(at); atRef.current = at;
   const [loading, setLoading] = useState(false); const [stale, setStale] = useState(!!cached);
   const [busy, setBusy] = useState('');
   const refresh = useCallback(async () => {
     setLoading(true);
     try {
-      const [o, l, u] = await Promise.all([
+      const [o, l, u, a] = await Promise.all([
         api<Data>('/overview'),
         canTr ? api<Lang[]>('/translations').catch(() => [] as Lang[]) : Promise.resolve(null),
         canInbox ? api<{ unread: number }>('/inbox/unread').then((r) => r.unread).catch(() => null) : Promise.resolve(null),
+        canApply ? api<Apps>('/apply/overview').catch(() => null) : Promise.resolve(null),
       ]);
       const now = Date.now();
-      setD(o); setLangs(l); setUnread(u); setAt(now); setErr(''); setStale(false);
-      try { sessionStorage.setItem(cacheKey, JSON.stringify({ d: o, langs: l, unread: u, at: now } satisfies Cache)); } catch { /* storage unavailable */ }
+      setD(o); setLangs(l); setUnread(u); setApps(a); setAt(now); setErr(''); setStale(false);
+      try { sessionStorage.setItem(cacheKey, JSON.stringify({ d: o, langs: l, unread: u, apps: a, at: now } satisfies Cache)); } catch { /* storage unavailable */ }
     } catch (e) { setErr((e as Error).message); }
     finally { setLoading(false); }
-  }, [canTr, canInbox, cacheKey]);
+  }, [canTr, canInbox, canApply, cacheKey]);
   useEffect(() => { refresh(); }, [refresh]);
   // fresh numbers when you come back to the tab (after 30 s) and every 2 minutes while it is visible
   useEffect(() => {
@@ -116,6 +125,18 @@ export function Dashboard() {
   ].filter(Boolean) as string[]) : [];
   const sentence = clear.length ? clear.join(', ').replace(/, ([^,]*)$/, ' and $1') : '';
 
+  // what needs this person, one tile per kind of work, only when there is some (the lists below have the details)
+  const tasks: Task[] = apps ? todayTasks(apps, can) : [];
+  const nextUp = d?.upcoming.find((u) => daysFrom(u.date, d.today) <= 7);
+  const tiles = d ? ([
+    counts.review > 0 && { key: 'review', kind: 'Review', tone: 'warn', icon: 'inbox', title: `${plural(counts.review, 'item')} waiting for your review`, sub: 'Sent for approval', cta: 'Review', to: '/studio/approvals' },
+    counts.publish > 0 && { key: 'publish', kind: 'Ready', tone: 'ok', icon: 'rocket', title: `${plural(counts.publish, 'approved item')} ready to publish`, sub: 'Not on the website yet', cta: 'Publish', to: '/studio/approvals' },
+    counts.changes > 0 && { key: 'changes', kind: 'Changes', tone: 'warn', icon: 'undo', title: `${plural(counts.changes, 'item')} with changes requested`, sub: 'Sent back with comments', cta: 'Update', to: '/studio/approvals' },
+    !!unread && { key: 'inbox', kind: 'Inbox', tone: 'info', icon: 'mail', title: plural(unread, 'unread message'), sub: 'From the website contact form', cta: 'Open the Inbox', to: '/studio/inbox' },
+    ...tasks.map((t) => ({ key: `apply-${t.key}`, kind: 'Applications', tone: t.tone === 'bad' || t.tone === 'warn' || t.tone === 'ok' ? t.tone : 'info', icon: 'users', title: `${t.n} ${t.title[0].toLowerCase()}${t.title.slice(1)}`, sub: t.sub, cta: t.cta, to: t.to })),
+    nextUp && { key: 'soon', kind: 'Coming up', tone: 'neutral', icon: 'calendar', title: nextUp.title, sub: `${nextUp.label}, ${whenFrom(daysFrom(nextUp.date, d.today))}`, cta: 'Open', to: nextUp.href },
+  ].filter(Boolean)) as Tile[] : [];
+
   if (err && !d) return <div className="notice n-bad" role="alert">{err} <button className="btn btn-sm" onClick={refresh}>Try again</button></div>;
 
   return <div className="dsh">
@@ -139,6 +160,8 @@ export function Dashboard() {
     {/* 1 · what did not reach the website: one item, the reason, and what to do */}
     {problems.map((p, i) => <ProblemPanel key={p.key} p={p} small={i > 0} busy={busy === p.key} locked={!!busy} onRetry={() => publishAgain(p)} />)}
 
+    {tiles.length > 0 && <AttentionRail tiles={tiles} />}
+
     {/* 2 · what waits for this person */}
     {d && waiting.length > 0 && <section className="dsh-card" aria-labelledby="dsh-need">
       <div className="dsh-card-h"><h2 id="dsh-need">Waiting for you</h2>{can('project.read') && <Link to="/studio/approvals" className="dsh-more">Approval queue<Icon n="chev" /></Link>}</div>
@@ -148,13 +171,15 @@ export function Dashboard() {
         <span className="dsh-cta">{DECISION[n.kind].cta}<Icon n="chev" /></span></Link></li>)}</ul>
       {waitingTotal > waiting.length && <p className="dsh-foot">Showing {waiting.length} of {waitingTotal}. <Link to="/studio/approvals">See everything in the approval queue</Link></p>}
     </section>}
-    {d && !problems.length && !waiting.length && <section className="dsh-card dsh-done">
+    {d && !problems.length && !waiting.length && !tiles.length && <section className="dsh-card dsh-done">
       <span className="dsh-done-i"><Icon n="check" /></span><div><h2>You’re all caught up</h2><p>Nothing is waiting for you.{unread ? <> <Link to="/studio/inbox">{plural(unread, 'unread message')} in the Inbox</Link></> : null}</p></div>
     </section>}
-    {(sentence || (unread ? problems.length + waiting.length > 0 : false)) && <p className="dsh-clear">
+    {!tiles.length && (sentence || (unread ? problems.length + waiting.length > 0 : false)) && <p className="dsh-clear">
       {sentence && <><Icon n="check" /><span>{sentence[0].toUpperCase() + sentence.slice(1)}.</span></>}
       {!!unread && problems.length + waiting.length > 0 && <Link to="/studio/inbox">{plural(unread, 'unread message')} in the Inbox</Link>}
     </p>}
+
+    {apps && apps.applications.total > 0 && <ApplicationsRow a={apps} />}
 
     <div className="dsh-cols">
       <div className="dsh-main">
@@ -248,12 +273,129 @@ function Soon({ u, today }: { u: Data['upcoming'][number]; today: string }) {
   const zone = 'Africa/Casablanca';
   const day = dt.toLocaleDateString('en-CA', { timeZone: zone });
   const days = Math.round((Date.parse(`${day}T12:00:00Z`) - Date.parse(`${today}T12:00:00Z`)) / 864e5);
-  const when = days === 0 ? 'today' : days === 1 ? 'tomorrow' : `in ${days} days`;
+  const when = whenFrom(days);
   const time = timed ? ` at ${dt.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: zone })}` : '';
   return <Link to={u.href} className="dsh-item soon">
     <span className={`dsh-date${days === 0 ? ' is-today' : ''}`}><small>{dt.toLocaleDateString('en-GB', { month: 'short', timeZone: zone })}</small><b>{dt.toLocaleDateString('en-GB', { day: 'numeric', timeZone: zone })}</b></span>
     <span className="dsh-item-t"><b>{u.title}</b><small>{u.label} {dt.toLocaleDateString('en-GB', { weekday: 'long', timeZone: zone })}{time}, {when}</small>
       {u.apps != null && <span className="dsh-apps"><b>{nf.format(u.apps)}</b> {u.apps === 1 ? 'application' : 'applications'} received</span>}</span></Link>;
+}
+
+/** Days from today (Morocco) to a date or a date and time. */
+function daysFrom(date: string, today: string) {
+  const dt = new Date(date.length > 10 ? date : `${date}T12:00:00Z`);
+  const day = dt.toLocaleDateString('en-CA', { timeZone: 'Africa/Casablanca' });
+  return Math.round((Date.parse(`${day}T12:00:00Z`) - Date.parse(`${today}T12:00:00Z`)) / 864e5);
+}
+const whenFrom = (days: number) => days === 0 ? 'today' : days === 1 ? 'tomorrow' : `in ${days} days`;
+const reduced = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/** A number that counts up from 0 the first time it shows (not for people who ask for less motion). */
+function Num({ n }: { n: number }) {
+  const [v, setV] = useState(() => (reduced() ? n : 0));
+  useEffect(() => {
+    if (reduced()) { setV(n); return; }
+    let raf = 0; const t0 = performance.now();
+    const step = (t: number) => { const p = Math.min(1, (t - t0) / 800); setV(Math.round(n * (1 - (1 - p) ** 3))); if (p < 1) raf = requestAnimationFrame(step); };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [n]);
+  return <>{nf.format(v)}</>;
+}
+
+type Tile = { key: string; kind: string; tone: 'warn' | 'bad' | 'ok' | 'info' | 'neutral'; icon: string; title: string; sub: string; cta: string; to: string };
+/** Needs your attention: one card per kind of work, side by side; arrows (and the arrow keys) move through them. */
+function AttentionRail({ tiles }: { tiles: Tile[] }) {
+  const rail = useRef<HTMLUListElement>(null);
+  const [pos, setPos] = useState({ i: 0, start: true, end: true });
+  const measure = useCallback(() => {
+    const r = rail.current; if (!r) return;
+    const w = (r.firstElementChild as HTMLElement | null)?.offsetWidth ?? 1;
+    setPos({ i: Math.round(r.scrollLeft / (w + 12)), start: r.scrollLeft < 4, end: r.scrollLeft + r.clientWidth >= r.scrollWidth - 4 });
+  }, []);
+  useEffect(() => {
+    measure(); const r = rail.current; if (!r) return;
+    const ro = new ResizeObserver(measure); ro.observe(r);
+    r.addEventListener('scroll', measure, { passive: true });
+    return () => { ro.disconnect(); r.removeEventListener('scroll', measure); };
+  }, [measure, tiles.length]);
+  const go = (dir: number) => { const r = rail.current; const w = (r?.firstElementChild as HTMLElement | null)?.offsetWidth ?? 0; r?.scrollBy({ left: dir * (w + 12), behavior: reduced() ? 'auto' : 'smooth' }); };
+  const scrolls = !(pos.start && pos.end);
+  return <section className="dsh-card dsh-att" aria-labelledby="dsh-att">
+    <div className="dsh-att-h">
+      <h2 id="dsh-att">{tiles.length === 1 ? '1 thing needs your attention' : `${tiles.length} things need your attention`}</h2>
+      {scrolls && <div className="dsh-att-nav">
+        <span aria-hidden="true">{Math.min(pos.i + 1, tiles.length)} / {tiles.length}</span>
+        <button type="button" onClick={() => go(-1)} disabled={pos.start} aria-label="Previous"><Icon n="chev" className="flip" /></button>
+        <button type="button" onClick={() => go(1)} disabled={pos.end} aria-label="Next"><Icon n="chev" /></button>
+      </div>}
+    </div>
+    <ul className="dsh-rail" ref={rail} onKeyDown={(e) => { if (e.key === 'ArrowRight') go(1); if (e.key === 'ArrowLeft') go(-1); }}>
+      {tiles.map((t, i) => <li key={t.key} style={{ animationDelay: `${i * 50}ms` }}><Link to={t.to} className={`dsh-tile t-${t.tone}`}>
+        <span className="dsh-tile-k"><span className="dsh-tile-i"><Icon n={t.icon} /></span><i aria-hidden="true" />{t.kind}</span>
+        <b>{t.title}</b><small>{t.sub}</small>
+        <span className="dsh-tile-cta">{t.cta}<Icon n="chev" /></span>
+      </Link></li>)}
+    </ul>
+  </section>;
+}
+
+const STAGE_BAR: Record<string, string> = { info: '#2563EB', warn: '#D97706', violet: '#7C3AED', ok: '#16A34A', neutral: '#A8A29E' };
+/** Applications: where every application stands, the busiest calls, and applications per day (Applications › Overview's numbers). */
+function ApplicationsRow({ a }: { a: Apps }) {
+  const { tiles } = stageTiles(a.applications.status);
+  const shown = tiles.filter((t) => t.n > 0);
+  const t = a.trends; const diff = t.last30 - t.prev30;
+  const calls = t.byCall.slice(0, 3);
+  return <div className="dsh-apps">
+    <section className="dsh-card dsh-pane" aria-labelledby="dsh-pipe">
+      <div className="dsh-pane-h"><h2 id="dsh-pipe">Applications</h2><Link to="/studio/apply" className="dsh-more">Open Applications<Icon n="chev" /></Link></div>
+      <p className="dsh-big"><b><Num n={a.applications.total} /></b><span>{a.applications.total === 1 ? 'application' : 'applications'} received{a.applications.drafts ? `, ${nf.format(a.applications.drafts)} still drafts` : ''}</span></p>
+      {shown.length > 0 && <>
+        <div className="dsh-seg" role="img" aria-label={shown.map((s) => `${s.label}: ${s.n}`).join(', ')}>
+          {shown.map((s, i) => <i key={s.key} style={{ flexGrow: s.n, background: STAGE_BAR[s.tone], animationDelay: `${i * 70}ms` }} />)}
+        </div>
+        <ul className="dsh-legend">{shown.map((s) => <li key={s.key}><i style={{ background: STAGE_BAR[s.tone] }} />{s.label} · {nf.format(s.n)}</li>)}</ul>
+      </>}
+      {calls.length > 0 && <ul className="dsh-list dsh-calls">{calls.map((c) => <li key={c.id}><Link to={`/studio/apply/calls/${c.id}`} className="dsh-item">
+        <span className="dsh-item-t"><b>{c.title}</b><small>{c.project ?? 'No program'}</small></span>
+        <span className={`dsh-tag ${c.pending ? 't-warn' : 't-ok'}`}><i aria-hidden="true" />{c.pending ? `${nf.format(c.pending)} to review` : 'All reviewed'}</span>
+        <span className="dsh-n" aria-label={`${c.total} applications`}>{nf.format(c.total)}</span>
+      </Link></li>)}</ul>}
+    </section>
+    <section className="dsh-card dsh-pane" aria-labelledby="dsh-perday">
+      <div className="dsh-pane-h"><h2 id="dsh-perday">Applications per day</h2><span className="dsh-pill">Last 30 days</span></div>
+      <p className="dsh-big"><b><Num n={t.last30} /></b><span>in the last 30 days</span>
+        {(t.last30 > 0 || t.prev30 > 0) && <span className={`dsh-tag ${diff > 0 ? 't-ok' : diff < 0 ? 't-warn' : 't-neutral'}`}>{diff > 0 ? '+' : ''}{nf.format(diff)} vs the 30 days before</span>}</p>
+      <PerDay days={t.days} />
+    </section>
+  </div>;
+}
+
+/** Applications per day as a line that draws itself; each day has a tooltip. Drawn at the card's width. */
+function PerDay({ days }: { days: { day: string; n: number }[] }) {
+  const box = useRef<SVGSVGElement>(null); const line = useRef<SVGPolylineElement>(null);
+  const [w, setW] = useState(0); const [len, setLen] = useState(0);
+  useEffect(() => { const el = box.current; if (!el) return; const ro = new ResizeObserver(() => setW(el.clientWidth)); ro.observe(el); setW(el.clientWidth); return () => ro.disconnect(); }, []);
+  useEffect(() => { if (line.current) setLen(Math.ceil(line.current.getTotalLength())); }, [w, days]);
+  const H = 160, top = 10, bot = 22, px = 6;
+  const max = Math.max(4, ...days.map((d) => d.n)) * 1.15;
+  const x = (i: number) => px + (i * (Math.max(w, 60) - 2 * px)) / Math.max(1, days.length - 1);
+  const y = (v: number) => top + (H - top - bot) * (1 - v / max);
+  const pts = days.map((d, i) => `${x(i)},${y(d.n)}`).join(' ');
+  const label = (s: string) => new Date(`${s}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+  const last = days.length - 1; const total = days.reduce((s, d) => s + d.n, 0);
+  return <svg ref={box} className="dsh-chart" viewBox={`0 0 ${Math.max(w, 60)} ${H}`} preserveAspectRatio="none" role="img" aria-label={`${total} applications over the last 30 days, ${days[last]?.n ?? 0} today`}>
+    <defs><linearGradient id="dsh-area" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor="#16A34A" stopOpacity=".18" /><stop offset="1" stopColor="#16A34A" stopOpacity="0" /></linearGradient></defs>
+    {[.25, .5, .75].map((f) => <line key={f} className="grid" x1="0" x2={Math.max(w, 60)} y1={top + (H - top - bot) * f} y2={top + (H - top - bot) * f} />)}
+    {w > 0 && days.length > 1 && <>
+      <polygon className="area" points={`${x(0)},${y(0)} ${pts} ${x(last)},${y(0)}`} fill="url(#dsh-area)" />
+      <polyline ref={line} className="line" points={pts} style={len ? { strokeDasharray: len, strokeDashoffset: len } as React.CSSProperties : undefined} />
+      <circle className="dot" cx={x(last)} cy={y(days[last].n)} r="4" />
+      {days.map((d, i) => <rect key={d.day} className="hit" x={x(i) - (w / days.length) / 2} y={0} width={w / days.length} height={H - bot}><title>{`${label(d.day)}: ${d.n} ${d.n === 1 ? 'application' : 'applications'}`}</title></rect>)}
+      {[0, Math.floor(last / 2), last].map((i) => <text key={i} x={x(i)} y={H - 6} textAnchor={i === 0 ? 'start' : i === last ? 'end' : 'middle'}>{i === last ? 'Today' : label(days[i].day)}</text>)}
+    </>}
+  </svg>;
 }
 
 /** New: everything this person can create, in one menu. */

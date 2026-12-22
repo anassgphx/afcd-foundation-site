@@ -15,6 +15,8 @@ import { runCheckins } from './modules/apply/checkin.ts';
 import { syncAll as syncSheets } from './modules/apply/sheets.ts';
 import { runAlerts } from './modules/apply/monitor.ts';
 import { runRetention } from './modules/apply/retention.ts';
+import { BIN_DAYS, emptyBin } from './modules/apply/erase.ts';
+import { purgeSecurityRecords } from './modules/security/service.ts';
 import { processAcks } from './modules/inbox/ack.ts';
 import { processQueue as processMailing } from './modules/mailing/queue.ts';
 import { purgeUnconfirmed } from './modules/mailing/service.ts';
@@ -62,6 +64,12 @@ const tick = HEALTH.loop('scheduler', 'The scheduler (scheduled publishing, call
     // AFCD Apply → intake alerts (weekly summary, behind target) for calls that chose people to get them
     try { const n = await runAlerts(db, cfg); if (n) console.log(`[scheduler] sent ${n} intake alert email(s)`); }
     catch (e) { report(fail, 'intake alerts')(e); }
+    // Security records: expired sessions, sign-in attempts after 7 days, activity log after 2 years (modules/security)
+    try { const n = await purgeSecurityRecords(db); if (n.sessions + n.signIns + n.audit) console.log(`[scheduler] security clean-up: ${n.sessions} expired session(s), ${n.signIns} sign-in record(s), ${n.audit} activity entr(ies)`); }
+    catch (e) { report(fail, 'security clean-up')(e); }
+    // AFCD Apply → the bin: applications deleted more than 30 days ago are erased for good (Law 09-08)
+    try { const n = await emptyBin(db, cfg); if (n) console.log(`[scheduler] erased ${n} application(s) from Deleted after ${BIN_DAYS} days`); }
+    catch (e) { report(fail, 'applications bin')(e); }
     // AFCD Apply → retention: flags calls whose applications passed their retention date (nothing is deleted)
     try { const n = await runRetention(db); if (n) console.log(`[scheduler] ${n} call(s) flagged as past their retention date`); }
     catch (e) { report(fail, 'retention flags')(e); }

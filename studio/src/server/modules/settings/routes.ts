@@ -10,7 +10,9 @@ import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { Hono } from 'hono';
 import { sql } from 'drizzle-orm';
-import { AppError, perm, requirePerm, type Env } from '../../http.ts';
+import { AppError, perm, requirePerm, requireUser, type Env } from '../../http.ts';
+import { HTTPException } from 'hono/http-exception';
+import type { Context } from 'hono';
 import { can } from '../../rbac.ts';
 import { CATEGORIES, FIELDS } from './catalog.ts';
 import * as S from './service.ts';
@@ -78,10 +80,13 @@ export function registerSettingsRoutes(api: Hono<Env>) {
     });
   });
 
+  // Super Administrator only (audit S-02, 21 Dec 2026): whoever chooses the mail server receives every password-reset
+  // link, and a backup holds every password hash and every applicant's data, so a website admin must not have either.
+  const superOnly = (c: Context<Env>, what: string) => { if (requireUser(c).role !== 'super_admin') throw new HTTPException(403, { message: `Only a Super Administrator can ${what}.` }); };
   api.put('/settings/:category{general|branding|contact|email}', perm('settings.update'), async (c) => {
     const cat = c.req.param('category');
     if (cat === 'email') {
-      requirePerm(c, 'settings.admin');
+      requirePerm(c, 'settings.admin'); superOnly(c, 'change the email server');
       return c.json({ email: await E.save(c.var.db, c.var.cfg, me(c), await c.req.json()) });
     }
     if (!S.isSiteCategory(cat)) throw new AppError(404, 'Unknown settings category.');
@@ -103,7 +108,7 @@ export function registerSettingsRoutes(api: Hono<Env>) {
   });
   api.post('/settings/history/:id/restore', perm('settings.admin'), async (c) => {
     const r = await S.revision(c.var.db, c.req.param('id'));
-    if (r.category === 'email') return c.json({ category: 'email', email: await E.restore(c.var.db, c.var.cfg, me(c), r.id) });
+    if (r.category === 'email') { superOnly(c, 'change the email server'); return c.json({ category: 'email', email: await E.restore(c.var.db, c.var.cfg, me(c), r.id) }); }
     if (r.category === 'templates') return c.json({ category: 'templates', ...(await T.save(c.var.db, me(c), r.values, r.id)) });
     if (r.category === 'notifications') return c.json({ category: 'notifications', ...(await N.save(c.var.db, c.var.cfg, me(c), r.values, r.id)) });
     return c.json(await S.restore(c.var.db, me(c), c.var.user!.role, r.id));
@@ -127,12 +132,13 @@ export function registerSettingsRoutes(api: Hono<Env>) {
   api.get('/settings/backups', perm('settings.admin'), (c) => c.json(OPS.listBackups(c.var.cfg)));
   api.post('/settings/backups', perm('settings.admin'), async (c) => c.json(await OPS.createBackup(c.var.db, c.var.cfg, me(c))));
   api.get('/settings/backups/:name/download', perm('settings.admin'), async (c) => {
+    superOnly(c, 'download a backup');
     const f = await OPS.backupDownload(c.var.db, c.var.cfg, me(c), c.req.param('name'));
     c.header('Content-Type', 'application/octet-stream'); c.header('Cache-Control', 'private, no-store'); c.header('X-Content-Type-Options', 'nosniff');
     c.header('Content-Disposition', `attachment; filename="${f.filename.replace(/[^\w.-]/g, '_')}"`);
     return c.body(f.bytes);
   });
-  api.delete('/settings/backups/:name', perm('settings.admin'), async (c) => c.json(await OPS.deleteBackup(c.var.db, c.var.cfg, me(c), c.req.param('name'))));
+  api.delete('/settings/backups/:name', perm('settings.admin'), async (c) => { superOnly(c, 'delete a backup'); return c.json(await OPS.deleteBackup(c.var.db, c.var.cfg, me(c), c.req.param('name'))); });
 
   // ---------------------------------------------------------------- Domain & DNS (real lookups on request)
   api.get('/settings/domain', perm('settings.read'), async (c) => c.json({ last: await DNS.last(c.var.db) }));

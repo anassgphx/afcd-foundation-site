@@ -95,6 +95,14 @@ async function cancelQueuedFor(db: DB, ids: string[], now = new Date()) {
   await db.update(newsletterMessages).set({ status: 'cancelled', updatedAt: now }).where(and(inArray(newsletterMessages.subscriberId, ids), eq(newsletterMessages.status, 'queued')));
 }
 
+/** Before deleting people: stop their queued emails and erase their address from the outbox (Law 09-08 art. 8).
+ *  Used by Mailing's delete and by the Inbox's subscriber delete. */
+export async function forgetOutbox(db: DB, ids: string[]) {
+  if (!ids.length) return;
+  await cancelQueuedFor(db, ids);
+  await db.update(newsletterMessages).set({ toEmail: 'deleted' }).where(inArray(newsletterMessages.subscriberId, ids));
+}
+
 // ---------------------------------------------------------------- Staff: list
 export const listQuery = z.object({
   q: z.string().trim().max(80).optional().default(''),
@@ -240,8 +248,7 @@ export async function unsubscribeMany(db: DB, me: Me, raw: unknown) {
 /** Erases people (a deletion request). Their delivery records stay, without a link to them, for the campaign counts. */
 export async function removeMany(db: DB, me: Me, raw: unknown, ip: string | null) {
   const r = idsSchema.safeParse(raw); if (!r.success) throw new AppError(422, 'Choose who to delete.');
-  await cancelQueuedFor(db, r.data.ids);
-  await db.update(newsletterMessages).set({ toEmail: 'deleted' }).where(inArray(newsletterMessages.subscriberId, r.data.ids));
+  await forgetOutbox(db, r.data.ids);
   const rows = await db.delete(S).where(inArray(S.id, r.data.ids)).returning({ id: S.id });
   if (rows.length) await audit(db, me, 'mailing.subscriber_delete', { type: 'mailing' }, `Deleted ${rows.length} subscriber(s) and their personal data`, { ids: rows.map((x) => x.id) }, ip);
   return rows.length;

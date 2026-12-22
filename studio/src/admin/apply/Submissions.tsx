@@ -2,7 +2,7 @@
 // one application opens in the drawer (Drawer.tsx); the older separate application page was retired.
 import { useCallback, useEffect, useState } from 'react';
 import { api, del, post, ApiError } from '../api.ts';
-import { Icon, Link, Modal, fmtDate, useCan, useToast } from '../ui.tsx';
+import { Icon, Link, Modal, fmtDate, useCan, useMe, useToast } from '../ui.tsx';
 import { TableSkeleton } from '../DataTable.tsx';
 import './submissions.css';
 import { StatusBadge as StatusBadge2 } from './badges.tsx';
@@ -20,7 +20,8 @@ export const TeamBadge = ({ n }: { n?: number }) => (n ?? 1) > 1 ? <span classNa
 
 /** The applications table: filtered by the Applicants pipeline (call, stage statuses, eligibility, search). Bulk status changes for managers. */
 export function SubmissionsTable({ call, status, eligibility, q, team = '', hint, onChanged, onOpen, onRows, reloadKey, bin }: { call: string; status: string; eligibility: string; q: string; team?: string; hint?: React.ReactNode; onChanged?: () => void; onOpen?: (id: string) => void; onRows?: (ids: string[]) => void; reloadKey?: number; bin?: boolean }) {
-  const can = useCan(); const toast = useToast();
+  const can = useCan(); const toast = useToast(); const me = useMe();
+  const [erase, setErase] = useState<Row | null>(null);
   const [rows, setRows] = useState<Row[] | null>(null); const [total, setTotal] = useState(0); const [people, setPeople] = useState(0); const [next, setNext] = useState<string | null>(null);
   const [sel, setSel] = useState<Set<string>>(new Set()); const [busy, setBusy] = useState(false); const [gone, setGone] = useState<Row | null>(null);
   const qs = (cursor?: string) => new URLSearchParams(Object.entries({ call, status, eligibility, q, team, bin: bin ? '1' : '', cursor: cursor ?? '' }).filter(([, v]) => v)).toString();
@@ -62,6 +63,7 @@ export function SubmissionsTable({ call, status, eligibility, q, team = '', hint
             <td className="r"><small>{fmtDate(r.submittedAt)}</small></td>
             {onOpen && <td className="r sb-acts">{manage && (r.status === 'submitted' || r.status === 'eligibility_review') && r.eligibility !== 'ineligible' && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void toIn(r)} title="Move to In review">Send to In review</button>}
               <button type="button" className="btn btn-sm" onClick={() => onOpen(r.id)}>View</button>
+              {bin && me.user.role === 'super_admin' && <button type="button" className="btn btn-sm btn-danger" disabled={busy} onClick={() => setErase(r)} title="Erase this applicant's data for good (right to erasure)">Erase for good</button>}
               {can('apply.submission.manage') && (bin ? <button type="button" className="btn btn-sm" disabled={busy} onClick={() => setGone(r)}>Restore</button>
                 : <button type="button" className="btn btn-sm btn-danger" disabled={busy} onClick={() => setGone(r)}>Delete</button>)}</td>}</tr>)}</tbody></table></div>}
       {rows && rows.length > 0 && <div className="sb-foot"><span>{rows.length} of {total} shown{people > total ? ` · ${people} people with team members` : ''}</span>{next && <button className="btn btn-sm" disabled={busy} onClick={more}>{busy ? 'Loading…' : 'Show 50 more'}</button>}</div>}
@@ -71,6 +73,28 @@ export function SubmissionsTable({ call, status, eligibility, q, team = '', hint
       <div className="modal-b stack"><p style={{ margin: 0 }}><span className="mono">{gone.reference}</span> · <b>{gone.applicantName || gone.applicantEmail || 'No name'}</b></p>
         {bin ? <p style={{ margin: 0 }}>It goes back to the applicants list, at the stage it was in.</p>
           : <><p style={{ margin: 0 }}>It moves to <b>Deleted</b> and is left out of lists, counts, reviews and emails. Emails still waiting to be sent to this applicant are cancelled.</p>
-            <p style={{ margin: 0 }} className="muted">Nothing is erased: answers, files and history are kept, and you can restore it from Deleted. The applicant is not told.</p></>}</div></Modal>}
+            <p style={{ margin: 0 }} className="muted">Nothing is erased: answers, files and history are kept, and you can restore it from Deleted. The applicant is not told. Applications left in Deleted for 30 days are erased for good.</p></>}</div></Modal>}
+    {erase && <EraseApplication row={erase} onClose={() => setErase(null)} onDone={() => { setErase(null); void load(); onChanged?.(); }} />}
   </>;
+}
+
+/** Erase one application for good (Law 09-08, right to erasure). Super Administrators, from Deleted only; the reference is typed. */
+function EraseApplication({ row, onClose, onDone }: { row: Row; onClose: () => void; onDone: () => void }) {
+  const toast = useToast();
+  const [typed, setTyped] = useState(''); const [busy, setBusy] = useState(false); const [err, setErr] = useState('');
+  const ok = typed.trim().toUpperCase() === row.reference.toUpperCase();
+  async function go() {
+    setBusy(true); setErr('');
+    try { await post(`/apply/submissions/${row.id}/erase`, { confirm: typed.trim() }); toast(`${row.reference} was erased for good.`); onDone(); }
+    catch (e) { setErr(e instanceof ApiError ? e.message : (e as Error).message); setBusy(false); }
+  }
+  return <Modal size="sm" title="Erase this application for good?" onClose={() => !busy && onClose()} footer={<><button className="btn" disabled={busy} onClick={onClose}>Cancel</button>
+    <button className="btn btn-danger" disabled={!ok || busy} onClick={() => void go()}>{busy ? 'Erasing…' : 'Erase for good'}</button></>}>
+    <div className="modal-b stack">
+      <p style={{ margin: 0 }}><span className="mono">{row.reference}</span> · <b>{row.applicantName || row.applicantEmail || 'No name'}</b></p>
+      <p style={{ margin: 0 }}>The application, its answers, uploaded files, reviews, decisions, emails, history and check-in details are erased. <b>This cannot be undone.</b></p>
+      <p style={{ margin: 0 }} className="muted">The activity log keeps one line with the reference only. Copies outside Studio are not touched: if this call was exported to Google Sheets or downloaded, delete the applicant there too. Other applications from the same person stay.</p>
+      {err && <div className="notice n-warn" role="alert"><div>{err}</div></div>}
+      <label className="field"><span>Type <b className="mono">{row.reference}</b> to confirm</span><input className="input mono" value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" spellCheck={false} /></label>
+    </div></Modal>;
 }

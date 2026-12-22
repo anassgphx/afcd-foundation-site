@@ -21,6 +21,7 @@ import * as AL from './alumni.ts';
 import * as MON from './monitor.ts';
 import * as RET from './retention.ts';
 import * as PU from './purge.ts';
+import * as ER from './erase.ts';
 import { applyGuard, scopeOf } from './access.ts';
 import * as A from './access.ts';
 import { callAnalytics, callAnswers, callCross, callFunnel, overviewTrends, programAnalytics } from './analytics.ts';
@@ -131,6 +132,11 @@ export function registerApplyRoutes(api: Hono<Env>) {
   // Delete moves an application to the bin (nothing erased); Restore brings it back. Both are audited.
   api.delete('/apply/submissions/:id', perm('apply.submission.manage'), async (c) => c.json(await S.deleteSubmission(c.var.db, actor(c), c.req.param('id'), await c.req.json().catch(() => ({})))));
   api.post('/apply/submissions/:id/restore', perm('apply.submission.manage'), async (c) => c.json(await S.restoreSubmission(c.var.db, actor(c), c.req.param('id'))));
+  // erase for good (Law 09-08, right to erasure): an application in the bin, Super Administrator only, the reference typed to confirm
+  api.post('/apply/submissions/:id/erase', perm('apply.submission.manage'), async (c) => {
+    if (requireUser(c).role !== 'super_admin') throw new HTTPException(403, { message: 'Only a Super Administrator can erase an application for good.' });
+    return c.json(await ER.eraseSubmission(c.var.db, c.var.cfg, actor(c), c.req.param('id'), await c.req.json().catch(() => ({}))));
+  });
   api.post('/apply/submissions/:id/printed', perm('apply.submission.read'), perm('apply.export'), async (c) => c.json(await S.recordPrint(c.var.db, actor(c), c.req.param('id'), await c.req.json().catch(() => ({})))));
   api.post('/apply/submissions/:id/applicant', perm('apply.submission.manage'), async (c) => c.json(await S.correctApplicant(c.var.db, actor(c), c.req.param('id'), await c.req.json().catch(() => ({})))));
   // teams: correct the list of team members (or read it from the answers again), and ask the lead for missing emails

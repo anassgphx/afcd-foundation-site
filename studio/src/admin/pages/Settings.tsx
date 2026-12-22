@@ -2,7 +2,8 @@
 // strip of real states. Every value shown comes from the server; categories that are not built yet say so plainly.
 import { useEffect, useMemo, useState } from 'react';
 import { api, post } from '../api.ts';
-import { Icon, Link, Modal, ago, fmtDate, navigate, usePath, useToast } from '../ui.tsx';
+import { Icon, Link, Modal, ago, fmtDate, navigate, useMe, usePath, useToast } from '../ui.tsx';
+import { SecurityCenter } from './SecurityCenter.tsx';
 import { MediaPicker, type MediaItem } from './Media.tsx';
 import { Checks, Dot, EFFECT, F, Loading, PanelHead, SaveBar, useForm, type Effect } from './settingsKit.tsx';
 import { BackupsPanel, DomainPanel, LocalizationPanel, MaintenancePanel, MediaPanel, NotificationsPanel, PerformancePanel, SecurityPanel, SeoPanel, TemplatesPanel } from './SettingsMore.tsx';
@@ -43,6 +44,7 @@ function Badge({ v, id }: { v: string | null | undefined; id: string }) {
 export function SettingsPage() {
   const path = usePath();
   const area = settingsArea(path); const A = AREA_TITLE[area];   // Website settings or System (pages/settingsArea.ts)
+  const isSuper = useMe().user.role === 'super_admin';
   const cat = path.match(/^\/studio\/settings\/([a-z]+)/)?.[1] ?? A.first;
   const [data, setData] = useState<Data | null>(null);
   const [err, setErr] = useState('');
@@ -91,7 +93,7 @@ export function SettingsPage() {
             : current.id === 'localization' ? <LocalizationPanel c={current} />
             : current.id === 'media' ? <MediaPanel c={current} />
             : current.id === 'performance' ? <PerformancePanel c={current} />
-            : current.id === 'security' ? <SecurityPanel c={current} perms={data.permissions} />
+            : current.id === 'security' ? (isSuper ? <SecurityCenter c={current} /> : <SecurityPanel c={current} perms={data.permissions} />)
             : current.id === 'backups' ? <BackupsPanel c={current} perms={data.permissions} />
             : current.id === 'maintenance' ? <MaintenancePanel c={current} perms={data.permissions} />
             : <AdvancedPanel admin={data.permissions.admin} />}

@@ -67,8 +67,10 @@ export function applyGuard(): MiddlewareHandler<Env> {
     if (/^\/apply\/email-templates\//.test(path) && method !== 'GET' && !q) throw new HTTPException(403, { message: 'Only people who see every program can change the default email texts. Change this call’s own texts instead.' });
     // Every write body is read as JSON whatever its Content-Type says: the handlers parse it with c.req.json(), which
     // ignores the header, so checking only "application/json" let text/plain bodies past this guard (audit A-01).
-    // Staff /apply routes take no file uploads; a multipart body is not JSON and is left to the route.
-    if (method !== 'GET' && method !== 'HEAD' && !(c.req.header('content-type') ?? '').includes('multipart/form-data')) {
+    // Staff /apply routes take no file uploads, so a multipart body from someone limited to programs is refused outright:
+    // skipping the check for it let a JSON body labelled multipart past this guard (audit S-01, 21 Dec 2026).
+    if (method !== 'GET' && method !== 'HEAD' && /multipart\/form-data/i.test(c.req.header('content-type') ?? '')) throw new HTTPException(415, { message: 'Send this request as JSON.' });
+    if (method !== 'GET' && method !== 'HEAD') {
       const b = await c.req.json().catch(() => null) as Record<string, unknown> | null;
       if (b && typeof b === 'object') {
         const arr = (k: string) => (Array.isArray(b[k]) ? (b[k] as unknown[]).filter((x): x is string => typeof x === 'string') : []);

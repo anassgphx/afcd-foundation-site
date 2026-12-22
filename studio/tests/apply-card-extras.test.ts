@@ -41,6 +41,6 @@ describe('apply: analytics card extras', () => {
     expect((await mgr.post(`/apply/calls/${id}/analytics/answers`, { key: 'motivation', search: 'agadir' })).body.total).toBe(1);
     expect((await mgr.post(`/apply/calls/${id}/analytics/answers`, { key: 'availability' })).status).toBe(422);
     const editor = await client(h!.app, 'editor@afcd.test');
-    expect((await editor.post(`/apply/calls/${id}/analytics/answers`, { key: 'motivation' })).status).toBe(200);   // every Studio user reads applications
+    expect((await editor.post(`/apply/calls/${id}/analytics/answers`, { key: 'motivation' })).status).toBe(403);   // S-03: content editors do not read applications
   });
 });

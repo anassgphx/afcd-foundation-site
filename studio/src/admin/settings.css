@@ -253,3 +253,16 @@
 @media (max-width: 560px) { .set-search { width: 100%; flex-basis: 100%; } }
 .set-line { display: block; }
 .set-line > .set-dot { display: inline-block; margin-right: 7px; vertical-align: 0; }
+
+/* Settings → Security (Super Administrators): tabs, amber checks, compact tables */
+.sec-tabs { justify-self: start; max-width: 100%; overflow-x: auto; }
+.set-ck.warn { border-color: var(--warn); background: var(--warn-bg); }
+.sec-ck-link { font-size: 12px; margin-left: 6px; }
+.sec-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
+.sec-filters .input, .sec-filters .select { width: auto; min-width: 140px; }
+.sec-ua { display: block; max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.sec-flag { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 999px; font-size: 11px; background: var(--warn-bg); color: var(--warn-ink, inherit); }
+.sec-bad { color: var(--bad); }
+.set-table td.sec-sum { max-width: 420px; }
+.sec-table td { overflow-wrap: break-word; }   /* break only words too long for the cell (emails), never short ones */
+.sec-table td.r { white-space: nowrap; }

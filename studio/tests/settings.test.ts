@@ -115,7 +115,7 @@ describe('email & SMTP: secrets and test email', () => {
   });
 
   it('never returns the password, and keeps it out of revisions and the audit log', async () => {
-    const r = await users.admin.put('/settings/email', SMTP);
+    const r = await users.super.put('/settings/email', SMTP);
     expect(r.status).toBe(200);
     expect(r.body.email.hasPassword).toBe(true);
     const everything = JSON.stringify([r.body, (await users.admin.get('/settings')).body, (await users.admin.get('/settings/history?category=email')).body,
@@ -127,7 +127,7 @@ describe('email & SMTP: secrets and test email', () => {
     expect(rev.changed).toContain('password');
     expect(rev.values).toMatchObject({ host: 'smtp.example.test', passwordSet: true });
     // keeping the password: omit it; the revision then records no password change
-    await users.admin.put('/settings/email', { ...SMTP, password: undefined, fromName: 'AFCD Test' });
+    await users.super.put('/settings/email', { ...SMTP, password: undefined, fromName: 'AFCD Test' });
     const revs = await h.db.select().from(settingsRevisions).where(eq(settingsRevisions.category, 'email'));
     expect(revs).toHaveLength(2);
     expect(revs.find((x) => x.values.fromName === 'AFCD Test')!.changed).toEqual(['fromName']);
@@ -136,7 +136,7 @@ describe('email & SMTP: secrets and test email', () => {
   it('reports the server’s answer, rate-limits, and records failures', async () => {
     const off = await users.admin.post('/settings/email/test');
     expect(off.body).toMatchObject({ ok: false, stage: 'settings' });
-    await users.admin2.put('/settings/email', SMTP);
+    await users.super.put('/settings/email', SMTP);
     const ok = await users.admin2.post('/settings/email/test');
     expect(ok.status).toBe(200);
     expect(ok.body).toMatchObject({ ok: true, to: 'admin2@afcd.test', host: 'smtp.example.test', response: '250 2.0.0 Ok: queued as FAKE123' });
@@ -159,7 +159,7 @@ describe('email & SMTP: secrets and test email', () => {
   });
 
   it('runs real-shaped connection checks and says what failed', async () => {
-    await users.admin.put('/settings/email', SMTP);
+    await users.super.put('/settings/email', SMTP);
     setProbe({ dns: async () => ['192.0.2.10'], tcp: async () => { throw Object.assign(new Error('refused'), { code: 'ECONNREFUSED' }); } });
     const d = (await users.admin.post('/settings/email/diagnose')).body;
     const by = Object.fromEntries(d.checks.map((c: { id: string; ok: boolean | null; detail: string }) => [c.id, c]));
@@ -190,11 +190,12 @@ describe('settings history and restore', () => {
   });
 
   it('restores email values but never a password', async () => {
-    await users.admin.put('/settings/email', { ...SMTP, enabled: false, password: undefined, user: '' });
-    await users.admin.put('/settings/email', { ...SMTP, enabled: false, user: '', host: 'smtp2.example.test', password: undefined });
+    await users.super.put('/settings/email', { ...SMTP, enabled: false, password: undefined, user: '' });
+    await users.super.put('/settings/email', { ...SMTP, enabled: false, user: '', host: 'smtp2.example.test', password: undefined });
     const [newest, older] = (await users.admin.get('/settings/history?category=email')).body;
     void newest;
-    expect((await users.admin.post(`/settings/history/${older.id}/restore`)).status).toBe(200);
+    expect((await users.admin.post(`/settings/history/${older.id}/restore`)).status).toBe(403);   // S-02: website admins cannot set the mail server
+    expect((await users.super.post(`/settings/history/${older.id}/restore`)).status).toBe(200);
     expect((await users.admin.get('/settings')).body.email.host).toBe('smtp.example.test');
     expect((await users.seo.get('/settings/history')).body.every((r: { category: string }) => r.category !== 'email')).toBe(true);
     expect((await users.seo.get(`/settings/history/${older.id}`)).status).toBe(404);

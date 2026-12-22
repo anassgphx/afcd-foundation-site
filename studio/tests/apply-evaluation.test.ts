@@ -115,12 +115,15 @@ describe('evaluation', () => {
     const mine = (await ed.get('/apply/my-reviews')).body as { id: string }[];
     expect(mine).toHaveLength(1);
     expect((await ed.get(`/apply/reviews/${mine[0].id}`)).status).toBe(200);
-    // every application, with the applicant's name and email, read only
-    expect((await ed.get('/apply/calls')).status).toBe(200);
-    const list = await ed.get(`/apply/submissions?call=${callId}`);
+    // S-03: a content editor scores what is assigned, but does not browse calls or every applicant's personal data
+    expect((await ed.get('/apply/calls')).status).toBe(403);
+    expect((await ed.get(`/apply/submissions?call=${callId}`)).status).toBe(403);
+    expect((await ed.get(`/apply/submissions/${subs[0]}`)).status).toBe(403);
+    // a read-only account still sees every application, read only
+    const ro = await client(h!.app, 'ro@afcd.test');
+    const list = await ro.get(`/apply/submissions?call=${callId}`);
     expect(list.status).toBe(200);
     expect(JSON.stringify(list.body)).toContain('a0@example.org'); expect(JSON.stringify(list.body)).toContain('Applicant 2');
-    expect((await ed.get(`/apply/submissions/${subs[0]}`)).status).toBe(200);
     // but no changes, exports, emails to applicants or evaluation management, and no one else's review
     expect((await ed.post(`/apply/calls/${callId}/assignments`, { submissionIds: [subs[1]], reviewerIds: [ids['ed@afcd.test']] })).status).toBe(403);
     expect((await ed.get(`/apply/calls/${callId}/evaluation`)).status).toBe(403);

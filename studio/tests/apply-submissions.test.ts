@@ -123,9 +123,10 @@ describe('apply: staff side of applications', () => {
     call = await openCall();
   });
 
-  it('shows applications to every Studio user, read only', async () => {
+  it('shows applications to Studio users (not content editors), read only', async () => {
     await (await apply(call.slug, youth())).submit();
-    for (const e of ['ar@afcd.test', 'ed@afcd.test', 'rev@afcd.test']) expect((await (await client(h!.app, e)).get('/apply/submissions')).status, e).toBe(200);
+    for (const e of ['ar@afcd.test', 'rev@afcd.test']) expect((await (await client(h!.app, e)).get('/apply/submissions')).status, e).toBe(200);
+    expect((await (await client(h!.app, 'ed@afcd.test')).get('/apply/submissions')).status).toBe(403);   // S-03
     const o = (await (await client(h!.app, 'ar@afcd.test')).get('/apply/overview')).body;
     expect(o.applications.total).toBe(1);
     expect(o.recent).toHaveLength(1);

@@ -61,7 +61,7 @@ describe('apply: intake monitoring', () => {
     expect((await view.put(`/apply/calls/${id}/monitoring`, { target: 30, recipients: [], weekly: false, behind: false })).status).toBe(403);
 
     const people = (await mgr.get(`/apply/calls/${id}/monitoring`)).body.people.map((p: { email: string }) => p.email);
-    expect(people).toContain('view@afcd.test'); expect(people).toContain('editor@afcd.test');   // every Studio user can be chosen; nobody gets alerts unless chosen
+    expect(people).toContain('view@afcd.test'); expect(people).not.toContain('editor@afcd.test');   // anyone who sees applications can be chosen (S-03: not content editors); nobody gets alerts unless chosen
     // limited to another program: cannot be chosen for this call
     const [green] = await h!.db.select().from(projects).where(eq(projects.slug, 'green-schools'));
     await admin.put(`/apply/access/${await idOf('other@afcd.test')}`, { projectIds: [green.id] });

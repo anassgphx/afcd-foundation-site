@@ -21,7 +21,7 @@ const message = (over: Record<string, unknown> = {}) => h.app.request('/forms/v1
 beforeEach(async () => {
   h = await makeApp(); sent = []; resetGuard();
   setSender(async (_s, m) => { sent.push(m); return { messageId: `<fake-${sent.length}@example.test>`, response: '250 OK fake' }; });
-  const roles = { admin: 'website_admin', seo: 'seo_manager', rev: 'content_reviewer', ed: 'content_editor', ro: 'read_only' } as const;
+  const roles = { super: 'super_admin', admin: 'website_admin', seo: 'seo_manager', rev: 'content_reviewer', ed: 'content_editor', ro: 'read_only' } as const;
   u = {};
   for (const [k, role] of Object.entries(roles)) { await addUser(h.db, `${k}@afcd.test`, role); u[k] = await client(h.app, `${k}@afcd.test`); }
 });
@@ -66,7 +66,7 @@ describe('new-message notifications', () => {
   it('needs email sending and eligible recipients', async () => {
     const id = await ids();
     expect((await u.admin.put('/settings/notifications', { newMessages: { enabled: true, recipients: [id.admin], intervalMinutes: 60 } })).status).toBe(422);   // SMTP off
-    await u.admin.put('/settings/email', SMTP);
+    await u.super.put('/settings/email', SMTP);
     const ro = await u.admin.put('/settings/notifications', { newMessages: { enabled: true, recipients: [id.ro], intervalMinutes: 60 } });
     expect(ro.status).toBe(422);   // read_only cannot read the Inbox
     expect((await u.admin.put('/settings/notifications', { newMessages: { enabled: true, recipients: [id.admin], intervalMinutes: 60 } })).status).toBe(200);
@@ -74,7 +74,7 @@ describe('new-message notifications', () => {
 
   it('sends counts and topics only, skips spam, and waits for the interval', async () => {
     const id = await ids();
-    await u.admin.put('/settings/email', SMTP);
+    await u.super.put('/settings/email', SMTP);
     await u.admin.put('/settings/notifications', { newMessages: { enabled: true, recipients: [id.admin], intervalMinutes: 60 } });
     await message(); await message({ topic: 'Partnership', name: 'Another Fake', email: 'another.fake@example.test', message: 'Secret fake text' }); await message({ website: 'spam-bot' });
     const r1 = await flush(h.db, h.cfg);
@@ -131,8 +131,9 @@ describe('backups', () => {
     expect(list.supported).toBe(true);
     expect(list.backups[0]).toMatchObject({ name: r.body.name, kind: 'studio' });
     expect((await u.admin.post('/settings/backups')).status).toBe(429);
-    expect((await u.admin.raw('DELETE', '/settings/backups/..%2Fpg')).status).toBe(404);
-    expect((await u.admin.raw('DELETE', `/settings/backups/${r.body.name}`)).status).toBe(200);
+    expect((await u.super.raw('DELETE', '/settings/backups/..%2Fpg')).status).toBe(404);
+    expect((await u.admin.raw('DELETE', `/settings/backups/${r.body.name}`)).status).toBe(403);   // S-02
+    expect((await u.super.raw('DELETE', `/settings/backups/${r.body.name}`)).status).toBe(200);
     expect(readdirSync(join(h.cfg.dataDir, 'backups'))).toHaveLength(0);
     expect((await h.db.select().from(auditLog)).map((a) => a.action)).toEqual(expect.arrayContaining(['settings.backup_created', 'settings.backup_deleted']));
   });
@@ -150,7 +151,7 @@ describe('backups', () => {
     expect(server.map((b: { name: string }) => b.name)).toEqual(['20261209-033001', '20261208-033001']);
     expect(server[0].parts).toEqual({ 'db.dump': 1505549, 'data.tgz': 1210096632, 'site-content.tgz': 195185583 });
     expect(list.covers).toMatch(/^Every night at 03:30 \(server time\), the server saves the whole database/);
-    expect((await u.admin.raw('DELETE', '/settings/backups/20261209-033001')).status).toBe(404);   // server backups are not deleted from Studio
+    expect((await u.super.raw('DELETE', '/settings/backups/20261209-033001')).status).toBe(404);   // server backups are not deleted from Studio
     expect(server.every((b: { download: boolean }) => b.download === false)).toBe(true);   // no backups folder mounted: no download
     writeFileSync(join(h.cfg.dataDir, 'server-backups.json'), '{not json');
     expect((await u.admin.get('/settings/backups')).body.server).toBeNull();
@@ -168,16 +169,17 @@ describe('backup downloads', () => {
       { name: '20261210-033001', createdAt: '2026-12-10T03:30:20Z', bytes: 5, parts: { 'db.dump': 5 } }] }));
     const list = (await u.admin.get('/settings/backups')).body.backups;
     expect(list.map((b: { name: string; download: boolean }) => [b.name, b.download])).toEqual([['20261211-033001', true], ['20261210-033001', false]]);
-    const r = await h.app.request('/studio/api/settings/backups/20261211-033001/download', { headers: { Cookie: u.admin.cookie } });
+    const r = await h.app.request('/studio/api/settings/backups/20261211-033001/download', { headers: { Cookie: u.super.cookie } });
     expect(r.status).toBe(200);
     expect(r.headers.get('content-disposition')).toBe('attachment; filename="afcd-studio-database-20261211-033001.dump"');
     expect(r.headers.get('cache-control')).toBe('private, no-store');
     expect(await r.text()).toBe('PGDMP-test');
     for (const bad of ['20261210-033001', '..%2F..%2Fetc', '20261211-033001%2Fdata.tgz', 'data.tgz', 'pg-before-x'])
-      expect((await u.admin.raw('GET', `/settings/backups/${bad}/download`)).status).toBe(404);
+      expect((await u.super.raw('GET', `/settings/backups/${bad}/download`)).status).toBe(404);
     expect((await u.seo.raw('GET', '/settings/backups/20261211-033001/download')).status).toBe(403);
     const made = (await u.admin.post('/settings/backups')).body.name;
-    expect((await u.admin.raw('GET', `/settings/backups/${made}/download`)).status).toBe(200);
+    expect((await u.admin.raw('GET', `/settings/backups/${made}/download`)).status).toBe(403);   // S-02
+    expect((await u.super.raw('GET', `/settings/backups/${made}/download`)).status).toBe(200);
     const rows = (await h.db.select().from(auditLog)).filter((a) => a.action === 'settings.backup_downloaded');
     expect(rows.map((a) => a.entityId).sort()).toEqual([made, '20261211-033001'].sort());
   });

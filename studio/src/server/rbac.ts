@@ -93,8 +93,12 @@ const BASE: Record<Role, readonly Permission[]> = {
 // applicant's name, email and answers (read only), and scores the applications a manager assigns to it (My reviews).
 // Changing, exporting and emailing applicants stay with the roles that have those rights.
 const EVALUATE: Permission[] = ['apply.read', 'apply.submission.read', 'apply.review'];
+// Content editors and media managers only score what they are assigned (My reviews): they do not browse every call
+// and every applicant's personal data (security audit S-03, decided by the foundation on 22 Dec 2026).
+const REVIEW_ONLY: readonly Role[] = ['content_editor', 'media_manager'];
+const evaluateFor = (r: Role): Permission[] => (REVIEW_ONLY.includes(r) ? ['apply.review'] : EVALUATE);
 export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = Object.fromEntries(
-  ROLES.map((r) => [r, [...BASE[r], ...EVALUATE.filter((x) => !BASE[r].includes(x))]]),
+  ROLES.map((r) => [r, [...BASE[r], ...evaluateFor(r).filter((x) => !BASE[r].includes(x))]]),
 ) as unknown as Record<Role, readonly Permission[]>;
 
 export function can(role: Role, perm: Permission): boolean {

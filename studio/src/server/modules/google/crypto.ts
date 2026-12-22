@@ -17,14 +17,16 @@ export function storedKey(cfg: { encryptionKey: string; dataDir: string }) {
   return keyFrom(readFileSync(f, 'utf8').trim());
 }
 export function encrypt(key: Buffer, plain: string) {
-  const iv = randomBytes(12); const c = createCipheriv('aes-256-gcm', key, iv);
+  const iv = randomBytes(12); const c = createCipheriv('aes-256-gcm', key, iv, { authTagLength: 16 });
   const body = Buffer.concat([c.update(plain, 'utf8'), c.final()]);
   return ['v1', iv.toString('base64url'), c.getAuthTag().toString('base64url'), body.toString('base64url')].join('.');
 }
 export function decrypt(key: Buffer, box: string) {
   const [v, iv, tag, body] = box.split('.');
   if (v !== 'v1' || !iv || !tag || !body) throw new Error('Unreadable encrypted value.');
-  const d = createDecipheriv('aes-256-gcm', key, Buffer.from(iv, 'base64url')); d.setAuthTag(Buffer.from(tag, 'base64url'));
+  const t = Buffer.from(tag, 'base64url');
+  if (t.length !== 16) throw new Error('Unreadable encrypted value.');   // a shortened tag would make forgeries far easier to guess
+  const d = createDecipheriv('aes-256-gcm', key, Buffer.from(iv, 'base64url'), { authTagLength: 16 }); d.setAuthTag(t);
   return Buffer.concat([d.update(Buffer.from(body, 'base64url')), d.final()]).toString('utf8');
 }
 /** PKCE (RFC 7636): verifier and its S256 challenge. */

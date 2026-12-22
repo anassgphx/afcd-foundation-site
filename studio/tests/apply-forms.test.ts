@@ -36,7 +36,7 @@ describe('apply forms', () => {
     // roles: reviewers read, content editors do not even see it
     expect((await (await client(h!.app, 'ar@afcd.test')).post(`/apply/calls/${id}/form/publish`, { rev: 1 })).status).toBe(403);
     expect((await (await client(h!.app, 'ar@afcd.test')).get(`/apply/calls/${id}/form`)).status).toBe(200);
-    expect((await (await client(h!.app, 'ed@afcd.test')).get(`/apply/calls/${id}/form`)).status).toBe(200);
+    expect((await (await client(h!.app, 'ed@afcd.test')).get(`/apply/calls/${id}/form`)).status).toBe(403);   // S-03
     expect((await (await client(h!.app, 'ed@afcd.test')).post(`/apply/calls/${id}/form/publish`, { rev: 1 })).status).toBe(403);
   });
 

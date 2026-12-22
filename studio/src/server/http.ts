@@ -16,8 +16,19 @@ export type Env = {
   };
 };
 
+/** A loggable copy of a server error with the query's parameters removed (they can hold personal data). */
+export function redactQueryError(err: unknown) {
+  if (!(err instanceof Error) || !('params' in err)) return err;
+  const cause = (err as { cause?: { code?: string; message?: string } }).cause;
+  const e = new Error(err.message.replace(/\nparams: [\s\S]*$/, '\nparams: [redacted]'));
+  e.name = err.name; e.stack = `${e.name}: ${e.message}\n${(err.stack ?? '').split('\n').filter((l) => /^\s+at /.test(l)).join('\n')}`;
+  return cause ? Object.assign(e, { cause: { code: cause.code, message: cause.message } }) : e;
+}
+
+/** The visitor's address. Studio runs behind one proxy (Caddy), which appends the address it saw to X-Forwarded-For:
+ *  that last entry is the one to trust. Earlier entries are whatever the client sent and can be forged (audit S-09). */
 export const clientIp = (c: Context) =>
-  c.req.header('x-forwarded-for')?.split(',')[0]?.trim() || (c.env as { incoming?: { socket?: { remoteAddress?: string } } })?.incoming?.socket?.remoteAddress || null;
+  c.req.header('x-forwarded-for')?.split(',').map((x) => x.trim()).filter(Boolean).at(-1) || (c.env as { incoming?: { socket?: { remoteAddress?: string } } })?.incoming?.socket?.remoteAddress || null;
 
 export const securityHeaders: MiddlewareHandler = async (c, next) => {
   await next();

@@ -11,10 +11,10 @@ import { and, asc, count, desc, eq, gte, inArray, sql } from 'drizzle-orm';
 import type { DB } from './db/client.ts';
 import type { Config } from './config.ts';
 import * as t from './db/schema.ts';
-import { AppError, clientIp, csrfGuard, loadSession, perm, requirePerm, requireUser, securityHeaders, type Env } from './http.ts';
+import { AppError, clientIp, csrfGuard, loadSession, perm, redactQueryError, requirePerm, requireUser, securityHeaders, type Env } from './http.ts';
 import { SESSION_COOKIE, createSession, deleteSession, hashPassword, recordAttempt, tooManyAttempts, validatePasswordStrength, verifyPassword, isLocalOrigin } from './auth/session.ts';
 import { ROLE_DESCRIPTIONS, ROLE_LABELS, ROLE_PERMISSIONS, ROLES, can, type Role } from './rbac.ts';
-import { audit } from './audit.ts';
+import { audit, recordDenied } from './audit.ts';
 import * as ACC from './modules/account/service.ts';
 import * as AV from './modules/account/avatar.ts';
 import * as P from './modules/projects/service.ts';
@@ -47,6 +47,7 @@ import { registerInboxRoutes } from './modules/inbox/routes.ts';
 import { registerMailingRoutes } from './modules/mailing/routes.ts';
 import { registerMailingPublicRoutes } from './modules/mailing/public.ts';
 import { registerSettingsRoutes } from './modules/settings/routes.ts';
+import { registerSecurityRoutes } from './modules/security/routes.ts';
 import { registerOnPageRoutes } from './modules/seo/onpage-routes.ts';
 import { pageView as onPageView } from './modules/seo/onpage.ts';
 import { registerPublicationRoutes } from './modules/publications/routes.ts';
@@ -124,15 +125,26 @@ export function createApp(db: DB, cfg: Config, opts: { runner?: BuildRunner; goo
   app.use('/studio/*', loadSession);
   app.use('/studio/api/*', csrfGuard);
 
-  app.onError((err, c) => {
+  app.onError(async (err, c) => {
     if (err instanceof AppError) return c.json({ error: err.message, details: err.details ?? null }, err.status);
-    if (err instanceof HTTPException) return c.json({ error: err.message }, err.status);
-    console.error(err);
+    if (err instanceof HTTPException) {
+      // a signed-in person refused an action: recorded, so probing for rights shows up in the audit log (fix B)
+      if (err.status === 403 && c.var.user) await recordDenied(c.var.db, c.var.user, c.req.method, c.req.path, err.message, clientIp(c));
+      return c.json({ error: err.message }, err.status);
+    }
+    // a malformed id in the address (Postgres 22P02 "invalid input syntax") is a missing record, not a server fault
+    const code = (err as { cause?: { code?: string } }).cause?.code;
+    if (code === '22P02') return c.json({ error: 'Not found.' }, 404);
+    // never write query parameters to the log: they can hold applicants' names, emails and answers
+    console.error(redactQueryError(err));
     return c.json({ error: 'Something went wrong on the server.' }, 500);
   });
 
   const actor = (c: { var: Env['Variables'] }) => ({ id: c.var.user!.id, email: c.var.user!.email });
   const api = new Hono<Env>();
+  // workflow changes (submit, approve, archive…) read their body to pick the permission: check sign-in first, so a
+  // signed-out caller gets 401 and learns nothing from validation messages (security audit S-10)
+  api.use('*', async (c, next) => { if (c.req.method === 'POST' && c.req.path.endsWith('/transition')) requireUser(c); await next(); });
 
   // ---------------------------------------------------------------- Auth
   const loginSchema = z.object({ email: z.string().trim().toLowerCase().email().max(200), password: z.string().min(1).max(256) });
@@ -506,6 +518,7 @@ export function createApp(db: DB, cfg: Config, opts: { runner?: BuildRunner; goo
   registerInboxRoutes(api);   // modules/inbox
   registerMailingRoutes(api);   // modules/mailing (Mailing list: subscribers and campaigns)
   registerSettingsRoutes(api);   // Settings Center (modules/settings)
+  registerSecurityRoutes(api);   // Settings → Security, Super Administrators only (modules/security)
   registerOnPageRoutes(api);     // SEO on-page checklist (modules/seo/onpage)
 
   // ---------------------------------------------------------------- SEO studio
@@ -756,7 +769,8 @@ export function createApp(db: DB, cfg: Config, opts: { runner?: BuildRunner; goo
   // whether visitors get the build Studio made (the public copy is synced separately): see modules/publish/public-check.ts
   api.get('/publish-jobs/public', perm('dashboard.read'), async (c) => c.json(await publicState(cfg)));
   api.get('/audit', perm('audit.read'), async (c) => {
-    const limit = Math.min(200, Number(c.req.query('limit') || 100));
+    const n = Math.trunc(Number(c.req.query('limit') || 100));
+    const limit = Number.isFinite(n) && n >= 1 ? Math.min(200, n) : 100;   // never more than 200 rows, whatever is sent
     return c.json(await db.select().from(t.auditLog).orderBy(desc(t.auditLog.at)).limit(limit));
   });
   api.get('/users', perm('users.read'), async (c) => {

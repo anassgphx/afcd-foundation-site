@@ -11,6 +11,7 @@ import { AppError } from '../../http.ts';
 import { audit, type Actor } from '../../audit.ts';
 import { can, type Role } from '../../rbac.ts';
 import { FORMS, TOPICS, settingsOf, toCsv, type FormKey } from '../forms/service.ts';
+import { forgetOutbox } from '../mailing/service.ts';
 
 type Me = NonNullable<Actor>;
 const S = formSubmissions;
@@ -247,14 +248,15 @@ export async function subscribers(db: DB, me: Me, raw: { q?: string; status?: st
   if (!seen) await audit(db, me, 'inbox.subscribers_view', { type: 'form', id: 'newsletter' }, 'Viewed the newsletter subscriber list', undefined, ip);
   const [{ subscribed }] = await db.select({ subscribed: count() }).from(newsletterSubscribers).where(eq(newsletterSubscribers.status, 'subscribed'));
   const [{ unsubscribed }] = await db.select({ unsubscribed: count() }).from(newsletterSubscribers).where(eq(newsletterSubscribers.status, 'unsubscribed'));
-  return { rows, counts: { subscribed, unsubscribed } };
+  // never the unsubscribe secret or the confirmation hash (same rule as the Mailing module's pub())
+  return { rows: rows.map(({ token: _t, confirmTokenHash: _h, ...r }) => r), counts: { subscribed, unsubscribed } };
 }
 
 export async function setSubscriber(db: DB, me: Me, id: string, action: 'unsubscribe' | 'delete') {
   if (!z.string().uuid().safeParse(id).success) throw new AppError(404, 'Subscriber not found.');
   const [cur] = await db.select().from(newsletterSubscribers).where(eq(newsletterSubscribers.id, id));
   if (!cur) throw new AppError(404, 'Subscriber not found.');
-  if (action === 'delete') await db.delete(newsletterSubscribers).where(eq(newsletterSubscribers.id, id));
+  if (action === 'delete') { await forgetOutbox(db, [id]); await db.delete(newsletterSubscribers).where(eq(newsletterSubscribers.id, id)); }
   else if (cur.status !== 'unsubscribed') await db.update(newsletterSubscribers).set({ status: 'unsubscribed', unsubscribedAt: new Date(), updatedAt: new Date() }).where(eq(newsletterSubscribers.id, id));
   await audit(db, me, `forms.subscriber_${action}`, { type: 'subscriber', id }, action === 'delete' ? 'Deleted a newsletter subscriber' : 'Unsubscribed a newsletter subscriber');
 }

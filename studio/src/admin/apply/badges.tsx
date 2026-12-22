@@ -26,7 +26,7 @@ const ICON: Record<StageDef['icon'], string> = {
 export function StatusBadge({ category, status, size = 'md', showIcon = true, title, label }: { category: keyof typeof SETS; status: string; size?: 'sm' | 'md'; showIcon?: boolean; title?: string; label?: string }) {
   const d = SETS[category][status] ?? { label: status, tone: 'neutral' as Tone, icon: 'dot' as const } as Def;
   const kind = { stage: 'Stage', eligibility: 'Eligibility', decision: 'Decision', email: 'Email' }[category];
-  return <span className={`stb stb-${d.tone} stb-${size}`} title={title ?? `${kind}: ${d.label}`}>
+  return <span className={`stb stb-${d.tone} stb-${size}`} title={title ?? `${kind}: ${d.label}`} /* title="": no hover label, e.g. in a menu where it covers the next row */>
     {showIcon && (d.icon === 'dot' ? <i className="stb-dot" aria-hidden="true" /> : <svg viewBox="0 0 24 24" aria-hidden="true"><path d={ICON[d.icon]} /></svg>)}
     <span>{label ?? d.label}</span></span>;
 }

@@ -68,7 +68,7 @@ export function BulkBar({ rows, onClear, onDone }: { rows: BulkRow[]; onClear: (
 function MoveTo({ rows, decide, onPick }: { rows: BulkRow[]; decide: boolean; onPick: (kind: Kind, to: string) => void }) {
   const item = (kind: Kind, t: string, badge: 'stage' | 'decision', label: string) => { const n = split(kind, rows, t).ok.length;
     return <button key={t} type="button" role="menuitem" disabled={!n} className={t === 'withdrawn' ? 'danger' : ''} onClick={() => onPick(kind, t)}>
-      <StatusBadge category={badge} status={t} size="sm" />{label && <span>{label}</span>}{n !== rows.length && <em>{n} of {rows.length}</em>}</button>; };
+      <StatusBadge category={badge} status={t} size="sm" title="" />{label && <span>{label}</span>}{n !== rows.length && <em>{n} of {rows.length}</em>}</button>; };
   return <Menu start button={{ className: 'btn btn-sm', children: <>Move to…<Icon n="chev" width={12} height={12} style={{ transform: 'rotate(90deg)' }} /></> }}>
     <small className="apm-h" role="presentation">Stage</small>
     {OPEN.map((t) => item('move', t, 'stage', ''))}

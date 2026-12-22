@@ -210,12 +210,12 @@ function MoveMenu({ moves, outcomes, onPick, onDecide }: { moves: string[]; outc
     children: <>Change status<Icon n="chev" width={13} height={13} style={{ transform: 'rotate(90deg)' }} /></> }}>
     {stages.length > 0 && <small className="apm-h" role="presentation">Move to a stage</small>}
     {stages.map((m) => <button key={m} type="button" role="menuitem" onClick={() => onPick(m)}>
-      <StatusBadge category="stage" status={m} size="sm" /><span>{MOVE_LABEL[m] ?? stageLabel(m)}</span></button>)}
+      <StatusBadge category="stage" status={m} size="sm" title="" /><span>{MOVE_LABEL[m] ?? stageLabel(m)}</span></button>)}
     {outcomes.length > 0 && <small className="apm-h" role="presentation">Decision</small>}
     {outcomes.map((o) => <button key={o} type="button" role="menuitem" onClick={() => onDecide(o)}>
-      <StatusBadge category="decision" status={o} size="sm" /><span>{DECIDE_LABEL[o]}</span></button>)}
+      <StatusBadge category="decision" status={o} size="sm" title="" /><span>{DECIDE_LABEL[o]}</span></button>)}
     {moves.includes('withdrawn') && <><hr /><button type="button" role="menuitem" className="danger" onClick={() => onPick('withdrawn')}>
-      <StatusBadge category="stage" status="withdrawn" size="sm" /><span>{MOVE_LABEL.withdrawn}</span></button></>}
+      <StatusBadge category="stage" status="withdrawn" size="sm" title="" /><span>{MOVE_LABEL.withdrawn}</span></button></>}
   </Menu>;
 }
 

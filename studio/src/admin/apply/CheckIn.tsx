@@ -9,15 +9,16 @@ import { api, post, put, del, postDownload, ApiError } from '../api.ts';
 import { Icon, Link, Modal, useCan, useToast } from '../ui.tsx';
 import { DataTable, EmptyState, ListToolbar, TableSkeleton, useUrlState, type Column } from '../DataTable.tsx';
 import { Attention, Stats } from './kit.tsx';
+import { CheckInDesk } from './CheckInDesk.tsx';
 import './checkin.css';
 
 type Status = 'pending_approval' | 'declined' | 'not_selected' | 'no_email' | 'not_sent' | 'queued' | 'failed' | 'no_reply' | 'coming' | 'not_coming';
-type Person = { id: string; kind: 'participant' | 'guest'; name: string; email: string; phone: string; organization: string; lang: string; reference: string | null; teamMember?: boolean; lead?: string | null; teamSize?: number; approval: string;
+export type Person = { id: string; kind: 'participant' | 'guest'; name: string; email: string; phone: string; organization: string; lang: string; reference: string | null; teamMember?: boolean; lead?: string | null; teamSize?: number; approval: string;
   rsvp: string; rsvpAt: string | null; arrival: string; invitedAt: string | null; remindedAt: string | null; mail: string | null; mailFailed: boolean; checkedInAt: string | null;
   checkInVia: string | null; checkedInBy: string | null; status: Status; createdAt: string };
 type Ev = { date: string; time: string; venue: string; address: string; mapUrl: string; autoSend: boolean; guestsOpen: boolean; guestsApprove: boolean; guestsLimit: number | null;
   selfCheckIn: boolean; links: { guest: string; venue: string }; start: string | null; sendAt: string | null; phase: 'before' | 'checkin' | 'day' | 'after'; today: boolean };
-type Data = { call: { id: string; reference: string; title: string; timeZone: string }; event: Ev | null; people: Person[]; blocked: string | null; mailReady: boolean;
+export type Data = { call: { id: string; reference: string; title: string; timeZone: string }; event: Ev | null; people: Person[]; blocked: string | null; mailReady: boolean;
   counts: { expected: number; participants: number; guests: number; pendingGuests: number; emailed: number; coming: number; notComing: number; noReply: number; notSent: number; noEmail?: number; arrived: number } };
 type Preview = { subject: string; text: string; html?: string };
 
@@ -46,12 +47,12 @@ export function CallCheckIn({ callId }: { callId: string }) {
   const can = useCan(); const toast = useToast();
   const [d, setD] = useState<Data | null>(null); const [error, setError] = useState('');
   const [st, set] = useUrlState({ who: 'all', find: '' });
-  const [dialog, setDialog] = useState<null | { kind: 'event' } | { kind: 'guest' } | { kind: 'link'; which: 'guest' | 'venue' } | { kind: 'send'; mail: 'invite' | 'reminder'; rows: Person[] | null } | { kind: 'scan' }>(null);
+  const [dialog, setDialog] = useState<null | { kind: 'event' } | { kind: 'guest' } | { kind: 'link'; which: 'guest' | 'venue' } | { kind: 'send'; mail: 'invite' | 'reminder'; rows: Person[] | null } | { kind: 'scan' } | { kind: 'desk' }>(null);
   const load = useCallback(() => api<Data>(`/apply/calls/${callId}/checkin`).then((x) => { setD(x); setError(''); }).catch((e) => setError(errText(e))), [callId]);
   useEffect(() => { void load(); }, [load]);
   // on the event day, and while emails are going out, the numbers follow along
   const live = !!d?.event && (d.event.today || d.people.some((p) => p.mail));
-  useEffect(() => { if (!live || dialog?.kind === 'scan') return; const t = setInterval(() => { if (document.visibilityState === 'visible') void load(); }, 15_000); return () => clearInterval(t); }, [live, load, dialog]);
+  useEffect(() => { if (!live || dialog?.kind === 'scan' || dialog?.kind === 'desk') return; const t = setInterval(() => { if (document.visibilityState === 'visible') void load(); }, 15_000); return () => clearInterval(t); }, [live, load, dialog]);
 
   const all = d?.people ?? [];
   const base = useMemo(() => { const q = st.find.trim().toLowerCase(); return all.filter((p) => !q || `${p.name} ${p.email} ${p.organization} ${p.reference ?? ''}`.toLowerCase().includes(q)); }, [all, st.find]);
@@ -77,7 +78,7 @@ export function CallCheckIn({ callId }: { callId: string }) {
 
   const toInvite = all.filter(canInvite), toRemind = all.filter(canRemind);
   const phase = ev.phase === 'before' ? (ev.autoSend ? `Check-in emails go out by themselves on ${at(ev.sendAt, tz, true)} (48 hours before).` : 'Automatic sending is off: send the check-in email yourself.')
-    : ev.phase === 'checkin' ? `Check-in is open. ${people(c.emailed)} emailed so far.` : ev.phase === 'day' ? 'The event has started. Scan QR codes at the door.' : 'The event is over. You can still download the list.';
+    : ev.phase === 'checkin' ? `Check-in is open. ${people(c.emailed)} emailed so far.` : ev.phase === 'day' ? 'The event has started. Open the welcome desk to check people in.' : 'The event is over. You can still download the list.';
   const columns: Column<Person>[] = [
     { key: 'person', header: 'Person', sort: (p) => p.name.toLowerCase(), render: (p) => <div className={`cki-who${p.teamMember ? ' is-member' : ''}`}><b>{p.teamMember && <span aria-hidden="true">↳ </span>}{p.name}</b>
       {p.email ? <a href={`mailto:${p.email}`}>{p.email}</a> : <small className="cki-noemail">No email</small>}
@@ -112,7 +113,8 @@ export function CallCheckIn({ callId }: { callId: string }) {
         <p className={`cki-phase is-${ev.phase}`}>{phase}</p>
       </div>
       <div className="cki-top-acts">
-        <button type="button" className="btn btn-primary" onClick={() => setDialog({ kind: 'scan' })}><Icon n="qr" />Scan QR codes</button>
+        <button type="button" className="btn btn-primary" onClick={() => setDialog({ kind: 'desk' })}><Icon n="users" />Welcome desk</button>
+        <button type="button" className="btn" onClick={() => setDialog({ kind: 'scan' })}><Icon n="qr" />Scan QR codes</button>
         {mayManage && <button type="button" className="btn" onClick={() => setDialog({ kind: 'event' })}><Icon n="edit" />Edit event</button>}
       </div>
     </section>
@@ -157,6 +159,7 @@ export function CallCheckIn({ callId }: { callId: string }) {
     {dialog?.kind === 'link' && <LinkDialog callId={callId} which={dialog.which} ev={ev} title={d.call.title} onClose={close} onChanged={() => void load()} onEdit={() => setDialog({ kind: 'event' })} />}
     {dialog?.kind === 'send' && <SendDialog callId={callId} mail={dialog.mail} rows={dialog.rows ?? (dialog.mail === 'invite' ? toInvite : toRemind)} all={!dialog.rows} onClose={close}
       onDone={(n, skipped) => void done(`Sending ${n} email${n === 1 ? '' : 's'}.${skipped ? ` ${skipped} left out.` : ''}`)} />}
+    {dialog?.kind === 'desk' && <CheckInDesk callId={callId} initial={d} onClose={() => { close(); void load(); }} />}
     {dialog?.kind === 'scan' && <Scanner callId={callId} data={d} onClose={() => { close(); void load(); }} reload={load} />}
   </>;
 }

@@ -8,10 +8,11 @@ import { Icon, Link, Modal, useCan, useMe, useToast } from '../ui.tsx';
 import { Loading } from '../pages/Dashboard.tsx';
 import { StatusBadge } from './badges.tsx';
 import { STAGES, stageCount } from './Applicants.tsx';
+import { STAGES as STAGE_DEF } from '../../server/modules/apply/stages.ts';
 import './participants.css';
 
 type Col = { key: string; label: string; type?: string; page?: string; removed: boolean };
-type Person = { id: string; reference: string; name: string; email: string; status: 'selected' | 'waitlisted'; lang: string; values: Record<string, string>; scoreBp?: number | null; scoreReviews?: number;
+type Person = { id: string; reference: string; name: string; email: string; status: 'selected' | 'waitlisted'; lang: string; values: Record<string, string>; scoreBp?: number | null; scoreReviews?: number; decisionEmailAt?: string | null;
   team?: { name: string; email: string; phone: string; age: string }[]; role?: 'Lead' | 'Member' | 'Individual'; key?: string };
 /** One line per person: each applicant, then the team members they named (name, email and phone are theirs: the
  *  member's phone and email fill the phone and email columns, other answers belong to the lead). */
@@ -42,7 +43,9 @@ export function CallParticipants({ callId }: { callId: string }) {
   const [busy, setBusy] = useState('');
   const [by, setBy] = useState<'name' | 'score'>('name');
   const [mail, setMail] = useState(false);
-  useEffect(() => { api<Data>(`/apply/calls/${callId}/participants`).then(setD).catch((e) => setErr(errText(e))); }, [callId]);
+  const [undo, setUndo] = useState<Person | null>(null);
+  const reload = () => api<Data>(`/apply/calls/${callId}/participants`).then(setD).catch((e) => setErr(errText(e)));
+  useEffect(() => { void reload(); }, [callId]);   // eslint-disable-line react-hooks/exhaustive-deps
   // the chosen columns are remembered in this browser for this call; by default the phone number(s)
   useEffect(() => {
     if (!d || keys) return;
@@ -62,6 +65,7 @@ export function CallParticipants({ callId }: { callId: string }) {
   const scored = d.selected.filter((p) => score(p.scoreBp) !== null);
   const avg = scored.length ? Math.round(scored.reduce((x, p) => x + score(p.scoreBp)!, 0) / scored.length * 10) / 10 : null;
   const hasScore = sheet.score && people.some((p) => score(p.scoreBp) !== null);
+  const mayUndo = can('apply.submission.manage');
   const teams = people.some((p) => p.role === 'Member');
   const places = d.call.places;
   // a team takes one place per person: the lead and each member
@@ -119,7 +123,7 @@ export function CallParticipants({ callId }: { callId: string }) {
 
     {people.length === 0 ? <ParticipantsEmpty callId={callId} places={places} />
       : <section className="card pt-list"><div className="pt-scroll"><table className="pt-t">
-        <thead><tr><th className="pt-n">#</th><th>Name</th>{teams && <th>Role</th>}{hasScore && <th>Score</th>}<th>Reference</th><th>Email</th>{wait && <th>List</th>}{shownCols.map((c) => <th key={c.key}>{c.label}</th>)}</tr></thead>
+        <thead><tr><th className="pt-n">#</th><th>Name</th>{teams && <th>Role</th>}{hasScore && <th>Score</th>}<th>Reference</th><th>Email</th>{wait && <th>List</th>}{shownCols.map((c) => <th key={c.key}>{c.label}</th>)}{mayUndo && <th className="pt-act"><span className="sr-only">Actions</span></th>}</tr></thead>
         <tbody>{(() => { let g = -1, last = ''; return people.map((p, i) => { if (p.id !== last) { g++; last = p.id; } const s = score(p.scoreBp); const size = 1 + (p.team?.length ?? 0);
           return <tr key={p.key} className={`${g % 2 ? 'pt-g1' : ''}${p.role === 'Lead' ? ' pt-lead' : ''}`}><td className="pt-n">{i + 1}</td>
           <td>{p.role === 'Member' ? <span className="pt-member">{p.name || '—'}</span> : <Link to={`/studio/apply/calls/${callId}/applicants?view=pipeline&app=${p.id}`}><b>{p.name || '—'}</b></Link>}</td>
@@ -129,10 +133,42 @@ export function CallParticipants({ callId }: { callId: string }) {
             : <span className={`pt-score is-${band(s)}`} title={`${p.scoreReviews ?? 0} final review${p.scoreReviews === 1 ? '' : 's'}`}><b>{s.toFixed(1)}</b><span className="pt-bar" aria-hidden="true"><i style={{ width: `${Math.min(100, s)}%` }} /></span></span>}</td>}
           <td className="mono">{p.reference}</td><td>{p.email || <span className="apo-pill apo-t-warn">No email</span>}</td>
           {wait && <td><StatusBadge category="stage" status={p.status} size="sm" /></td>}
-          {shownCols.map((c) => <td key={c.key}>{p.values[c.key] || <span className="muted">—</span>}</td>)}</tr>; }); })()}</tbody></table></div>
+          {shownCols.map((c) => <td key={c.key}>{p.values[c.key] || <span className="muted">—</span>}</td>)}
+          {mayUndo && <td className="pt-act">{p.role !== 'Member' && <button type="button" className="btn btn-ghost btn-sm" onClick={() => setUndo(p)} title="Take this decision back: the application returns to the stage it was in before"><Icon n="undo" />Undo decision</button>}</td>}</tr>; }); })()}</tbody></table></div>
         <p className="pt-foot muted">{by === 'score' ? 'Best score first' : 'Sorted by name'}, each team kept together.{hidden.length ? ` Not shown (empty, or the same as the name or email): ${hidden.map((c) => c.label).join(', ')}.` : ''} This list holds personal data: exports and prints are recorded in the activity log.</p></section>}
     {mail && <MailingDialog callId={callId} reference={d.call.reference} onClose={() => setMail(false)} />}
+    {undo && <UndoDialog p={undo} tz={d.call.timeZone} onClose={() => setUndo(null)} onDone={(msg, warn) => { setUndo(null); toast(msg, warn); void reload(); }} />}
   </div>;
+}
+
+type Undone = { reference: string; from: string; to: string; people: number; emailSentAt: string | null; cancelledEmails: number };
+/** Takes a final decision back: the application returns to the stage it was in before (its team with it), the decision
+ *  stays in the history, and nothing is sent. When the decision email already went out, it says so first. */
+function UndoDialog({ p, tz, onClose, onDone }: { p: Person; tz: string; onClose: () => void; onDone: (msg: string, warn?: boolean) => void }) {
+  const [reason, setReason] = useState(''); const [busy, setBusy] = useState(false); const [error, setError] = useState('');
+  const size = 1 + (p.team?.length ?? 0);
+  const what = p.status === 'selected' ? 'selection' : 'waiting-list decision';
+  const sent = p.decisionEmailAt ? new Date(p.decisionEmailAt).toLocaleString('en-GB', { timeZone: tz, day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : '';
+  async function go() {
+    setBusy(true); setError('');
+    try {
+      const r = await post<Undone>(`/apply/submissions/${p.id}/undo-decision`, { reason });
+      const to = (STAGE_DEF as Record<string, { label: string } | undefined>)[r.to]?.label ?? r.to;
+      onDone(`${p.name}${r.people > 1 ? ` and their team (${r.people} people)` : ''}: decision undone, back to ${to}.${r.emailSentAt ? ' The decision email had already been sent: contact them yourself.' : ''}`, !!r.emailSentAt);
+    } catch (e) { setError(errText(e)); setBusy(false); }
+  }
+  return <Modal size="sm" title={`Undo the ${what} of ${p.name}?`} onClose={onClose}
+    footer={<><button type="button" className="btn" onClick={onClose}>Cancel</button>
+      <button type="button" className="btn btn-danger" disabled={busy || reason.trim().length < 3} onClick={() => void go()}>{busy ? 'Undoing…' : 'Undo decision'}</button></>}>
+    <div className="modal-b pt-undo">
+      <p><b>{p.reference}</b> goes back to the stage it was in before the decision and leaves this list{size > 1 ? <>, <b>with the whole team ({size} people)</b></> : ''}. The decision stays in the history. No email is sent.</p>
+      {sent ? <p className="pt-undo-warn"><Icon n="alert" /><span>The decision email was already sent on <b>{sent}</b>. {size > 1 ? 'They think the team is' : 'They think they are'} {p.status === 'selected' ? 'selected' : 'on the waiting list'}: contact them yourself.</span></p>
+        : <p className="muted">The decision email has not been sent{p.status === 'selected' ? '; if one is waiting to go out, it is cancelled' : ''}.</p>}
+      <p className="muted">On the check-in list they show as no longer selected.</p>
+      <label className="field"><span>Reason (kept in the history)</span><textarea className="input" rows={3} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="For example: they told us they can no longer take part" autoFocus /></label>
+      {error && <p className="field-error" role="alert">{error}</p>}
+    </div>
+  </Modal>;
 }
 
 type MailReport = { participants: number; noQuestion: boolean; add: number; tag: number; already: number; declined: number; unsubscribed: number; noEmail: number; dryRun: boolean; tags: string[] };

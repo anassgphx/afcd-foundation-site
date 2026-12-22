@@ -153,7 +153,7 @@ export async function fileForDownload(db: DB, cfg: Config, me: Me, submissionId:
 const statusSchema = z.object({ to: z.enum(APPLICATION_STATUSES), reason: z.string().trim().max(1000).default('') }).strict();
 
 const FORWARD: Status[] = ['under_evaluation', 'shortlisted', 'interview'];
-async function move(tx: DB, me: Me, s: typeof applySubmissions.$inferSelect, to: Status, reason: string) {
+async function move(tx: DB, me: Me, s: typeof applySubmissions.$inferSelect, to: Status, reason: string, opts: { quiet?: boolean } = {}) {
   live(s);
   if (!(MOVES[s.status] ?? []).includes(to)) throw new AppError(409, `${s.reference}: cannot move from ${STATUS_LABEL[s.status]} to ${STATUS_LABEL[to]}.`);
   // an application marked ineligible moves forward only with a recorded reason (an override); it never becomes eligible by moving
@@ -166,7 +166,7 @@ async function move(tx: DB, me: Me, s: typeof applySubmissions.$inferSelect, to:
   }
   await tx.update(applySubmissions).set({ status: to, updatedAt: new Date() }).where(eq(applySubmissions.id, s.id));
   await tx.insert(applySubmissionEvents).values({ submissionId: s.id, actorId: me.id, kind: 'status', fromValue: s.status, toValue: to, body: reason });
-  await autoStageEmail(tx, me, s, to);   // when the call sends this stage's email automatically
+  if (!opts.quiet) await autoStageEmail(tx, me, s, to);   // when the call sends this stage's email automatically
 }
 
 export async function setStatus(db: DB, me: Me, id: string, raw: unknown) {
@@ -179,6 +179,33 @@ export async function setStatus(db: DB, me: Me, id: string, raw: unknown) {
     await move(t2, me, s, b.data.to, b.data.reason);
     await audit(tx, me, 'apply.submission.status', { type: 'apply_submission', id: s.id }, `${s.reference}: ${STATUS_LABEL[s.status]} → ${STATUS_LABEL[b.data.to]}`, b.data.reason ? { reason: b.data.reason } : undefined);
     return { status: b.data.to };
+  });
+}
+
+/** Undo a final decision (selected, waiting list, not selected): the application goes back to the stage it was in
+ *  before the decision (from its history; Shortlisted when that is unknown), the approved decision is set aside (kept
+ *  in the history, marked withdrawn) and a decision email still waiting in the queue is cancelled. Nothing is sent:
+ *  the result says whether the decision email had already gone out, so staff can contact the person themselves.
+ *  A team goes back together (the team is part of its application). */
+export async function undoDecision(db: DB, me: Me, id: string, raw: unknown) {
+  const b = z.object({ reason: z.string().trim().min(3, 'Give the reason for the record.').max(1000) }).strict().safeParse(raw);
+  if (!b.success) throw new AppError(422, b.error.issues[0]?.message ?? 'Give the reason for the record.');
+  return db.transaction(async (tx) => {
+    const t2 = tx as unknown as DB;
+    const [s] = await t2.select().from(applySubmissions).where(eq(applySubmissions.id, (await load(t2, id)).id)).for('update');
+    if (!OUTCOME_STAGES.includes(s.status)) throw new AppError(409, `${s.reference} has no final decision to undo (it is ${STATUS_LABEL[s.status]}).`);
+    const [ev] = await t2.select({ from: applySubmissionEvents.fromValue }).from(applySubmissionEvents)
+      .where(and(eq(applySubmissionEvents.submissionId, s.id), eq(applySubmissionEvents.kind, 'status'), eq(applySubmissionEvents.toValue, s.status)))
+      .orderBy(desc(applySubmissionEvents.createdAt)).limit(1);
+    const back: Status = ev?.from && OPEN_STAGES.includes(ev.from as Status) ? ev.from as Status : 'shortlisted';
+    const [dec] = await t2.select({ id: applyDecisions.id, notifiedAt: applyDecisions.notifiedAt }).from(applyDecisions)
+      .where(and(eq(applyDecisions.submissionId, s.id), eq(applyDecisions.status, 'approved'))).orderBy(desc(applyDecisions.decidedAt)).limit(1);
+    await move(t2, me, s, back, `Decision undone: ${b.data.reason}`, { quiet: true });
+    const cancelled = dec ? await t2.update(applyMessages).set({ status: 'cancelled', lastError: 'Not sent: the decision was undone.', updatedAt: new Date() })
+      .where(and(eq(applyMessages.decisionId, dec.id), inArray(applyMessages.status, ['queued']))).returning({ id: applyMessages.id }) : [];
+    const team = Array.isArray(s.team) ? s.team.length : 0;
+    await audit(tx, me, 'apply.decision.undo', { type: 'apply_submission', id: s.id }, `${s.reference}: ${STATUS_LABEL[s.status]} undone → ${STATUS_LABEL[back]}${team ? ` (team of ${team + 1})` : ''}`, { reason: b.data.reason });
+    return { reference: s.reference, from: s.status, to: back, people: 1 + team, emailSentAt: dec?.notifiedAt ?? null, cancelledEmails: cancelled.length };
   });
 }
 

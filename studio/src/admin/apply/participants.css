@@ -68,3 +68,10 @@
 .pt-score.is-mid b { color: #B45309; } .pt-score.is-mid .pt-bar i { background: #F59E0B; }
 .pt-score.is-lo b { color: #B91C1C; } .pt-score.is-lo .pt-bar i { background: #EF4444; }
 .pt-same { font-size: 11px; color: var(--muted); }
+
+/* undo a decision */
+.pt-t .pt-act { width: 1%; white-space: nowrap; text-align: right; }
+.pt-t .pt-act .btn { color: var(--muted); } .pt-t tr:hover .pt-act .btn { color: var(--ink); }
+.pt-undo { display: grid; gap: 10px; } .pt-undo p { margin: 0; }
+.pt-undo-warn { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 10px; background: #FFFBEB; border: 1px solid #FDE68A; color: #92400E; }
+.pt-undo-warn svg { width: 18px; height: 18px; flex: none; margin-top: 1px; }

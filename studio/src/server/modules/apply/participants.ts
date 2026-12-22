@@ -6,7 +6,7 @@ import { z } from 'zod';
 import type { DB } from '../../db/client.ts';
 import type { Actor } from '../../audit.ts';
 import { audit } from '../../audit.ts';
-import { applyCalls, applyFormVersions, applySubmissions } from '../../db/schema.ts';
+import { applyCalls, applyDecisions, applyFormVersions, applySubmissions } from '../../db/schema.ts';
 import { AppError } from '../../http.ts';
 import { applicantField, type Field, type FormDef } from './engine.ts';
 import { answer } from './export.ts';
@@ -26,6 +26,9 @@ export async function participants(db: DB, callId: string) {
   const program = await programOf(db, projectId);   // its name and logo, for the printed sheet
   const columns = (await columnsFor(db, callId)).filter((c) => !c.system && !c.sensitive && c.kind !== 'file');
   const rows = await db.select().from(S).where(and(eq(S.callId, callId), isNull(S.deletedAt), inArray(S.status, ['selected', 'waitlisted']))).orderBy(asc(S.applicantName), asc(S.reference));
+  // when each one's decision email went out (empty while not sent), so undoing a decision can warn about it first
+  const mailed = new Map((rows.length ? await db.select({ sub: applyDecisions.submissionId, at: applyDecisions.notifiedAt }).from(applyDecisions)
+    .where(and(inArray(applyDecisions.submissionId, rows.map((r) => r.id)), eq(applyDecisions.status, 'approved'))) : []).filter((x) => x.at).map((x) => [x.sub, x.at!.toISOString()]));
   const versions = rows.length ? await db.select({ id: applyFormVersions.id, definition: applyFormVersions.definition }).from(applyFormVersions).where(inArray(applyFormVersions.id, [...new Set(rows.map((r) => r.versionId))])) : [];
   const fieldOf = new Map(versions.map((v) => [v.id, new Map((v.definition as FormDef).pages.flatMap((p) => p.fields).map((f) => [f.id, f]))]));
   const out = rows.map((s) => {
@@ -37,7 +40,7 @@ export async function participants(db: DB, callId: string) {
       values[c.key] = v instanceof Date ? v.toISOString().slice(0, 10) : v && typeof v === 'object' ? String(v.v ?? '') : String(v ?? '');
     }
     return { id: s.id, reference: s.reference, name: s.applicantName, email: s.applicantEmail, status: s.status as 'selected' | 'waitlisted', lang: s.lang, values,
-      scoreBp: s.scoreBp, scoreReviews: s.scoreReviews,   // the evaluation score (0–10000 = 0–100), from final reviews
+      scoreBp: s.scoreBp, scoreReviews: s.scoreReviews, decisionEmailAt: mailed.get(s.id) ?? null,   // the evaluation score (0–10000 = 0–100), from final reviews
       team: (s.team ?? []).map((m) => ({ name: m.name, email: m.email, phone: m.phone, age: m.age })) };
   });
   const [latest] = await db.select({ definition: applyFormVersions.definition }).from(applyFormVersions).where(eq(applyFormVersions.callId, callId)).orderBy(desc(applyFormVersions.number)).limit(1);

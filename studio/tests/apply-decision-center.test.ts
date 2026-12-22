@@ -41,6 +41,31 @@ describe('decision center', () => {
     await mgr.put(`/apply/calls/${callId}/receipts`, { enabled: false });   // only the decision email is counted here
   });
 
+  it('undoes a final decision: back to the stage before, decision withdrawn, nothing sent, a waiting email cancelled', async () => {
+    const s = await apply(7);
+    await admin.post(`/apply/submissions/${s.id}/status`, { to: 'shortlisted', reason: '' });
+    await admin.post('/apply/decisions', { ids: [s.id], outcome: 'selected', reason: 'Strong local project', confirm: 1 });
+    const dec = (await admin.get(`/apply/submissions/${s.id}`)).body.decisions.find((x: { status: string }) => x.status === 'proposed');
+    await admin.post('/apply/decisions/decide', { ids: [dec.id], approve: true, note: '', confirm: 1 });
+    // a decision email waiting in the queue (not sent yet)
+    await h!.db.insert(applyMessages).values({ callId, submissionId: s.id, decisionId: dec.id, kind: 'decision', dedupeKey: 'undo-test', toEmail: 'a7@example.org', lang: 'en', subject: 'x', body: 'x', status: 'queued' } as never);
+    const before = sent.length;
+    expect((await mgr.post(`/apply/submissions/${s.id}/undo-decision`, { reason: '' })).status).toBe(422);
+    const r = await mgr.post(`/apply/submissions/${s.id}/undo-decision`, { reason: 'They can no longer take part' });
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ from: 'selected', to: 'shortlisted', people: 1, emailSentAt: null, cancelledEmails: 1 });
+    const d = (await admin.get(`/apply/submissions/${s.id}`)).body;
+    expect(d.status).toBe('shortlisted');
+    expect(d.decisions.find((x: { id: string }) => x.id === dec.id).status).toBe('withdrawn');
+    expect(sent.length).toBe(before);
+    expect((await h!.db.select().from(applyMessages).where(eq(applyMessages.decisionId, dec.id))).every((m) => m.status === 'cancelled')).toBe(true);
+    const ev = await h!.db.select().from(applySubmissionEvents).where(eq(applySubmissionEvents.submissionId, s.id));
+    expect(ev.some((e) => e.fromValue === 'selected' && e.toValue === 'shortlisted' && e.body.includes('They can no longer take part'))).toBe(true);
+    expect((await h!.db.select().from(auditLog).where(eq(auditLog.action, 'apply.decision.undo'))).length).toBe(1);
+    // an application without a final decision has nothing to undo
+    expect((await mgr.post(`/apply/submissions/${s.id}/undo-decision`, { reason: 'Again' })).status).toBe(409);
+  });
+
   it('shows the whole application with its decisions and the call’s places', async () => {
     const s = await apply(1);
     const d = (await admin.get(`/apply/submissions/${s.id}`)).body;

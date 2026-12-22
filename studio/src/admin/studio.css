@@ -194,7 +194,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .thumb .mv button { position: static; }
 
 /* ---------- Overlays ---------- */
-.overlay { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 20px; background: rgba(12,10,9,.42); animation: fade .15s ease; }
+/* dialogs open on top of every side panel (55–70) and the email composer (80); only ⌘K (100) is higher */
+.overlay { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; padding: 20px; background: rgba(12,10,9,.42); animation: fade .15s ease; }
 .modal { width: min(980px, 100%); max-height: calc(100vh - 40px); display: flex; flex-direction: column; background: #fff; border-radius: 14px; box-shadow: 0 30px 80px -20px rgba(0,0,0,.45); overflow: hidden; }
 .modal { max-height: calc(100dvh - 40px); }
 .modal-sm { width: min(480px, 100%); }
@@ -206,7 +207,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .modal-f { flex-shrink: 0; display: flex; justify-content: flex-end; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--line); background: var(--sunken); }
 .preview-wrap { flex: 1; display: grid; place-items: start center; padding: 16px; background: var(--canvas); overflow: auto; }
 .preview-wrap iframe { border: 1px solid var(--line); border-radius: 10px; background: #fff; height: calc(100vh - 160px); transition: width .25s ease; }
-.toasts { position: fixed; right: 16px; bottom: 16px; z-index: 60; display: grid; gap: 8px; }
+.toasts { position: fixed; right: 16px; bottom: 16px; z-index: 95; display: grid; gap: 8px; }
 .toast { max-width: 380px; padding: 10px 14px; border-radius: var(--r-sm); background: var(--ink); color: #fff; box-shadow: var(--shadow); font-size: 13px; animation: fade .2s ease; }
 .toast.bad { background: var(--bad); }
 @keyframes fade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }

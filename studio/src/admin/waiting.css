@@ -1,0 +1,39 @@
+/* Reminder pop-up for unanswered messages. The card sits above the page and the top bar, under side panels (60) and dialogs (90). */
+.wr-card { position: fixed; top: 68px; right: 16px; z-index: 50; width: min(392px, calc(100vw - 32px)); max-height: calc(100dvh - 88px); display: flex; flex-direction: column; overflow: hidden;
+  background: var(--surface); border: 1px solid var(--line-strong); border-top: 3px solid #D97706; border-radius: 14px; box-shadow: 0 24px 60px -16px rgba(12, 10, 9, .38), 0 2px 6px rgba(12, 10, 9, .08); animation: wr-in .42s cubic-bezier(.2, .9, .25, 1.1) backwards; }
+/* the bell's and the account menu open over the card; the phone's navigation hides it */
+.top:has(.top-right [aria-expanded="true"]) { z-index: 51; }
+.shell.mobile-open .wr-card { display: none; }
+.wr-card.late { border-top-color: var(--bad); }
+.wr-card header { display: flex; align-items: center; gap: 10px; padding: 12px 10px 12px 14px; border-bottom: 1px solid var(--line); }
+.wr-card h2 { flex: 1; margin: 0; font-size: 14px; font-weight: 650; line-height: 1.35; }
+.wr-bell { display: grid; place-items: center; flex-shrink: 0; width: 32px; height: 32px; border-radius: 50%; background: #FEF3C7; color: #92400E; }
+.wr-card.late .wr-bell { background: var(--bad-bg); color: var(--bad); }
+.wr-bell svg { width: 17px; height: 17px; transform-origin: 50% 10%; animation: wr-ring 1s ease .45s 2; }
+.wr-body { min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.wr-card footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--line); background: var(--sunken); }
+.wr-list { margin: 0; padding: 0; list-style: none; }
+.wr-p { display: flex; gap: 11px; padding: 13px 14px; }
+.wr-p + .wr-p { border-top: 1px solid var(--line); }
+.wr-av { display: grid; place-items: center; flex-shrink: 0; width: 34px; height: 34px; border-radius: 50%; background: #FEF3C7; color: #92400E; font-size: 12px; font-weight: 650; }
+.wr-p.late .wr-av { background: var(--bad-bg); color: var(--bad); }
+.wr-t { flex: 1; min-width: 0; display: grid; gap: 3px; }
+.wr-t b { font-size: 13.5px; overflow-wrap: anywhere; }
+.wr-wait { display: inline-flex; align-items: center; gap: 5px; color: #92400E; font-size: 12.5px; font-weight: 600; }
+.wr-p.late .wr-wait { color: var(--bad); }
+.wr-wait svg { width: 14px; height: 14px; }
+.wr-t p { margin: 2px 0 0; color: var(--ink-2); font-size: 13px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.wr-t small { color: var(--muted); font-size: 12px; }
+.wr-a { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
+.wr-more { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; padding: 10px 14px; border: 0; border-top: 1px solid var(--line); background: none; color: var(--ink-2); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.wr-more:hover { background: var(--sunken); color: var(--ink); }
+.wr-more:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+.wr-more svg { width: 14px; height: 14px; }
+.modal-b.wr-dialog { padding: 0; }
+@keyframes wr-in { from { opacity: 0; transform: translateY(-14px) scale(.97); } }
+@keyframes wr-ring { 0%, 100% { transform: none; } 20% { transform: rotate(16deg); } 40% { transform: rotate(-13deg); } 60% { transform: rotate(8deg); } 80% { transform: rotate(-5deg); } }
+@media (max-width: 640px) {
+  .wr-card { top: 62px; right: 8px; left: 8px; width: auto; max-height: calc(100dvh - 74px); }
+  .wr-a .btn, .wr-card footer .btn { min-height: 38px; }
+}
+@media (prefers-reduced-motion: reduce) { .wr-card, .wr-bell svg { animation: none; } }

@@ -163,7 +163,7 @@ function TemplatesEditor({ c, d, onSaved }: { c: Cat; d: TplData; onSaved: () =>
 }
 
 // ---------------------------------------------------------------- Notifications
-type NotifData = { settings: { newMessages: { enabled: boolean; recipients: string[]; intervalMinutes: 15 | 60 | 240 | 1440 } }; state: { lastSentAt: string | null; lastCount: number; lastError: string | null }; people: { id: string; name: string; email: string; role: string }[]; mailReady: boolean };
+type NotifData = { settings: { newMessages: { enabled: boolean; recipients: string[]; intervalMinutes: 15 | 60 | 240 | 1440 }; reminders: { enabled: boolean; afterHours: 4 | 24 | 48 | 72; repeatMinutes: 30 | 60 | 240 | 1440 } }; state: { lastSentAt: string | null; lastCount: number; lastError: string | null }; people: { id: string; name: string; email: string; role: string }[]; mailReady: boolean };
 export function NotificationsPanel({ c, perms }: { c: Cat; perms: Perms }) {
   const { d, err, reload } = useFacts<NotifData>(perms.admin ? '/settings/notifications' : null);
   if (!perms.admin) return <><PanelHead title={c.label} summary={c.summary} icon={c.icon} /><AdminOnly what="who receives notices" /></>;
@@ -172,7 +172,8 @@ export function NotificationsPanel({ c, perms }: { c: Cat; perms: Perms }) {
 }
 function NotifEditor({ c, d, onSaved }: { c: Cat; d: NotifData; onSaved: () => void }) {
   const f = useForm(d.settings, '/settings/notifications', onSaved);
-  const nm = f.v.newMessages; const set = (p: Partial<typeof nm>) => f.setV({ newMessages: { ...nm, ...p } });
+  const nm = f.v.newMessages; const set = (p: Partial<typeof nm>) => f.setV({ ...f.v, newMessages: { ...nm, ...p } });
+  const rm = f.v.reminders; const setR = (p: Partial<typeof rm>) => f.setV({ ...f.v, reminders: { ...rm, ...p } });
   const toast = useToast(); const [busy, setBusy] = useState(false);
   async function test() {
     setBusy(true);
@@ -181,7 +182,7 @@ function NotifEditor({ c, d, onSaved }: { c: Cat; d: NotifData; onSaved: () => v
   }
   return (
     <>
-      <PanelHead title={c.label} summary="An email to chosen people when new messages arrive through the website forms." icon={c.icon} />
+      <PanelHead title={c.label} summary="An email when new website messages arrive, and a pop-up in Studio while someone is still waiting for an answer." icon={c.icon} />
       {!d.mailReady && <div className="notice n-warn"><Icon n="alert" /><span>Email sending is not set up, so notices cannot be sent. <Link className="ix-link" to="/studio/settings/email">Set up Email & SMTP</Link></span></div>}
       <div className="set-card">
         <label className="check" id="set-notify"><input type="checkbox" checked={nm.enabled} onChange={(e) => set({ enabled: e.target.checked })} /><span><b>Email new website messages</b><br /><small className="muted">The email gives the number of messages and their topics with a link to the Inbox. It never includes names, addresses or message text. Messages in Spam are not counted.</small></span></label>
@@ -196,6 +197,17 @@ function NotifEditor({ c, d, onSaved }: { c: Cat; d: NotifData; onSaved: () => v
           <p className="muted">{d.state.lastSentAt ? `${fmtDate(d.state.lastSentAt)} · ${d.state.lastCount} message${d.state.lastCount === 1 ? '' : 's'}${d.state.lastError ? ` · failed: ${d.state.lastError}` : ''}` : 'None sent yet.'}</p>
           <div><button className="btn btn-sm" disabled={busy || !d.mailReady || f.dirty} onClick={test}><Icon n="send" />{busy ? 'Sending…' : 'Send a test notice to me'}</button></div>
         </div>
+      </div>
+      <div className="set-card">
+        <label className="check" id="set-reminders"><input type="checkbox" checked={rm.enabled} onChange={(e) => setR({ enabled: e.target.checked })} /><span><b>Remind us about unanswered messages</b><br /><small className="muted">A pop-up in Studio names who is waiting and for how long. It comes back until the message is answered, closed or archived. The automatic confirmation email does not count as an answer. Everyone who can answer messages sees it; an assigned message reminds that person first.</small></span></label>
+        {rm.enabled && <>
+          <F id="remind-after" label="Remind after" effect="immediate" hint={`After ${rm.afterHours * 3 < 24 ? `${rm.afterHours * 3} hours` : `${rm.afterHours * 3 / 24} days`} the pop-up opens in the middle of the screen, and assigned messages remind everyone.`}>
+            <div className="seg" role="radiogroup" aria-label="Remind after">{([[4, '4 hours'], [24, '1 day'], [48, '2 days'], [72, '3 days']] as const).map(([h, l]) => <button key={h} type="button" role="radio" aria-checked={rm.afterHours === h} className={rm.afterHours === h ? 'on' : ''} onClick={() => setR({ afterHours: h })}>{l}</button>)}</div>
+          </F>
+          <F id="remind-repeat" label="Show it again every" effect="immediate">
+            <div className="seg" role="radiogroup" aria-label="Show it again every">{([[30, '30 min'], [60, 'Hour'], [240, '4 hours'], [1440, 'Day']] as const).map(([m, l]) => <button key={m} type="button" role="radio" aria-checked={rm.repeatMinutes === m} className={rm.repeatMinutes === m ? 'on' : ''} onClick={() => setR({ repeatMinutes: m })}>{l}</button>)}</div>
+          </F>
+        </>}
       </div>
       <SaveBar dirty={f.dirty} busy={f.busy} onSave={() => f.save()} onReset={f.reset} canEdit />
     </>

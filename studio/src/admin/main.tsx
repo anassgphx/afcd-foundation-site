@@ -9,6 +9,7 @@ import { Icon, Link, MeCtx, ReloadMeCtx, ToastHost, initials, navigate, useCan, 
 import { Dashboard, Loading } from './pages/Dashboard.tsx';
 import { Breadcrumbs, Notifications, SearchButton, UserMenu, useRecent, type NavLink } from './Topbar.tsx';
 import { NAV, Sidebar } from './Sidebar.tsx';
+import { WaitingReminder } from './WaitingReminder.tsx';
 import { AREA_TITLE, settingsArea } from './pages/settingsArea.ts';
 
 // Screens load on demand: the first visit downloads the shell and the dashboard only. Each screen is its own file,
@@ -170,6 +171,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
         </header>
         <main className={`content${page.full ? ' content-full' : ''}`} id="main"><Suspense fallback={<Loading />}>{page.el}</Suspense></main>
       </div>
+      <WaitingReminder />
       {mobile && <div className="overlay" style={{ zIndex: 30, background: 'rgba(0,0,0,.25)' }} onClick={() => setMobile(false)} />}
     </div>
   );

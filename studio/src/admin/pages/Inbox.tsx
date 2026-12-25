@@ -106,6 +106,11 @@ const typing = (t: EventTarget | null) => !!(t as HTMLElement | null)?.closest?.
 export function InboxPage() {
   const can = useCan(); const toast = useToast();
   const [st, set] = useUrlState({ view: 'all', topic: '', status: '', q: '', sort: 'newest', m: '' });
+  // a link to one message while the Inbox is already open (the reminder pop-up's "Answer now")
+  useEffect(() => {
+    const f = () => { const m = new URLSearchParams(location.search).get('m'); if (m && location.pathname.startsWith('/studio/inbox')) set('m', m); };
+    window.addEventListener('studio:nav', f); return () => window.removeEventListener('studio:nav', f);
+  }, []);
   const view = st.view as View;
   const [sum, setSum] = useState<Summary | null>(null);
   const [settings, setSettings] = useState(false);
@@ -475,6 +480,17 @@ function Reader({ id, people, onBack, onChanged, onDelete, onGone, onOpened, mai
   // on a phone the reader replaces the list: start at the top of the message
   useEffect(() => { document.querySelector('.ix-read')?.scrollTo(0, 0); }, [id]);   // each message starts at the top
   const manage = can('forms.manage');
+  // …&reply=1 opens the reply box, once the message is here and email is known to work
+  const ready = !!m && m.id === id && manage && mail.ready && !m.spam;
+  useEffect(() => {
+    const f = () => {
+      const u = new URL(location.href);
+      if (!ready || u.searchParams.get('reply') !== '1' || u.searchParams.get('m') !== id) return;
+      u.searchParams.delete('reply'); history.replaceState(history.state, '', u);
+      setNudge(false); setComposing(true);
+    };
+    f(); window.addEventListener('studio:nav', f); return () => window.removeEventListener('studio:nav', f);
+  }, [ready, id]);
   async function run(label: string, f: () => Promise<unknown>, msg?: string, p?: Partial<Row>) {
     setBusy(label);
     try { await f(); await load(); await onChanged(p); if (msg) toast(msg); } catch (e) { toast((e as Error).message, true); } finally { setBusy(''); }

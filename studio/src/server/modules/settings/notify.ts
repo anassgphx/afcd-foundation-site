@@ -2,6 +2,7 @@
 // It says how many messages and which topics, with a link to the Inbox: never names, addresses or message text, so no
 // personal data leaves Studio by email. Messages in Spam do not count. At most one email per chosen interval; messages
 // that arrive in between are counted in the next one. Uses the Inbox's email server (Settings → Email & SMTP).
+// Also holds the settings of the reminder pop-up for unanswered messages (modules/inbox/waiting.ts), which sends no email.
 import { and, count, eq, gt, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import type { DB } from '../../db/client.ts';
@@ -22,9 +23,15 @@ const schema = z.object({
     recipients: z.array(z.string().uuid()).max(20),
     intervalMinutes: z.union([z.literal(15), z.literal(60), z.literal(240), z.literal(1440)]),
   }).strict(),
+  // optional: settings saved (or restored) from before the pop-up existed keep the current reminder choices
+  reminders: z.object({
+    enabled: z.boolean(),
+    afterHours: z.union([z.literal(4), z.literal(24), z.literal(48), z.literal(72)]),
+    repeatMinutes: z.union([z.literal(30), z.literal(60), z.literal(240), z.literal(1440)]),
+  }).strict().optional(),
 }).strict();
-export type Notifications = z.infer<typeof schema>;
-const DEFAULT: Notifications = { newMessages: { enabled: false, recipients: [], intervalMinutes: 60 } };
+export type Notifications = Required<z.infer<typeof schema>>;
+const DEFAULT: Notifications = { newMessages: { enabled: false, recipients: [], intervalMinutes: 60 }, reminders: { enabled: true, afterHours: 24, repeatMinutes: 60 } };
 
 async function getKey<T>(db: DB, key: string): Promise<T | null> {
   const [row] = await db.select({ draft: seoSettings.draft }).from(seoSettings).where(eq(seoSettings.key, key));
@@ -58,10 +65,11 @@ export async function save(db: DB, cfg: Config, me: Me, raw: unknown, restoredFr
   if (r.data.newMessages.enabled && !r.data.newMessages.recipients.length) throw new AppError(422, 'Choose at least one person to notify.', [{ path: 'newMessages.recipients', message: 'Choose someone' }]);
   if (r.data.newMessages.enabled && !MAIL.mailSettings(cfg).ready) throw new AppError(422, 'Set up email sending first (Email & SMTP): notices are sent through it.', [{ path: 'newMessages.enabled', message: 'Email sending is not set up' }]);
   const cur = await load(db);
-  const changed = changedKeys(cur.newMessages, r.data.newMessages);
+  const next: Notifications = { newMessages: r.data.newMessages, reminders: r.data.reminders ?? cur.reminders };
+  const changed = [...changedKeys(cur.newMessages, next.newMessages), ...changedKeys(cur.reminders, next.reminders).map((k) => `reminders.${k}`)];
   if (!changed.length && !restoredFrom) return view(db, cfg);
-  await setKey(db, KEY, r.data, me.id);
-  await addRevision(db, me, 'notifications', r.data, changed, restoredFrom);
+  await setKey(db, KEY, next, me.id);
+  await addRevision(db, me, 'notifications', next, changed, restoredFrom);
   await audit(db, me, restoredFrom ? 'settings.restore' : 'settings.update', { type: 'settings', id: 'notifications' }, `${restoredFrom ? 'Restored' : 'Changed'} notifications: ${changed.join(', ') || 'restored'}`, { changed });
   return view(db, cfg);
 }

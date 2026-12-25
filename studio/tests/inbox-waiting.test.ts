@@ -4,7 +4,7 @@ import { eq } from 'drizzle-orm';
 import { addUser, client, makeApp } from './helpers.ts';
 import { formAckMessages, formSubmissions as S, seoSettings, submissionEvents, users } from '../src/server/db/schema.ts';
 import { waiting } from '../src/server/modules/inbox/waiting.ts';
-import { every, headline, isDue, parseSnooze, tomorrowMorning, waitedFor, type Waiting } from '../src/admin/waiting.ts';
+import { isDue, parseSnooze, waitedFor, type Waiting } from '../src/admin/waiting.ts';
 
 let h: Awaited<ReturnType<typeof makeApp>>;
 let admin: Awaited<ReturnType<typeof client>>, ids: Record<string, string>;
@@ -27,7 +27,7 @@ describe('who is waiting for an answer', () => {
     expect(r.status).toBe(200);
     expect(r.body).toMatchObject({ enabled: true, repeatMinutes: 60, total: 2, late: true });
     expect(r.body.people.map((p: any) => [p.name, p.late])).toEqual([['Old Fake', true], ['Day Fake', false]]);
-    expect(JSON.stringify(r.body)).not.toContain('fake@example.org');
+    for (const s of ['fake@example.org', 'Fake message']) expect(JSON.stringify(r.body)).not.toContain(s);   // no address, no message text
   });
 
   it('leaves out answered, closed, archived, spam and newsletter entries', async () => {
@@ -103,10 +103,7 @@ describe('when the pop-up shows', () => {
     for (const x of [null, 'x', '{}', '{"until":"1","ids":[]}']) expect(parseSnooze(x)).toBeNull();
     expect(parseSnooze('{"until":1,"ids":["a"]}')).toEqual({ until: 1, ids: ['a'] });
     const now = new Date(2026, 11, 31, 18, 30).getTime();
-    expect(new Date(tomorrowMorning(now)).toString()).toBe(new Date(2027, 0, 1, 9).toString());
     const ago = (hrs: number) => waitedFor(new Date(now - hrs * 3600_000).toISOString(), now);
     expect([ago(0.5), ago(1), ago(26), ago(49)]).toEqual(['less than an hour', '1 hour', '26 hours', '2 days']);
-    expect([30, 60, 240, 1440].map(every)).toEqual(['30 minutes', '1 hour', '4 hours', '1 day']);
-    expect([headline(1), headline(3)]).toEqual(['1 person is waiting for your answer', '3 people are waiting for your answer']);
   });
 });

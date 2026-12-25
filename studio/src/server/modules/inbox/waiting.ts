@@ -10,7 +10,7 @@ import { load as notifications } from '../settings/notify.ts';
 
 const S = formSubmissions;
 const SHOWN = 4;
-/** After this many times the reminder delay, a message is late: the pop-up gets stronger and everyone is reminded. */
+/** After this many times the reminder delay, a message is late: the pop-up turns red and everyone is reminded. */
 export const LATE = 3;
 
 export async function waiting(db: DB, me: { id: string }, now = new Date()) {
@@ -20,7 +20,6 @@ export async function waiting(db: DB, me: { id: string }, now = new Date()) {
   const before = (hours: number) => new Date(now.getTime() - hours * 3600_000);
   const rows = await db.select({
     id: S.id, name: S.name, topic: S.topic, createdAt: S.createdAt, assignedTo: S.assignedTo,
-    preview: sql<string>`left(coalesce(${S.data}->>'message', ''), 140)`,
     assigneeName: users.name, assigneeRole: users.role, assigneeActive: users.active,
   }).from(S).leftJoin(users, eq(users.id, S.assignedTo)).where(and(
     eq(S.formKey, 'contact'), eq(S.spam, false), isNull(S.archivedAt), inArray(S.status, ['new', 'in_progress']), lte(S.createdAt, before(reminders.afterHours)),
@@ -34,7 +33,7 @@ export async function waiting(db: DB, me: { id: string }, now = new Date()) {
   });
   return {
     ...base, total: list.length, late: list.some((r) => r.late), ids: list.map((r) => r.id),
-    people: list.slice(0, SHOWN).map((r) => ({ id: r.id, name: r.name, topic: r.topic, preview: r.preview, createdAt: r.createdAt, late: r.late,
+    people: list.slice(0, SHOWN).map((r) => ({ id: r.id, name: r.name, topic: r.topic, createdAt: r.createdAt, late: r.late,
       mine: r.assignedTo === me.id, assigneeName: r.assignedTo && r.assignedTo !== me.id ? r.assigneeName : null })),
   };
 }

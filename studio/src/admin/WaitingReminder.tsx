@@ -1,17 +1,18 @@
-// The reminder pop-up for unanswered messages, on every Studio screen, for people who can answer (forms.manage).
-// A card under the top bar; once someone has waited very long, a dialog in the middle of the screen. "Remind me later"
-// and closing only pause it: it comes back until the message is answered, closed or archived (server: inbox/waiting.ts).
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, patch } from './api.ts';
-import { Icon, Modal, initials, navigate, useCan, useMe, useToast } from './ui.tsx';
-import { every, headline, isDue, parseSnooze, tomorrowMorning, waitedFor, type Person, type Waiting } from './waiting.ts';
+// The reminder pop-up for unanswered messages, on every Studio screen, for people who can answer (forms.manage):
+// a small card at the bottom right with who has waited longest. "Later" only pauses it: it comes back until the
+// message is answered, closed or archived (server: inbox/waiting.ts).
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { api } from './api.ts';
+import { Icon, navigate, useCan, useMe } from './ui.tsx';
+import { isDue, parseSnooze, waitedFor, type Waiting } from './waiting.ts';
 import './waiting.css';
 
 const EDITABLE = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
 const TYPING_MS = 8_000, REPLY_IDLE_MS = 10 * 60_000;
+/** Bars and lists that also live at the bottom of the screen: the card sits above them, never over a Save button. */
+const BOTTOM = '.set-bar, .ssh-bar, .se-foot, .dt-bulk, .rt-save, .sf-rail, .ml-queue';
 /** Asks the open editor, through the same check that guards closing the tab, whether something is not saved yet. */
 const unsavedWork = () => { const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; };
-const canNotify = () => typeof Notification !== 'undefined';
 
 export function WaitingReminder() {
   const can = useCan();
@@ -19,15 +20,12 @@ export function WaitingReminder() {
 }
 
 function Reminder() {
-  const me = useMe(); const toast = useToast();
+  const me = useMe();
   const key = `studio.waiting.${me.user.id}`;
   const [data, setData] = useState<Waiting | null>(null);
-  const [show, setShow] = useState<'card' | 'dialog' | null>(null);
-  const [busy, setBusy] = useState('');
-  const [perm, setPerm] = useState(() => (canNotify() ? Notification.permission : 'denied'));
+  const [show, setShow] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const active = useRef({ typed: 0, any: Date.now() });
-  const notified = useRef(0);
 
   const load = useCallback(() => api<Waiting>('/inbox/waiting').then(setData).catch(() => undefined), []);
   useEffect(() => {
@@ -49,22 +47,9 @@ function Reminder() {
     const tick = () => {
       const t = Date.now(); setNow(t);
       let snooze = null; try { snooze = parseSnooze(localStorage.getItem(key)); } catch { /* private mode */ }
-      if (!data || !isDue(data, snooze, t)) { setShow(null); return; }
-      if (document.hidden && canNotify() && Notification.permission === 'granted' && t - notified.current > data.repeatMinutes * 60_000) {
-        notified.current = t;
-        // a count only: names never leave Studio's own screen
-        try { const n = new Notification('AFCD Studio', { body: headline(data.total), tag: 'studio-waiting' }); n.onclick = () => { window.focus(); n.close(); }; } catch { /* phones: not from a page */ }
-      }
       const answering = !!document.querySelector('.ix-compose') && t - active.current.any < REPLY_IDLE_MS;
-      setShow((cur) => {
-        if (answering) return null;
-        if (cur) return cur;
-        if (t - active.current.typed < TYPING_MS || document.querySelector('[aria-modal="true"]')) return null;
-        // the dialog takes the keyboard, so work in progress gets the card instead
-        const at = document.activeElement;
-        const working = !!at?.closest(`${EDITABLE}, iframe`) || !!document.querySelector('.ix-compose') || unsavedWork();
-        return data.late && !working ? 'dialog' : 'card';
-      });
+      const busy = t - active.current.typed < TYPING_MS || !!document.querySelector('[aria-modal="true"]');
+      setShow((on) => isDue(data, snooze, t) && !answering && (on || !busy));
     };
     const first = setTimeout(tick, 1500); const t = setInterval(tick, 3000);
     window.addEventListener('storage', tick);   // paused in another tab: this one goes quiet too
@@ -77,51 +62,49 @@ function Reminder() {
     if (!show) return;
     const was = document.title, mine = `(${total}) Waiting for an answer · ${was}`; document.title = mine;
     return () => { if (document.title === mine) document.title = was; };   // another screen may have set its own since
-  }, [!!show, total]);
+  }, [show, total]);
 
-  const pause = useCallback((until: number) => {
+  const later = () => {
+    const until = Date.now() + (data?.repeatMinutes ?? 60) * 60_000;
     try { localStorage.setItem(key, JSON.stringify({ until, ids: data?.ids ?? [] })); } catch { /* private mode */ }
-    setShow(null);
-  }, [key, data]);
-  const later = useCallback(() => pause(Date.now() + (data?.repeatMinutes ?? 60) * 60_000), [pause, data?.repeatMinutes]);
+    setShow(false);
+  };
+  const go = (to: string) => { if (unsavedWork()) window.open(to, '_blank'); else navigate(to); later(); };   // never drops unsaved edits
 
-  if (!show || !data?.total) return null;
-  const answer = (p: Person) => {
-    const to = `/studio/inbox?m=${p.id}&reply=1`;
-    if (unsavedWork()) window.open(to, '_blank'); else navigate(to);   // never drops unsaved edits
-    later();
-  };
-  const answered = async (p: Person) => {
-    setBusy(p.id);
-    try { await patch(`/inbox/messages/${p.id}`, { status: 'replied' }); toast(`Marked as replied: ${p.name || 'message'}`); window.dispatchEvent(new Event('studio:inbox')); window.dispatchEvent(new Event('studio:inbox-refresh')); await load(); }
-    catch (e) { toast((e as Error).message, true); } finally { setBusy(''); }
-  };
-  const more = total - data.people.length;
-  const body = <>
-    <ul className="wr-list">{data.people.map((p, i) => <li key={p.id} className={`wr-p${p.late ? ' late' : ''}`}>
-      <span className="wr-av" aria-hidden="true">{initials(p.name || '?')}</span>
-      <div className="wr-t">
-        <b>{p.name || 'No name'}</b>
-        <span className="wr-wait"><Icon n="clock" />Waiting for {waitedFor(p.createdAt, now)}</span>
-        <p>{p.preview}</p>
-        <small>{[p.topic, p.mine ? 'Assigned to you' : p.assigneeName && `Assigned to ${p.assigneeName}`].filter(Boolean).join(' · ')}</small>
-        <div className="wr-a">
-          <button className={`btn btn-sm${i === 0 ? ' btn-primary' : ''}`} onClick={() => answer(p)} aria-label={`Answer ${p.name}`}><Icon n="send" />Answer now</button>
-          <button className="btn btn-sm btn-ghost" disabled={!!busy} onClick={() => answered(p)} aria-label={`Already answered ${p.name}`}><Icon n="check" />{busy === p.id ? 'Saving…' : 'Already answered'}</button>
-        </div>
-      </div></li>)}</ul>
-    {more > 0 && <button className="wr-more" onClick={() => { if (unsavedWork()) window.open('/studio/inbox?sort=oldest', '_blank'); else navigate('/studio/inbox?sort=oldest'); later(); }}>And {more} more in the Inbox</button>}
-    {perm === 'default' && <button className="wr-more" onClick={() => { Notification.requestPermission().then(setPerm).catch(() => undefined); }}><Icon n="bell" />Also remind me when I’m in another tab</button>}
-  </>;
-  const foot = <>
-    <button className="btn btn-sm" onClick={() => pause(tomorrowMorning(Date.now()))}>Tomorrow morning</button>
-    <button className="btn btn-sm" onClick={later}><Icon n="clock" />Remind me in {every(data.repeatMinutes)}</button>
-  </>;
-  if (show === 'dialog') return <Modal title={headline(total)} size="sm" onClose={later} footer={foot}><div className="modal-b wr-dialog">{body}</div></Modal>;
-  return <section className={`wr-card${data.late ? ' late' : ''}`} aria-label="Unanswered messages">
-    <header><span className="wr-bell" aria-hidden="true"><Icon n="bell" /></span><h2 role="status">{headline(total)}</h2>
-      <button className="btn btn-ghost icon-btn btn-sm" onClick={later} aria-label={`Close, and remind me in ${every(data.repeatMinutes)}`}><Icon n="x" /></button></header>
-    <div className="wr-body">{body}</div>
-    <footer>{foot}</footer>
-  </section>;
+  const p = data?.people[0];
+  if (!show || !p) return null;
+  return <Card late={p.late}>
+    <span className="wr-bell" aria-hidden="true"><Icon n="bell" /></span>
+    <div className="wr-t">
+      <p role="status"><b>{p.name || 'Someone'}</b> is waiting for an answer</p>
+      <small><span className="wr-wait">{waitedFor(p.createdAt, now)}</span>{total > 1 && <> · <button className="wr-more" onClick={() => go('/studio/inbox?sort=oldest')}>{total - 1} more waiting</button></>}</small>
+      <div className="wr-a">
+        <button className="btn btn-sm btn-primary" onClick={() => go(`/studio/inbox?m=${p.id}&reply=1`)}>Answer</button>
+        <button className="btn btn-sm btn-ghost" onClick={later}>Later</button>
+      </div>
+    </div>
+  </Card>;
+}
+
+/** Bottom right, above whatever else is there; Studio's short messages (toasts) stack on top of it. */
+function Card({ late, children }: { late: boolean; children: React.ReactNode }) {
+  const ref = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    const place = () => {
+      const el = ref.current; if (!el) return;
+      const { left, right, height } = el.getBoundingClientRect();
+      let lift = 0;
+      for (const bar of document.querySelectorAll<HTMLElement>(BOTTOM)) {
+        const b = bar.getBoundingClientRect();
+        if (b.height && b.right > left && b.left < right && b.top < innerHeight && b.bottom > innerHeight - 40) lift = Math.max(lift, innerHeight - b.top);
+      }
+      lift = Math.max(0, Math.min(lift, innerHeight - height - 80));
+      root.style.setProperty('--wr-lift', `${Math.round(lift)}px`); root.style.setProperty('--wr-h', `${Math.round(height)}px`);
+    };
+    root.classList.add('wr-on'); place();
+    const t = setInterval(place, 400); window.addEventListener('resize', place); window.addEventListener('scroll', place, { passive: true });
+    return () => { clearInterval(t); window.removeEventListener('resize', place); window.removeEventListener('scroll', place); root.classList.remove('wr-on'); root.style.removeProperty('--wr-lift'); root.style.removeProperty('--wr-h'); };
+  }, []);
+  return <section ref={ref} className={`wr-card${late ? ' late' : ''}`} aria-label="Unanswered message">{children}</section>;
 }

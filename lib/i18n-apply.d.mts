@@ -2,3 +2,4 @@
 export const APPLY_STRINGS: Record<'fr' | 'ar', Record<string, string>>;
 export const ANNOUNCE_STRINGS: Record<'fr' | 'ar', Record<string, string>>;
 export const CALL_PAGE_STRINGS: Record<'fr' | 'ar', Record<string, string>>;
+export const TOPBAR_STRINGS: Record<'fr' | 'ar', Record<string, string>>;

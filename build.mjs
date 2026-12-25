@@ -17,6 +17,7 @@ import { legalLinks, legalPage } from './lib/legal-links.mjs';
 import { tagMeta, loadSiteSettings, applyHead, applyPage, applyOrg, PUBLIC_EMAILS } from './lib/site-settings.mjs';
 import { pillarStems, prettifyHtml, prettifyAbsolute } from './lib/urls.mjs';
 import { fillTopbar, topbarValues } from './lib/topbar.mjs';
+import { involvedLinks } from './lib/involved-links.mjs';
 import { execSync } from 'node:child_process';
 
 const SRC = 'src';
@@ -181,6 +182,7 @@ function parse(file) {
 // {{cur:about}} -> "is-current" on the active item; {{aria:about}} -> aria-current on links
 // Top-bar "Open calls" button and "Publications" button (lib/topbar.mjs, shared with Studio's live canvases).
 const TOPBAR = topbarValues(SRC, MENU);
+const INVOLVED = existsSync(join(SRC, 'pages', 'get-involved.html')) ? readFileSync(join(SRC, 'pages', 'get-involved.html'), 'utf8') : '';
 const OPPS_HREF = TOPBAR.oppsHref;
 
 function markActive(html, active) {
@@ -377,7 +379,7 @@ for (const file of pages) {
     '</html>',
     '',
   ].join('\n');
-  const page = SETTINGS ? applyPage(html, SETTINGS) : html;
+  const page = involvedLinks(SETTINGS ? applyPage(html, SETTINGS) : html, { involved: INVOLVED, file, oppsHref: TOPBAR.oppsHref });
   writeFileSync(join(OUT_DIR, file), LANGS.length ? decorateEnglish(page, file, { site: SITE, langs: LANGS, pageUrl }) : page);
   console.log('built', file);
 }

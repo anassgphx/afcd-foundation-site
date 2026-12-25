@@ -16,13 +16,13 @@ import { usePanel } from './Menu.tsx';
 import './responses.css';
 import { SheetPanel } from './Sheets.tsx';
 
-type Kind = 'text' | 'number' | 'date' | 'choice' | 'multi' | 'bool' | 'file';
-type Col = { key: string; label: string; kind: Kind; system: boolean; type?: string; options?: { value: string; label: string }[]; page?: string; sensitive?: boolean; removed?: boolean };
+export type Kind = 'text' | 'number' | 'date' | 'choice' | 'multi' | 'bool' | 'file';
+export type Col = { key: string; label: string; kind: Kind; system: boolean; type?: string; options?: { value: string; label: string }[]; page?: string; sensitive?: boolean; removed?: boolean };
 type Leaf = { key: string; op: string; value?: string | number | string[]; value2?: string | number };
-type Group = { all: FNode[] } | { any: FNode[] };
-type FNode = Leaf | Group;
+export type Group = { all: FNode[] } | { any: FNode[] };
+export type FNode = Leaf | Group;
 type View = { filter: Group; stage: string; density: 'comfortable' | 'compact'; columns: { order: string[]; hidden: string[]; widths: Record<string, number>; frozen: number }; sort: { key: string; dir: 'asc' | 'desc' } | null };
-type Saved = { id: string; name: string; shared: boolean; mine: boolean; config: View };
+export type Saved = { id: string; name: string; shared: boolean; mine: boolean; config: View };
 type Row = { id: string; reference: string; name: string; email: string; status: string; eligibility: string; scoreBp: number | null; submittedAt: string; lang: string; answers: Record<string, unknown>; past?: boolean };
 
 const OP_LABEL: Record<string, string> = {
@@ -33,12 +33,12 @@ const OP_LABEL: Record<string, string> = {
 const NO_VALUE = new Set(['empty', 'not_empty', 'is_true', 'is_false']);
 const MANY = new Set(['is_any', 'is_none', 'includes_any', 'includes_all', 'includes_none']);
 const PAGE = 200;
-const errText = (e: unknown) => (e instanceof ApiError && e.details?.length ? `${e.message} ${e.details.map((d) => d.message).join(' ')}` : (e as Error).message);
+export const errText = (e: unknown) => (e instanceof ApiError && e.details?.length ? `${e.message} ${e.details.map((d) => d.message).join(' ')}` : (e as Error).message);
 const isGroup = (n: FNode): n is Group => 'all' in n || 'any' in n;
-const kids = (g: Group) => ('all' in g ? g.all : g.any);
+export const kids = (g: Group) => ('all' in g ? g.all : g.any);
 const withKids = (g: Group, k: FNode[]): Group => ('all' in g ? { all: k } : { any: k });
 /** Only complete conditions are sent, so the table follows the filter while it is being written. */
-function prune(n: FNode): FNode | null {
+export function prune(n: FNode): FNode | null {
   if (isGroup(n)) { const k = kids(n).map(prune).filter(Boolean) as FNode[]; return k.length ? withKids(n, k) : null; }
   if (!n.key || !n.op) return null;
   if (NO_VALUE.has(n.op)) return n;
@@ -48,10 +48,10 @@ function prune(n: FNode): FNode | null {
 }
 /** JSON with sorted keys, to compare a view with its saved copy whatever order the server keeps the keys in. */
 const stable = (v: unknown): string => (Array.isArray(v) ? `[${v.map(stable).join(',')}]` : v && typeof v === 'object' ? `{${Object.keys(v).filter((k) => (v as Record<string, unknown>)[k] !== undefined).sort().map((k) => `${JSON.stringify(k)}:${stable((v as Record<string, unknown>)[k])}`).join(',')}}` : JSON.stringify(v ?? null));
-const leaves = (n: FNode): number => (isGroup(n) ? kids(n).reduce((s, k) => s + leaves(k), 0) : 1);
+export const leaves = (n: FNode): number => (isGroup(n) ? kids(n).reduce((s, k) => s + leaves(k), 0) : 1);
 const defaultWidth = (c: Col) => (c.key === '$reference' ? 150 : c.key === '$name' ? 200 : c.key === '$email' ? 220 : c.key === '$status' || c.key === '$eligibility' ? 150 : c.key === '$submitted' ? 140
   : c.key === '$score' || c.key === '$lang' ? 100 : c.type === 'long_text' ? 280 : c.kind === 'multi' ? 240 : c.kind === 'number' || c.kind === 'bool' ? 110 : 180);
-function defaultView(cols: Col[]): View {
+export function defaultView(cols: Col[]): View {
   return { filter: { all: [] }, stage: 'all', density: 'comfortable', sort: null,
     columns: { order: cols.map((c) => c.key), hidden: cols.filter((c) => ['$email', '$lang', '$score'].includes(c.key) || c.sensitive || c.removed || c.type === 'consent'
       // the applicant's name and email answers repeat the Applicant and Email columns
@@ -285,7 +285,7 @@ function FilterPanel({ cols, ops, filter, total, onChange, onClose }: { cols: Co
     <GroupEditor cols={cols} ops={ops} group={filter} depth={1} onChange={(g) => onChange(g)} />
   </div>;
 }
-function GroupEditor({ cols, ops, group, depth, onChange, onRemove }: { cols: Col[]; ops: Record<Kind, string[]>; group: Group; depth: number; onChange: (g: Group) => void; onRemove?: () => void }) {
+export function GroupEditor({ cols, ops, group, depth, onChange, onRemove }: { cols: Col[]; ops: Record<Kind, string[]>; group: Group; depth: number; onChange: (g: Group) => void; onRemove?: () => void }) {
   const list = kids(group), any = 'any' in group;
   const setAt = (i: number, n: FNode | null) => onChange(withKids(group, n ? list.map((x, j) => (j === i ? n : x)) : list.filter((_, j) => j !== i)));
   const first = cols.find((c) => !c.system) ?? cols[0];

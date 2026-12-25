@@ -20,9 +20,9 @@ type Block =
 
 // ---------------------------------------------------------------- formatting
 const INK = '#0A0A0A', MUTED = '#52525B', GRID = '#E4E4E7', AXIS = '#A1A1AA', BLUE = REPORT_SERIES[0], TRACK = '#F4F4F5';
-const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+export const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 /** Text inside a CSS string (page headers): no quotes, backslashes or line breaks can end it. */
-const cssStr = (s: string) => s.replace(/[\\"\n\r]/g, ' ').replace(/</g, '\\3C ');
+export const cssStr = (s: string) => s.replace(/[\\"\n\r]/g, ' ').replace(/</g, '\\3C ');
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 const pct = (n: number, of: number) => (of ? `${Math.round((n / of) * 100)}%` : '—');
 const num = (n: number) => n.toLocaleString('en-GB');
@@ -246,7 +246,7 @@ async function pic(url: string): Promise<Pic | null> {
     return { url: c.toDataURL('image/png'), bytes: new Uint8Array(await blob.arrayBuffer()), w: img.width, h: img.height };
   } catch { return null; }
 }
-export async function loadBrand(d: Report): Promise<Brand> {
+export async function loadBrand(d: { call: Pick<Report['call'], 'programLogo'> }): Promise<Brand> {
   const [afcd, program] = await Promise.all([pic('/studio/brand/afcd-logo.png'), d.call.programLogo ? pic(d.call.programLogo.url) : null]);
   return { afcd, program };
 }
@@ -319,14 +319,17 @@ ${body}</body></html>`;
 
 /** Opens the print dialog on the report (choose "Save as PDF"). */
 export async function printReport(d: Report) {
-  const brand = await loadBrand(d);
+  await printHtml(html(d, outline(d), await loadBrand(d)));
+}
+/** Opens the print dialog on a whole document, in a hidden frame. */
+export async function printHtml(page: string) {
   document.getElementById('report-print')?.remove();
   const frame = document.createElement('iframe');
   frame.id = 'report-print'; frame.title = 'Report for printing'; frame.setAttribute('aria-hidden', 'true');
   frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
   document.body.append(frame);
   const w = frame.contentWindow!, doc = frame.contentDocument!;
-  doc.open(); doc.write(html(d, outline(d), brand)); doc.close();
+  doc.open(); doc.write(page); doc.close();
   w.addEventListener('afterprint', () => setTimeout(() => frame.remove(), 500));
   await Promise.all([...doc.images].map((i) => i.decode().catch(() => {})));
   setTimeout(() => { w.focus(); w.print(); }, 250);

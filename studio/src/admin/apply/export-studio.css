@@ -1,0 +1,65 @@
+/* AFCD Apply: the Export screen (ExportStudio.tsx). */
+.exp-bar { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.exs-call { margin-inline-start: 10px; font-weight: 400; color: var(--muted); }
+.exs { flex: 1; min-height: 0; display: grid; grid-template-columns: 372px minmax(0, 1fr); }
+.exs fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.exs legend { padding: 0; margin-bottom: 8px; font-size: 12.5px; font-weight: 600; color: var(--ink); }
+
+.exs-side { display: flex; flex-direction: column; gap: 20px; padding: 18px; overflow: auto; overscroll-behavior: contain; background: var(--sunken); border-inline-end: 1px solid var(--line); }
+.exs-side > * { flex: none; }
+.exs-side-h { display: flex; align-items: center; justify-content: space-between; min-height: 22px; font-size: 14px; }
+.exs-search { position: relative; } .exs-search svg { position: absolute; left: 11px; top: 10px; color: var(--muted); } .exs-search .input { height: 36px; padding-left: 34px; }
+.exs-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.exs-chips button { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 99px; background: var(--surface); font: inherit; font-size: 12.5px; color: var(--ink-2); cursor: pointer; transition: background-color .15s, border-color .15s, color .15s; }
+.exs-chips button:hover { border-color: var(--ink); } .exs-chips i { width: 7px; height: 7px; border-radius: 50%; }
+.exs-chips em { min-width: 1ch; font-style: normal; font-variant-numeric: tabular-nums; color: var(--muted); }
+.exs-chips .none:not(.on) { color: var(--muted); border-color: var(--line); background: none; } .exs-chips .none:not(.on) i { opacity: .4; }
+.exs-chips .on { background: var(--ink); border-color: var(--ink); color: #fff; font-weight: 500; } .exs-chips .on em { color: #D6D3D1; }
+.exs :is(button, .exs-seg label, .exs-format):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.exs-seg { display: flex; padding: 3px; border-radius: 9px; background: #EBE9E7; }
+.exs-seg label { position: relative; flex: 1; cursor: pointer; } .exs input[type="radio"] { position: absolute; opacity: 0; pointer-events: none; }
+.exs-seg span { display: grid; place-items: center; height: 28px; border-radius: 7px; font-size: 12.5px; color: var(--ink-2); white-space: nowrap; }
+.exs-seg input:checked + span { background: var(--surface); color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgba(0, 0, 0, .12); }
+.exs-seg input:focus-visible + span { outline: 2px solid var(--accent); }
+.exs-two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .exs-seg + .exs-two { margin-top: 8px; } .exs-two span { display: block; margin-bottom: 3px; font-size: 12px; color: var(--muted); }
+.exs-bad { margin: 6px 0 0; font-size: 12.5px; color: var(--bad); }
+.exs-add { width: 100%; background: var(--surface); }
+.exs-own .rs-line { display: grid; gap: 4px; } .exs-own .rs-line + .rs-line, .exs-own .rs-line + .rs-adds { margin-top: 4px; } .exs-own .rs-join { width: auto; padding: 0; text-align: start; } .exs-own .rs-adds { padding: 0; }
+.exs-own .rs-leaf { padding: 8px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); } .exs-own .rs-col { max-width: none; flex: 1 1 100%; } .exs-own .rs-op { flex: 1 1 110px; } .exs-own .rs-val { flex: 1 1 100px; width: auto; } .exs-own .rs-pick { flex: 1 1 100%; max-height: 172px; overflow: auto; }
+
+.exs-main { display: flex; flex-direction: column; gap: 16px; min-width: 0; min-height: 0; padding: 18px; }
+.exs-formats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.exs-format { position: relative; display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--line-strong); border-radius: 11px; cursor: pointer; transition: border-color .15s, box-shadow .15s; }
+.exs-format:hover { border-color: var(--faint); } .exs-format:has(input:checked) { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); } .exs-format:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.exs-format b { display: block; font-size: 13.5px; } .exs-format small { display: block; font-size: 12px; line-height: 1.35; color: var(--muted); }
+.exs-mark { flex: none; } .exs-mark.xls { color: #15803D; } .exs-mark.pdf { color: #C02626; }
+.exs-opts { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; } .exs-opts label:not(.exs-check) { flex: 0 1 230px; } .exs-opts label:not(.exs-check) > span { display: block; margin-bottom: 4px; font-size: 12.5px; color: var(--muted); }
+.exs-check { display: flex; align-items: center; gap: 8px; height: 34px; font-size: 13px; cursor: pointer; } .exs input[type="checkbox"] { flex: none; width: 15px; height: 15px; margin: 0; accent-color: var(--accent); }
+.exs-tabs { display: flex; align-items: center; gap: 12px; margin-bottom: -6px; } .exs-tabs .rs-switch { margin: 0; } .exs-tip { font-size: 12.5px; color: #92400E; }
+
+.exs-prev { flex: 1; min-height: 180px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; transition: opacity .15s; } .exs-prev.busy { opacity: .55; }
+.exs-prev table { border-collapse: separate; border-spacing: 0; min-width: 100%; font-size: 12.5px; }
+.exs-prev th { position: sticky; top: 0; z-index: 1; padding: 9px 12px; background: #18181B; color: #fff; font-weight: 600; text-align: start; white-space: nowrap; max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+.exs-prev td { padding: 8px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; } .exs-prev .tx { display: inline-block; max-width: 260px; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; } .exs-prev .nm { font-weight: 600; }
+.exs-more { position: sticky; left: 0; margin: 0; padding: 12px; font-size: 12.5px; color: var(--muted); }
+.exs-empty { display: grid; justify-items: center; align-content: center; gap: 12px; height: 100%; margin: 0; padding: 24px; text-align: center; color: var(--ink-2); }
+
+.exs-cols { flex: 1; min-height: 0; overflow: auto; padding: 14px; border: 1px solid var(--line); border-radius: 10px; }
+.exs-sets { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 16px; font-size: 12.5px; color: var(--muted); }
+.exs-pages { columns: 260px; column-gap: 24px; } .exs-pages fieldset { break-inside: avoid; margin-bottom: 18px; } .exs-pages legend { display: flex; justify-content: space-between; gap: 10px; width: 100%; }
+.exs-col { display: flex; align-items: flex-start; gap: 9px; padding: 5px 0; font-size: 13px; line-height: 1.35; cursor: pointer; } .exs-col input { margin-top: 1px !important; } .exs-col span { overflow-wrap: anywhere; }
+
+.modal-f:has(.exs-sum) { align-items: center; } .exs-sum { flex: 1; margin: 0; font-size: 13.5px; font-variant-numeric: tabular-nums; } .exs-sum small { display: block; margin-top: 1px; font-size: 12px; color: var(--muted); }
+.modal-f:has(.exs-sum) .btn { height: 38px; padding: 0 16px; } .exs-go { min-width: 160px; }
+.exs-spin { width: 14px; height: 14px; border: 2px solid rgba(255, 255, 255, .35); border-top-color: #fff; border-radius: 50%; animation: exs-spin .8s linear infinite; } @keyframes exs-spin { to { transform: rotate(1turn); } }
+
+@media (max-width: 960px) {
+  .exs { display: block; overflow: auto; } .exs-side { overflow: visible; border: 0; border-bottom: 1px solid var(--line); } .exs-prev, .exs-cols { flex: none; max-height: 60vh; }
+}
+@media (max-width: 640px) {
+  .exs-formats { grid-template-columns: 1fr; } .exs-opts label:not(.exs-check) { flex: 1 1 100%; } .exs-tabs { flex-wrap: wrap; }
+  .exs-chips button { height: 38px; padding: 0 13px; } .exs-seg span { height: 36px; } .exs .input, .exs .select { min-height: 42px; font-size: 16px; }
+  .modal-f:has(.exs-sum) { flex-wrap: wrap; } .exs-sum { flex: 1 0 100%; } .modal-f:has(.exs-sum) .btn { flex: 1; height: 44px; } .exs-call { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .exs * { transition: none !important; } .exs-spin { animation-duration: 2s; } }

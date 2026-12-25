@@ -13,6 +13,7 @@ import { ShortlistStage, DecisionStage } from './Selection.tsx';
 import { ResponsesTable } from './Responses.tsx';
 import { DeleteCall, PurgeCall } from './Calls.tsx';
 import { UnfinishedApplications } from './Unfinished.tsx';
+import { ExportStudio } from './ExportStudio.tsx';
 import './submissions.css';
 import { Stats, thumbTone, type Tone } from './kit.tsx';
 
@@ -109,15 +110,18 @@ export function ApplicantsPage() {
  *  people who started and did not submit. */
 export function CallApplicants({ callId }: { callId: string }) {
   const [st, set] = useUrlState({ stage: 'all', q: '', eligibility: '', bin: '', view: '' });
-  const [title, setTitle] = useState('');
+  const [title, setTitle] = useState(''); const [exporting, setExporting] = useState(false); const can = useCan();
   useEffect(() => { api<{ title: string }>(`/apply/calls/${callId}`).then((c) => setTitle(c.title)).catch(() => {}); }, [callId]);
   // the last choice is remembered on this computer
   const view = st.view || (() => { try { return localStorage.getItem('afcd-applicants-view') ?? 'pipeline'; } catch { return 'pipeline'; } })();
   const pick = (v: string) => { set('view', v); if (v !== 'unfinished') try { localStorage.setItem('afcd-applicants-view', v); } catch { /* ignore */ } };
   return <>
-    <div className="rs-switch" role="radiogroup" aria-label="How to show the applications" onKeyDown={radioKeys}>
+    <div className="exp-bar"><div className="rs-switch" role="radiogroup" aria-label="How to show the applications" onKeyDown={radioKeys}>
       {[['pipeline', 'Pipeline'], ['table', 'Table'], ['unfinished', 'Unfinished']].map(([k, l]) => <button key={k} type="button" role="radio" aria-checked={view === k} tabIndex={radioTab(view === k)} className={view === k ? 'on' : ''} onClick={() => pick(k)}>{l}</button>)}
     </div>
+      {view !== 'unfinished' && can('apply.submission.read') && can('apply.export') && <button type="button" className="btn btn-primary" onClick={() => setExporting(true)}><Icon n="download" />Export</button>}</div>
+    {exporting && <ExportStudio callId={callId} title={title} onClose={() => setExporting(false)}
+      start={view === 'pipeline' ? { statuses: STAGES.find((s) => s.key === st.stage)?.statuses ?? [], eligibility: st.eligibility, q: st.q } : undefined} />}
     {view === 'unfinished' ? <UnfinishedApplications callId={callId} /> : view === 'table' ? <ResponsesTable callId={callId} callTitle={title} />
       : <Pipeline call={callId} fixed onDrafts={() => pick('unfinished')} bin={st.bin === '1'} setBin={(v) => set('bin', v ? '1' : '')} stage={st.stage} setStage={(v) => set('stage', v)} q={st.q} setQ={(v) => set('q', v)} eligibility={st.eligibility} setEligibility={(v) => set('eligibility', v)} />}
   </>;

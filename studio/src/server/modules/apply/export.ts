@@ -15,12 +15,13 @@ import { DECISIONS, ELIGIBILITY_STATES, OUTCOMES, STAGES, type StageDef } from '
 type Me = NonNullable<Actor>;
 const tone = (d: StageDef): [string, Tone] => [d.label, d.tone === 'neutral' ? 'grey' : d.tone];
 const pairs = (set: Record<string, StageDef>) => Object.fromEntries(Object.entries(set).map(([k, d]) => [k, tone(d)])) as Record<string, [string, Tone]>;
-const STAGE = pairs(STAGES), ELIG = pairs(ELIGIBILITY_STATES), OUT = pairs(OUTCOMES);
-const LANG: Record<string, string> = { en: 'English', fr: 'French', ar: 'Arabic' };
-const badge = ([v, tn]: [string, Tone]): Cell => ({ v, s: S[tn] });
+export const STAGE = pairs(STAGES), ELIG = pairs(ELIGIBILITY_STATES);
+const OUT = pairs(OUTCOMES);
+export const LANG: Record<string, string> = { en: 'English', fr: 'French', ar: 'Arabic' };
+export const badge = ([v, tn]: [string, Tone]): Cell => ({ v, s: S[tn] });
 
 /** A date shown in the call's time zone (Excel has no time zones: the cell holds the local wall-clock time). */
-function local(d: Date, tz: string) {
+export function local(d: Date, tz: string) {
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).formatToParts(d).map((x) => [x.type, x.value]));
   return new Date(Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second));
 }

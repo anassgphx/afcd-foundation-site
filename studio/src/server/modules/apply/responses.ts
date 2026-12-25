@@ -82,11 +82,13 @@ const leaf = z.object({ key: z.string().max(60), op: z.string().max(20), value: 
 export const node: z.ZodType<Node> = z.lazy(() => z.union([leaf, z.object({ all: z.array(node).max(LIMIT.leaves) }).strict(), z.object({ any: z.array(node).max(LIMIT.leaves) }).strict()]));
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
+/** The export screen puts its quick filters around the person's own filter, so it needs one level more. */
+export const EXPORT_DEPTH = LIMIT.depth + 1;
 /** Checks a filter against the call's columns; returns problems as plain sentences (empty when it can run). */
-export function checkFilter(f: Node, cols: Column[]) {
+export function checkFilter(f: Node, cols: Column[], maxDepth = LIMIT.depth) {
   const by = new Map(cols.map((c) => [c.key, c])); const out: string[] = []; let leaves = 0;
   const walk = (n: Node, depth: number) => {
-    if (depth > LIMIT.depth) { out.push('Filters can be nested 3 levels deep at most.'); return; }
+    if (depth > maxDepth) { out.push('Filters can be nested 3 levels deep at most.'); return; }
     if ('all' in n || 'any' in n) { for (const c of 'all' in n ? n.all : n.any) walk(c, depth + 1); return; }
     if (++leaves > LIMIT.leaves) { out.push(`At most ${LIMIT.leaves} conditions.`); return; }
     const c = by.get(n.key);
@@ -207,22 +209,25 @@ const querySchema = z.object({
   sort: z.object({ key: z.string().max(60), dir: z.enum(['asc', 'desc']) }).nullable().default(null),
   offset: z.number().int().min(0).max(1_000_000).default(0), limit: z.number().int().min(1).max(200).default(100),
   keys: z.array(z.string().max(60)).max(250).optional(),
+  team: z.enum(['', 'individual', 'team']).default(''),
 }).strict();
 
-async function context(db: DB, callId: string, raw: unknown) {
+const teamSql = (t: 'individual' | 'team') => (t === 'team' ? sql`jsonb_array_length(${S.team}) > 0` : sql`jsonb_array_length(${S.team}) = 0`);
+async function context(db: DB, callId: string, raw: unknown, maxDepth = LIMIT.depth) {
   if (!z.string().uuid().safeParse(callId).success) throw new AppError(404, 'Call not found.');
   const [call] = await db.select({ id: applyCalls.id, timeZone: applyCalls.timeZone }).from(applyCalls).where(eq(applyCalls.id, callId));
   if (!call) throw new AppError(404, 'Call not found.');
   const b = querySchema.safeParse(raw ?? {});
   if (!b.success) throw new AppError(422, b.error.issues[0]?.message ?? 'Check the filter.');
   const cols = await columnsFor(db, callId);
-  const problems = checkFilter(b.data.filter, cols);
+  const problems = checkFilter(b.data.filter, cols, maxDepth);
   if (problems.length) throw new AppError(422, problems[0], problems.map((message) => ({ path: 'filter', message })));
   const base: SQL[] = [eq(S.callId, callId), isNull(S.deletedAt), filterSql(b.data.filter, cols, call.timeZone)];
   if (b.data.q) {
     const like = `%${esc(b.data.q.toLowerCase())}%`;
     base.push(sql`(lower(${S.reference}) like ${like} or lower(${S.applicantName}) like ${like} or lower(${S.applicantEmail}) like ${like} or exists (select 1 from jsonb_each_text(${S.answers}) e where lower(e.value) like ${like}))`);
   }
+  if (b.data.team) base.push(teamSql(b.data.team));
   return { call, cols, opts: b.data, base };
 }
 
@@ -283,26 +288,44 @@ export async function matchingIds(db: DB, callId: string, raw: unknown) {
 
 const exportSchema = z.object({ ids: z.array(z.string().uuid()).min(1).max(5000).optional() }).passthrough();
 /** The applications an export takes, in the table's order: the chosen ones, or every one the filter selects (at most 5,000). */
-export async function selectForExport(db: DB, callId: string, raw: unknown) {
+export async function selectForExport(db: DB, callId: string, raw: unknown, maxDepth = LIMIT.depth) {
   const sel = exportSchema.safeParse(raw ?? {});
   if (!sel.success) throw new AppError(422, 'Choose the applications to export.');
   const { ids, ...rest } = sel.data as { ids?: string[] } & Record<string, unknown>;
-  const { call, cols, opts, base } = await context(db, callId, { ...(rest as object), offset: 0, limit: 1 });
+  const { call, cols, opts, base } = await context(db, callId, { ...(rest as object), offset: 0, limit: 1 }, maxDepth);
   const where = ids ? and(eq(S.callId, callId), isNull(S.deletedAt), inArray(S.id, [...new Set(ids)])) : and(...base, opts.statuses.length ? inArray(S.status, opts.statuses) : undefined);
   const rows = await db.select().from(S).where(where).orderBy(...orderOf(cols, opts.sort)).limit(5001);
   if (rows.length > 5000) throw new AppError(422, 'More than 5,000 applications match. Narrow the filter first.');
   if (ids && rows.length !== new Set(ids).size) throw new AppError(404, 'Some applications are not in this call any more. Reload and try again.');
-  return { call, cols, rows, filter: ids ? null : opts.filter, q: opts.q, statuses: opts.statuses };
+  return { call, cols, rows, filter: ids ? null : opts.filter, q: opts.q, statuses: opts.statuses, team: opts.team };
+}
+
+/** The export screen's live numbers: how many applications match, and for each quick filter how many every choice would
+ *  give with the other conditions kept (its own top-level condition is left out, so its other choices stay visible). */
+export async function exportFacets(db: DB, callId: string, raw: unknown) {
+  const { call, cols, opts, base } = await context(db, callId, raw, EXPORT_DEPTH);
+  const [{ total }] = await db.select({ total: count() }).from(S).where(and(...base));
+  const [{ everyone }] = await db.select({ everyone: count() }).from(S).where(and(eq(S.callId, callId), isNull(S.deletedAt)));
+  const top = 'all' in opts.filter ? opts.filter.all : null;
+  const without = async (key: string, team = opts.team) => {
+    const filter = top ? { all: top.filter((n) => !('key' in n && n.key === key)) } : opts.filter;
+    return and(...(await context(db, callId, { q: opts.q, filter, team }, EXPORT_DEPTH)).base);
+  };
+  const by = async (col: typeof S.status | typeof S.eligibility | typeof S.lang, key: string) =>
+    Object.fromEntries((await db.select({ k: col, n: count() }).from(S).where(await without(key)).groupBy(col)).map((r) => [r.k, r.n])) as Record<string, number>;
+  const [t] = await db.select({ team: sql<number>`count(*) filter (where jsonb_array_length(${S.team}) > 0)::int`, individual: sql<number>`count(*) filter (where jsonb_array_length(${S.team}) = 0)::int` }).from(S).where(await without('', ''));
+  return { total, everyone, timeZone: call.timeZone, columns: cols.length, status: await by(S.status, '$status'), eligibility: await by(S.eligibility, '$eligibility'), lang: await by(S.lang, '$lang'), team: t };
 }
 
 /** A filter in words, for the note at the top of an export ("Town or city is Marrakech and Age between 18 and 30"). */
+const OP_WORDS: Record<string, string> = { gte: 'at least', lte: 'at most', gt: 'more than', lt: 'less than', eq: 'is', neq: 'is not', is_any: 'is', is_none: 'is not', includes_any: 'includes', includes_none: 'does not include', is_true: 'is Yes', is_false: 'is No' };
 export function describeFilter(f: Node, cols: Column[]): string {
   const by = new Map(cols.map((c) => [c.key, c]));
   const say = (n: Node): string => {
     if ('all' in n || 'any' in n) { const parts = ('all' in n ? n.all : n.any).map(say).filter(Boolean); return parts.length > 1 ? `(${parts.join('all' in n ? ' and ' : ' or ')})` : parts[0] ?? ''; }
     const c = by.get(n.key); const lab = (v: string) => c?.options?.find((o) => o.value === v)?.label.replace(/ \(old option\)$/, '') ?? v;
     const v = Array.isArray(n.value) ? n.value.map(lab).join(', ') : n.value === undefined ? '' : String(n.value);
-    return `${c?.label ?? n.key} ${n.op.replace(/_/g, ' ')}${v ? ` ${v}` : ''}${n.op === 'between' ? ` and ${n.value2}` : ''}`;
+    return `${c?.label ?? n.key} ${OP_WORDS[n.op] ?? n.op.replace(/_/g, ' ')}${v ? ` ${v}` : ''}${n.op === 'between' ? ` and ${n.value2}` : ''}`;
   };
   return say(f).replace(/^\((.*)\)$/, '$1');
 }

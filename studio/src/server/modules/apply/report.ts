@@ -143,7 +143,7 @@ export async function recordReport(db: DB, me: Me, d: ReportData, format: 'pdf' 
 const pct = (n: number, of: number) => (of ? n / of : null);
 type Logo = { png: Buffer; w: number; h: number; alt: string };
 /** The AFCD logo and the program's, as PNG pictures for the Excel file. One that cannot be read is left out. */
-export async function reportLogos(cfg: Config, d: ReportData): Promise<Logo[]> {
+export async function reportLogos(cfg: Config, d: { call: Pick<ReportData['call'], 'title' | 'program' | 'programLogo'> }): Promise<Logo[]> {
   const read = async (path: string, alt: string, w: number, h: number): Promise<Logo[]> => {
     try {
       const { data, info } = await sharp(readFileSync(path)).resize(w * 2, h * 2, { fit: 'inside' }).png().toBuffer({ resolveWithObject: true });

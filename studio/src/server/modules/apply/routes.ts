@@ -12,6 +12,7 @@ import * as F from './forms.ts';
 import { pageStatus } from './publish.ts';
 import * as S from './submissions.ts';
 import * as EX from './export.ts';
+import * as BK from './export-book.ts';
 import * as E from './evaluation.ts';
 import * as D from './decisions.ts';
 import * as MSG from './messages.ts';
@@ -301,6 +302,16 @@ export function registerApplyMessageRoutes(api: Hono<Env>) {
   api.post('/apply/calls/:id/responses/export', perm('apply.submission.read'), perm('apply.export'), async (c) => {
     const x = await EX.exportResponses(c.var.db, actor(c), c.req.param('id'), await body(c));
     c.header('Content-Type', x.type); c.header('Cache-Control', 'private, no-store'); c.header('X-Content-Type-Options', 'nosniff');
+    c.header('Content-Disposition', `attachment; filename="${x.filename}"`);
+    return c.body(new Uint8Array(x.bytes));
+  });
+  // the Applicants tab's Export screen: live counts and first rows, then the Excel workbook or the PDF's content (recorded)
+  api.post('/apply/calls/:id/export/preview', perm('apply.submission.read'), perm('apply.export'), async (c) => { c.header('Cache-Control', 'private, no-store'); return c.json(await BK.exportPreview(c.var.db, c.req.param('id'), await body(c))); });
+  api.post('/apply/calls/:id/export', perm('apply.submission.read'), perm('apply.export'), async (c) => {
+    const x = await BK.exportCall(c.var.db, c.var.cfg, actor(c), c.req.param('id'), await body(c));
+    c.header('Cache-Control', 'private, no-store'); c.header('X-Content-Type-Options', 'nosniff');
+    if ('pdf' in x) return c.json(x.pdf);
+    c.header('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     c.header('Content-Disposition', `attachment; filename="${x.filename}"`);
     return c.body(new Uint8Array(x.bytes));
   });

@@ -1,7 +1,7 @@
 // Inbox: messages sent through the website's contact form, and the newsletter sign-up list.
 // A full-screen mail client: folder rail · list · reading pane, collapsing to one pane at a time on a phone. Personal data: the page
 // is for forms.read; changing anything needs forms.manage. Studio sends no email: "Reply by email" opens a mail app.
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import '../inbox.css';
 import '../email-templates.css';
 import { api, del, patch, post, put } from '../api.ts';
@@ -72,6 +72,20 @@ function mailto(m: Msg) {
 // collapsible folder rail, the message list and the reading pane, each scrolling on its own. The list/reader border can
 // be dragged (or moved with the arrow keys). Rail, density and list width are remembered in this browser only.
 const pref = (k: string, d: string) => { try { return localStorage.getItem(`studio.inbox.${k}`) ?? d; } catch { return d; } };
+/** A soft colour per sender, the same every time (from their email or name), so people are easy to tell apart. */
+const HUES = 8;
+function hue(key: string) { let h = 0; for (const c of key.toLowerCase()) h = (h * 31 + c.charCodeAt(0)) >>> 0; return `h${h % HUES}`; }
+/** The day heading a message sits under: Today, Yesterday, a weekday this week, then the date. */
+function dayLabel(iso: string, now = new Date()) {
+  const d = new Date(iso); const start = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const days = Math.round((start(now) - start(d)) / 864e5);
+  if (days <= 0) return 'Today';
+  if (days === 1) return 'Yesterday';
+  if (days < 7) return d.toLocaleDateString('en-GB', { weekday: 'long' });
+  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', ...(d.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}) });
+}
+const reduceMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
 function usePref(k: string, d: string): [string, (v: string) => void] {
   const [v, setV] = useState(() => pref(k, d));
   return [v, (x: string) => { setV(x); try { localStorage.setItem(`studio.inbox.${k}`, x); } catch { /* private mode */ } }];
@@ -250,6 +264,7 @@ function Mail({ st, set, sum, onChange, mail, onSetupMail, density, listW, setLi
   const [people, setPeople] = useState<Person[]>([]);
   const [assignFor, setAssignFor] = useState<string | null>(null);
   const [cursor, setCursor] = useState('');
+  const [leaving, setLeaving] = useState<Set<string>>(new Set());   // rows folding away after archive or spam
   useDismiss(!!assignFor, '.ix-assign', () => setAssignFor(null));                 // keyboard focus in the list (x selects it)
   const listRef = useRef<HTMLUListElement>(null);
   const params = useMemo(() => new URLSearchParams({ view: st.view, topic: st.topic, status: st.status, q: st.q, sort: st.sort }).toString(), [st.view, st.topic, st.status, st.q, st.sort]);
@@ -270,8 +285,11 @@ function Mail({ st, set, sum, onChange, mail, onSetupMail, density, listW, setLi
     catch (e) { toast((e as Error).message, true); } finally { setMore(false); }
   }
   async function bulk(flag: string, ids: string[], done: string) {
-    try { const r = await post<{ changed: number }>('/inbox/flag', { ids, flag }); setSel(new Set()); await reload(); toast(`${r.changed} ${r.changed === 1 ? 'message' : 'messages'} ${done}`); if (ids.includes(st.m) && ['archive', 'unarchive', 'spam', 'not_spam'].includes(flag)) step(1, true); }
-    catch (e) { toast((e as Error).message, true); }
+    try { const r = await post<{ changed: number }>('/inbox/flag', { ids, flag }); setSel(new Set());
+      // rows that leave this folder fold away first, then the list reloads
+      if (['archive', 'unarchive', 'spam', 'not_spam'].includes(flag) && !reduceMotion()) { setLeaving(new Set(ids)); await new Promise((res) => setTimeout(res, 240)); }
+      await reload(); setLeaving(new Set()); toast(`${r.changed} ${r.changed === 1 ? 'message' : 'messages'} ${done}`); if (ids.includes(st.m) && ['archive', 'unarchive', 'spam', 'not_spam'].includes(flag)) step(1, true); }
+    catch (e) { setLeaving(new Set()); toast((e as Error).message, true); }
   }
   async function remove(ids: string[]) {
     try { const r = await post<{ deleted: number }>('/inbox/delete', { ids }); setConfirmDel(null); setSel(new Set()); if (ids.includes(st.m)) set('m', ''); await reload(); toast(`${r.deleted} deleted permanently`); }
@@ -318,6 +336,7 @@ function Mail({ st, set, sum, onChange, mail, onSetupMail, density, listW, setLi
   const title = st.topic || (st.status ? SLABEL[st.status as Status] : VIEW_LABEL[st.view as View]);
   const filtered = !!(st.q || st.topic || st.status);
   const ids = [...sel];
+  const byDay = st.sort === 'newest' || st.sort === 'oldest';   // day headings only make sense in date order
 
   return <>
     <section className="ix-list" aria-label="Messages">
@@ -343,11 +362,13 @@ function Mail({ st, set, sum, onChange, mail, onSetupMail, density, listW, setLi
       {!data ? <div className="ix-skel">{[0, 1, 2, 3, 4, 5].map((i) => <div key={i}><span className="skeleton ix-skel-av" /><div><div className="skeleton" style={{ width: '45%' }} /><div className="skeleton" style={{ width: '85%' }} /></div></div>)}</div>
         : rows.length === 0 ? <Empty view={st.view as View} filtered={filtered} onClear={() => { set('q', ''); set('topic', ''); set('status', ''); set('view', 'all'); }} />
         : <ul className="ix-rows" ref={listRef} aria-label={`${title}, ${data.total} messages`}>
-          {rows.map((r) => <li key={r.id} data-id={r.id} className={`ix-row${r.id === st.m ? ' on' : ''}${r.unread ? ' unread' : ''}${sel.has(r.id) ? ' sel' : ''}${r.id === cursor && !st.m ? ' cur' : ''}`}>
+          {rows.map((r, i) => <Fragment key={r.id}>
+            {byDay && (i === 0 || dayLabel(rows[i - 1].createdAt) !== dayLabel(r.createdAt)) && <li className="ix-day" role="presentation"><span>{dayLabel(r.createdAt)}</span></li>}
+            <li data-id={r.id} className={`ix-row${r.id === st.m ? ' on' : ''}${r.unread ? ' unread' : ''}${sel.has(r.id) ? ' sel' : ''}${r.id === cursor && !st.m ? ' cur' : ''}${leaving.has(r.id) ? ' leaving' : ''}`}>
             {manage && <input type="checkbox" className="ix-check" checked={sel.has(r.id)} onChange={() => setSel((s) => { const n = new Set(s); if (n.has(r.id)) n.delete(r.id); else n.add(r.id); return n; })} aria-label={`Select message from ${r.name}`} />}
             <button className={`ix-star${r.starred ? ' on' : ''}`} onClick={() => star(r)} aria-pressed={r.starred} aria-label={r.starred ? 'Unstar' : 'Star'} title={r.starred ? 'Unstar (s)' : 'Star (s)'}><Glyph n="star" solid={r.starred} /></button>
             <button className="ix-row-main" onClick={() => open(r.id)} aria-current={r.id === st.m ? 'true' : undefined}>
-              <span className="ix-av" aria-hidden="true">{initials(r.name || r.email)}</span>
+              <span className={`ix-av ${hue(r.email || r.name)}`} aria-hidden="true">{initials(r.name || r.email)}</span>
               <span className="ix-row-b">
                 <span className="ix-row-top">{r.unread && <span className="ix-unread" aria-label="Unread" />}<b className="ix-name">{r.name || r.email}</b>
                   <span className="ix-row-in"><span className="ix-chip">{r.topic}</span><span className="ix-prev-i">{r.preview.split('\n')[0]}</span></span>
@@ -369,7 +390,7 @@ function Mail({ st, set, sum, onChange, mail, onSetupMail, density, listW, setLi
                 </div>}
               </span>
             </div>}
-          </li>)}
+          </li></Fragment>)}
           {data.total > rows.length && <li className="ix-more"><button className="btn btn-sm" disabled={more} onClick={loadMore}>{more ? 'Loading…' : `Load ${Math.min(PAGE, data.total - rows.length)} more`}</button></li>}
         </ul>}
     </section>
@@ -509,7 +530,7 @@ function Reader({ id, people, onBack, onChanged, onDelete, onGone, onOpened, mai
       <div className="ix-conv">
         <ol className="ix-thread" aria-label="Conversation">
           <li className="ix-msg in">
-            <div className="ix-msg-h"><span className="ix-av" aria-hidden="true">{initials(m.name || m.email)}</span>
+            <div className="ix-msg-h"><span className={`ix-av ${hue(m.email || m.name)}`} aria-hidden="true">{initials(m.name || m.email)}</span>
               <span className="ix-msg-who"><b>{m.name || m.email}</b><small className="muted">{m.email} · via the website</small></span>
               <time className="muted" dateTime={m.createdAt} title={fmtDate(m.createdAt)}>{ago(m.createdAt)}</time></div>
             <div className="ix-msg-b">{m.message}</div>

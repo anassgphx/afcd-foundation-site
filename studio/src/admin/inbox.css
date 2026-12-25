@@ -369,3 +369,23 @@ body.ix-resizing .ix { transition: none; }
   .ix-read-b.ix-r2 { padding-left: 16px; padding-right: 16px; }
   .ix-read-top { margin-left: -16px; margin-right: -16px; padding: 6px 8px; }
 }
+
+/* ---------- day headings in the list (date order only) */
+.ix-day { position: sticky; top: 0; z-index: 1; padding: 10px 16px 6px; background: color-mix(in srgb, var(--surface) 92%, transparent); backdrop-filter: blur(6px); border-bottom: 1px solid var(--line);
+  font-size: 11.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.d-compact .ix-day { padding: 7px 14px 5px; }
+
+/* ---------- a soft colour per sender; solid when unread */
+.ix-av.h0 { --a: #2563EB; --a-bg: #EFF4FF; } .ix-av.h1 { --a: #0D9488; --a-bg: #EAF7F5; } .ix-av.h2 { --a: #7C3AED; --a-bg: #F3EEFE; } .ix-av.h3 { --a: #C2410C; --a-bg: #FDF1EA; }
+.ix-av.h4 { --a: #15803D; --a-bg: #ECF7EF; } .ix-av.h5 { --a: #BE185D; --a-bg: #FCEFF5; } .ix-av.h6 { --a: #A16207; --a-bg: #FBF5E6; } .ix-av.h7 { --a: #0369A1; --a-bg: #EAF4FA; }
+.ix-av[class*=" h"] { background: var(--a-bg); border-color: color-mix(in srgb, var(--a) 18%, transparent); color: var(--a); }
+.ix-row.unread .ix-av[class*=" h"] { background: var(--a); border-color: var(--a); color: #fff; }
+
+/* ---------- movement: new rows fade in, archived rows fold away, a message slides into the reading pane */
+.ix-row { animation: ix-row-in .28s cubic-bezier(.2, .7, .2, 1) backwards; }
+@keyframes ix-row-in { from { opacity: 0; transform: translateY(4px); } }
+.ix-row.leaving { animation: ix-fold .24s cubic-bezier(.4, 0, .2, 1) forwards; overflow: hidden; pointer-events: none; }
+@keyframes ix-fold { 0% { opacity: 1; max-height: 140px; } 60% { opacity: 0; transform: translateX(24px); max-height: 140px; } 100% { opacity: 0; transform: translateX(24px); max-height: 0; border-bottom-width: 0; } }
+.ix-r2 { animation: ix-read-in .26s cubic-bezier(.2, .7, .2, 1) backwards; }
+@keyframes ix-read-in { from { opacity: 0; transform: translateX(10px); } }
+@media (prefers-reduced-motion: reduce) { .ix-row, .ix-row.leaving, .ix-r2 { animation: none !important; } }

@@ -46,7 +46,7 @@ export function ipSalt(cfg: Config) {
   if (!existsSync(f)) { mkdirSync(cfg.dataDir, { recursive: true }); writeFileSync(f, randomBytes(32).toString('hex'), { mode: 0o600 }); }
   return readFileSync(f, 'utf8').trim();
 }
-const hashIp = (ip: string | null, salt: string) => (ip ? createHash('sha256').update(`${salt}:${ip}`).digest('hex') : null);
+export const hashIp = (ip: string | null, salt: string) => (ip ? createHash('sha256').update(`${salt}:${ip}`).digest('hex') : null);
 
 export async function settingsOf(db: DB, key: FormKey) {
   const [s] = await db.select().from(formSettings).where(eq(formSettings.key, key));

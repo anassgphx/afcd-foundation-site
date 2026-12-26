@@ -49,6 +49,7 @@ export const NAV: { group: string; icon?: string; items: NavItem[] }[] = [
   ] },
   { group: 'Engagement', icon: 'mail', items: [
     { to: '/studio/inbox', label: 'Inbox', icon: 'inbox', perm: 'forms.read', match: /^\/studio\/(inbox|forms)/, key: 'i' },
+    { to: '/studio/community', label: 'AFCD Community', icon: 'community', perm: 'forms.read', match: /^\/studio\/community/, key: 'q' },
     { to: '/studio/mailing', label: 'Mailing list', icon: 'mail', perm: 'mailing.read', match: /^\/studio\/mailing/ },
     { to: '/studio/opportunities', label: 'Opportunities', icon: 'spark', perm: 'opportunity.read', match: /^\/studio\/opportunities/, key: 'o' },
   ] },
@@ -75,6 +76,14 @@ export function Sidebar({ path, collapsed, onToggle, unread, onCloseMobile }: { 
   useEffect(() => {
     if (!can('project.read')) return;
     api<QueueItem[]>('/review-queue').then((r) => setQueue(r.filter((x) => (x.status === 'in_review' && x.canApprove) || (x.status === 'approved' && x.canPublish)).length)).catch(() => {});
+  }, [path]);
+
+  // Community posts to check, and reported ones
+  const [asked, setAsked] = useState(0);
+  useEffect(() => {
+    if (!can('forms.read')) return;
+    const f = () => { api<{ waiting: number }>('/community/count').then((r) => setAsked(r.waiting)).catch(() => {}); };
+    f(); window.addEventListener('studio:community', f); return () => window.removeEventListener('studio:community', f);
   }, [path]);
 
   // Applications: new applications nobody has looked at, and reviews assigned to this user that are not final yet
@@ -120,7 +129,7 @@ export function Sidebar({ path, collapsed, onToggle, unread, onCloseMobile }: { 
   }, [rail, open]);
 
   const count = (i: NavItem) => i.to === '/studio/apply/applicants' ? { n: fresh, what: 'new' } : i.to === '/studio/apply/reviews' ? { n: toReview, what: 'to finish' }
-    : i.to === '/studio/approvals' ? { n: queue, what: 'waiting for you' } : i.to === '/studio/inbox' ? { n: unread, what: 'unread' } : { n: 0, what: '' };
+    : i.to === '/studio/approvals' ? { n: queue, what: 'waiting for you' } : i.to === '/studio/inbox' ? { n: unread, what: 'unread' } : i.to === '/studio/community' ? { n: asked, what: 'waiting' } : { n: 0, what: '' };
   const bubble = (n: number, what: string) => n > 0 ? <em className="sb-count"><span aria-hidden="true">{n > 99 ? '99+' : n}</span><span className="sr-only"> {n} {what}</span></em> : null;
   const badge = (i: NavItem) => { const c = count(i); return bubble(c.n, c.what); };
 

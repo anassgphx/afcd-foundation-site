@@ -16,11 +16,11 @@ import { SECTIONS, pillarStems } from '../../../../../lib/urls.mjs';
 
 type Status = typeof pages.$inferSelect['status'];
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const RESERVED = new Set(['index', '404', 'studio', 'assets', 'sitemap', 'robots',
+const RESERVED = new Set(['community', 'index', '404', 'studio', 'assets', 'sitemap', 'robots',
   // language folders and the website's section addresses (/projects/x, /news/x, /about/x, /pillars/x…)
   'fr', 'ar', 'en', 'about', 'pillars', ...SECTIONS.map(([, s]) => s)]);
 /** Detail pages of other modules are named <prefix><slug>.html (project-, news-, event-…); a page may not take one. */
-const RESERVED_PREFIXES = SECTIONS.map(([p]) => p);
+const RESERVED_PREFIXES = [...SECTIONS.map(([p]) => p), 'community-'];
 const NO_MARKUP = (v: string) => !/[<>\r\n]/.test(v);
 
 export const settingsSchema = z.object({

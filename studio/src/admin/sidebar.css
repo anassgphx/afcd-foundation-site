@@ -128,3 +128,5 @@
   .shell .sb:not(.sb-rail) :is(.sb-nav > .sb-row, .sb-item) { height: 44px; font-size: 15px; }
 }
 @media (prefers-reduced-motion: reduce) { .sb .sb-sub { animation: none !important; } }
+/* a long name (AFCD Community) keeps its last letters next to the number */
+.sb-text + .sb-count { margin-inline-start: -6px; }

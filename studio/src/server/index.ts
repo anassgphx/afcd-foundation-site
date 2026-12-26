@@ -17,6 +17,8 @@ import { runAlerts } from './modules/apply/monitor.ts';
 import { runRetention } from './modules/apply/retention.ts';
 import { BIN_DAYS, emptyBin } from './modules/apply/erase.ts';
 import { purgeSecurityRecords } from './modules/security/service.ts';
+import { eraseCommunityData } from './modules/community/service.ts';
+import { sendCommunityEmails } from './modules/community/alerts.ts';
 import { processAcks } from './modules/inbox/ack.ts';
 import { processQueue as processMailing } from './modules/mailing/queue.ts';
 import { purgeUnconfirmed } from './modules/mailing/service.ts';
@@ -39,6 +41,10 @@ const tick = HEALTH.loop('scheduler', 'The scheduler (scheduled publishing, call
   catch (e) { report(fail, 'apply calls')(e); }
   try { if (await publisher.refreshApplyPages()) console.log('[scheduler] application pages rebuilt'); }
   catch (e) { report(fail, 'application pages')(e); }
+  try { if (await publisher.refreshCommunityPages()) console.log('[scheduler] community pages rebuilt'); }
+  catch (e) { report(fail, 'community pages')(e); }
+  try { const n = await sendCommunityEmails(db, cfg); if (n) console.log(`[scheduler] sent ${n} community email(s)`); }
+  catch (e) { report(fail, 'community emails')(e); }
   try { const n = await purgeExpiredDrafts(db, cfg); if (n) console.log(`[scheduler] deleted ${n} expired application draft(s)`); }
   catch (e) { report(fail, 'application drafts')(e); }
   // AFCD Apply: the deadline reminder applicants asked for
@@ -59,6 +65,8 @@ const tick = HEALTH.loop('scheduler', 'The scheduler (scheduled publishing, call
     catch (e) { report(fail, 'opportunities refresh')(e); }
     try { const n = await purgeExpired(db); if (n) console.log(`[scheduler] deleted ${n} form message(s) past retention`); }
     catch (e) { report(fail, 'forms retention')(e); }
+    try { const n = await eraseCommunityData(db); if (n) console.log(`[scheduler] erased ${n} community record(s)`); }
+    catch (e) { report(fail, 'community retention')(e); }
     try { const n = await purgeUnconfirmed(db); if (n) console.log(`[scheduler] deleted ${n} unconfirmed newsletter address(es)`); }
     catch (e) { report(fail, 'mailing list retention')(e); }
     // AFCD Apply → intake alerts (weekly summary, behind target) for calls that chose people to get them

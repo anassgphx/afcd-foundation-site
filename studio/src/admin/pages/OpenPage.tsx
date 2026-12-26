@@ -7,7 +7,7 @@ import { Icon, Link, useCan } from '../ui.tsx';
 type Found = { to: string } | { none: true; file: string; reason: string; links: { to: string; label: string }[] };
 const LISTS: Record<string, string> = {   // listing pages → their Studio list
   'projects.html': '/studio/projects', 'news.html': '/studio/news', 'events.html': '/studio/events',
-  'pillars.html': '/studio/pillars', 'index.html': '/studio/home', 'contact.html': '/studio/contact', 'get-involved.html': '/studio/get-involved',
+  'pillars.html': '/studio/pillars', 'index.html': '/studio/home', 'contact.html': '/studio/contact', 'community.html': '/studio/community', 'get-involved.html': '/studio/get-involved',
 };
 /** The About pages (and the Partners page's own texts) open in the page editor; Studio asks to import them first if needed. */
 const ABOUT: Record<string, string> = { 'our-story.html': 'our-story', 'mission-vision.html': 'mission-vision', 'strategy.html': 'strategy', 'team.html': 'team', 'partners.html': 'partners' };

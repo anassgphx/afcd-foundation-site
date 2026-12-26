@@ -1517,3 +1517,88 @@ export const teamLayoutRevisions = pgTable('team_layout_revisions', {
   createdAt: createdAt(),
   publishedAt: timestamp('published_at', { withTimezone: true }),
 }, (t) => [uniqueIndex('team_layout_revisions_num_uq').on(t.number)]);
+
+// ---------------------------------------------------------------- AFCD Community (public pages community.html and community-*.html; modules/community)
+// Its own data: no link to staff accounts, the mailing list or any other AFCD platform.
+/** Someone who posted or marked a post as helpful. Without an account (no email): their browser keeps a random token.
+ *  With an account: an email address, confirmed with a code, and community_sessions. The team chooses which is needed. */
+export const communityMembers = pgTable('community_members', {
+  id: id(),
+  name: text('name').notNull().default(''),                // the first name shown; empty when they only voted
+  email: text('email').unique(),                           // accounts only, lower case, never public
+  tokenHash: text('token_hash').unique(),                  // without an account only
+  notify: boolean('notify').notNull().default(true),       // accounts only: emails about replies and their posts
+  mailToken: text('mail_token').unique(),                  // accounts only: the "stop these emails" link
+  blockedAt: timestamp('blocked_at', { withTimezone: true }),
+  consentAt: timestamp('consent_at', { withTimezone: true }),   // age and rules
+  ipHash: text('ip_hash'),                                 // salted hash, for rate limiting only
+  lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).notNull().defaultNow(),
+  createdAt: createdAt(),
+}, (t) => [index('community_members_created_idx').on(t.createdAt, t.ipHash)]);
+/** The codes sent by email to join or sign in. */
+export const communityCodes = pgTable('community_codes', {
+  id: id(),
+  email: text('email').notNull(),
+  name: text('name').notNull(),
+  codeHash: text('code_hash').notNull(),
+  tries: integer('tries').notNull().default(0),
+  usedAt: timestamp('used_at', { withTimezone: true }),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  ipHash: text('ip_hash'),
+  createdAt: createdAt(),
+}, (t) => [index('community_codes_email_idx').on(t.email, t.createdAt), index('community_codes_created_idx').on(t.createdAt)]);
+export const communitySessions = pgTable('community_sessions', {
+  tokenHash: text('token_hash').primaryKey(),
+  memberId: uuid('member_id').notNull().references(() => communityMembers.id, { onDelete: 'cascade' }),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  createdAt: createdAt(),
+}, (t) => [index('community_sessions_member_idx').on(t.memberId)]);
+
+export type CommunityStatus = 'waiting' | 'published' | 'refused' | 'removed';
+/** A discussion (parentId null) or a reply to one. */
+export const communityPosts = pgTable('community_posts', {
+  id: id(),
+  parentId: uuid('parent_id').references((): AnyPgColumn => communityPosts.id, { onDelete: 'cascade' }),
+  author: text('author').$type<'member' | 'team'>().notNull().default('member'),
+  memberId: uuid('member_id').references(() => communityMembers.id, { onDelete: 'set null' }),   // null: the team, or someone who removed their details
+  staffId: uuid('staff_id').references(() => users.id, { onDelete: 'set null' }),
+  name: text('name').notNull().default(''),                // shown name; empty for the team and for people who removed their details
+  kind: text('kind').$type<'question' | 'idea' | 'experience'>().notNull().default('question'),   // discussions only
+  topic: text('topic').notNull().default('general'),       // discussions only
+  title: text('title').notNull().default(''),              // discussions only
+  slug: text('slug').unique(),                             // discussions only: community-<slug>.html, never changes
+  body: text('body').notNull(),
+  original: text('original').notNull().default(''),        // what the person wrote, when the team corrected it
+  status: text('status').$type<CommunityStatus>().notNull().default('waiting'),
+  spam: boolean('spam').notNull().default(false),
+  hold: text('hold'),                                      // why it waits: check | links | contact_details | bot | blocked | manual
+  pinned: boolean('pinned').notNull().default(false),
+  closed: boolean('closed').notNull().default(false),
+  best: boolean('best').notNull().default(false),          // replies only: the best answer, at most one per discussion
+  account: boolean('account'),                             // discussions only: is an account needed to reply? null: as the community
+  tell: text('tell'),                                      // "your post is online" email: due | sent | failed
+  alert: text('alert'),                                    // replies only, "you have a reply" email: due | sent | failed
+  rev: integer('rev').notNull().default(1),                // goes up with every change: two people never overwrite each other
+  handledBy: uuid('handled_by').references(() => users.id, { onDelete: 'set null' }),
+  handledAt: timestamp('handled_at', { withTimezone: true }),
+  publishedAt: timestamp('published_at', { withTimezone: true }),
+  ipHash: text('ip_hash'),                                 // salted hash, for rate limiting only
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [index('community_posts_status_idx').on(t.status, t.spam, t.createdAt), index('community_posts_parent_idx').on(t.parentId, t.status), index('community_posts_member_idx').on(t.memberId, t.createdAt)]);
+/** "Helpful" on a discussion or reply: one per person. */
+export const communityVotes = pgTable('community_votes', {
+  postId: uuid('post_id').notNull().references(() => communityPosts.id, { onDelete: 'cascade' }),
+  memberId: uuid('member_id').notNull().references(() => communityMembers.id, { onDelete: 'cascade' }),
+  createdAt: createdAt(),
+}, (t) => [primaryKey({ columns: [t.postId, t.memberId] })]);
+/** Anyone can report a post. */
+export const communityReports = pgTable('community_reports', {
+  id: id(),
+  postId: uuid('post_id').notNull().references(() => communityPosts.id, { onDelete: 'cascade' }),
+  reason: text('reason').notNull(),
+  note: text('note').notNull().default(''),
+  ipHash: text('ip_hash'),
+  resolvedAt: timestamp('resolved_at', { withTimezone: true }),
+  createdAt: createdAt(),
+}, (t) => [index('community_reports_post_idx').on(t.postId, t.resolvedAt), index('community_reports_ip_idx').on(t.ipHash, t.createdAt)]);

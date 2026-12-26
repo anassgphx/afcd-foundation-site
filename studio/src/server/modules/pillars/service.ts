@@ -253,7 +253,7 @@ export async function pillarUsage(db: DB, id: string) {
 
 const KEY = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 /** Page names the site generates itself (or reserves); a pillar page may not take them over. */
-const RESERVED = /^(?:index|404|pillars|projects|news|events|partners|opportunities|contact|about|team|strategy|get-involved|our-story|mission-vision|sitemap|robots|studio|assets|fr|ar)$|^(?:project|news|event|opportunity)-/;
+const RESERVED = /^(?:index|404|pillars|projects|news|events|partners|opportunities|community|contact|about|team|strategy|get-involved|our-story|mission-vision|sitemap|robots|studio|assets|fr|ar)$|^(?:project|news|event|opportunity|community)-/;
 
 export const newPillarSchema = z.object({
   name: need(60, 'Add the pillar name.'),

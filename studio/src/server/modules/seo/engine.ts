@@ -80,7 +80,7 @@ export { decode, attr, meta, text as htmlText };
 const STUB_MARK = '<!-- studio-redirect -->';   // redirect pages written by Studio (see redirects.ts)
 export const SEVERITY_ORDER: Severity[] = ['critical', 'high', 'medium', 'low', 'info'];
 const GENERIC_TITLE = /^(home|page|untitled|new page|title|test|index|welcome|default)$/i;
-const LISTING = new Set(['contact.html', 'team.html', 'news.html', 'events.html', 'projects.html', 'partners.html', 'opportunities.html', 'apply.html', 'publications.html', 'pillars.html', 'get-involved.html']);
+const LISTING = new Set(['contact.html', 'team.html', 'news.html', 'events.html', 'projects.html', 'partners.html', 'opportunities.html', 'apply.html', 'community.html', 'publications.html', 'pillars.html', 'get-involved.html']);
 const WEIGHT: Record<Severity, number> = { critical: 40, high: 20, medium: 8, low: 3, info: 0 };
 
 function scanPage(root: string, file: string, pageUrl: (f: string) => string, read = (f: string) => readFileSync(resolve(root, f), 'utf8')) {
@@ -115,7 +115,8 @@ export function runBuildAudit(root: string, now = new Date(), site = DEFAULT_SIT
   const all = readdirSync(root).filter((f) => /^[a-z0-9][a-z0-9-]*\.html$/.test(f)).sort();
   // redirect pages are not content: list them separately and leave them out of the page checks
   const redirectsOut: { file: string; to: string }[] = [];
-  const files = all.filter((f) => { const h = read(f); if (!h.includes(STUB_MARK)) return true;
+  // AFCD Community discussions are what members wrote: their titles and length are not for the team to optimise
+  const files = all.filter((f) => { if (f.startsWith('community-')) return false; const h = read(f); if (!h.includes(STUB_MARK)) return true;
     redirectsOut.push({ file: f, to: decode(h.match(/http-equiv="refresh" content="0; url=([^"]+)"/i)?.[1] ?? '') }); return false; });
   const redirected = new Map(redirectsOut.map((r) => [r.file, r.to]));
   const robotsTxt = existsSync(resolve(root, 'robots.txt')) ? readFileSync(resolve(root, 'robots.txt'), 'utf8') : '';

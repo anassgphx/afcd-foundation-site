@@ -1,0 +1,55 @@
+/* AFCD Community screen (pages/Community.tsx) */
+.cy-state { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 14px; padding: 12px 16px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); }
+.cy-state p { flex: 1 1 240px; margin: 0; }
+.cy-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--faint); }
+.cy-state.is-open .cy-dot { background: var(--ok); }
+.cy-state.is-paused .cy-dot { background: var(--warn); }
+.cy-btns { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.cy-bar { flex-wrap: wrap; margin-bottom: 14px; }
+.cy-bar .search { flex: 1 1 200px; min-width: 0; max-width: 320px; }
+.cy-tabs { max-width: 100%; overflow-x: auto; }
+.cy-tabs button { flex: none; white-space: nowrap; }
+.cy-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.cy-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 16px; }
+.cy-h { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 16px; }
+.cy-who { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; min-width: 0; overflow-wrap: anywhere; }
+.cy-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.pill.cy-wait { background: var(--warn-bg); color: var(--warn); }
+.pill.cy-bad { background: var(--bad-bg); color: var(--bad); }
+.cy-in { margin: 0; overflow-wrap: anywhere; }
+.cy-read { max-width: 78ch; overflow-wrap: anywhere; }
+.cy-read h2 { margin: 0; font-size: 16px; font-weight: 600; line-height: 1.4; }
+.cy-read p { margin: 0; line-height: 1.6; white-space: pre-wrap; }
+.cy-read h2 + p { margin-top: 6px; }
+.cy-reports { margin: 4px 0 0; padding-inline-start: 18px; overflow-wrap: anywhere; }
+.cy-orig summary { cursor: pointer; color: var(--muted); }
+.cy-orig p { margin: 8px 0 0; padding: 10px 12px; border-radius: 8px; background: var(--sunken); white-space: pre-wrap; overflow-wrap: anywhere; }
+.cy-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.cy-form p { margin: 0; }
+.cy-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+.cy-f { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.cy-gap { flex: 1; }
+.cy-thread { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding-top: 14px; border-top: 1px solid var(--line); }
+.cy-thread > p { margin: 0; }
+.cy-card.is-reply { padding: 14px; border-radius: 10px; background: var(--sunken); }
+.cy-card.is-reply.is-team { background: var(--ok-bg); }
+.cy-check { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+.cy-people { display: grid; grid-template-columns: minmax(0, 1fr); }
+.cy-member { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 12px 16px; }
+.cy-member + .cy-member { border-top: 1px solid var(--line); }
+.cy-member .cy-who { flex: 1 1 260px; }
+.cy-member .select { width: auto; }
+@media (max-width: 640px) { .cy-gap { display: none; } .cy-bar .search { max-width: none; flex-basis: 100%; } }
+.cy-page .notice { display: flex; align-items: flex-start; gap: 10px; }
+.cy-page > .notice { margin-bottom: 14px; }
+.cy-page .notice > svg { flex: none; width: 18px; height: 18px; margin-top: 1px; }
+.cy-page .notice > div { flex: 1; min-width: 0; }
+.cy-switch { flex: none; position: relative; width: 44px; height: 26px; padding: 0; border: 0; border-radius: 13px; background: var(--faint); cursor: pointer; transition: background-color .15s; }
+.cy-switch span { position: absolute; top: 3px; inset-inline-start: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; transition: transform .15s; }
+.cy-switch[aria-checked="true"] { background: var(--ok); }
+.cy-switch[aria-checked="true"] span { transform: translateX(18px); }
+.cy-switch:disabled { opacity: .5; cursor: not-allowed; }
+.cy-switch:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.cy-account { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; color: var(--muted); font-size: 13px; }
+.cy-account .select { width: auto; max-width: 100%; }
+@media (prefers-reduced-motion: reduce) { .cy-switch, .cy-switch span { transition: none; } }

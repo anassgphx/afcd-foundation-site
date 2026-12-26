@@ -27,6 +27,8 @@ import { publicState } from './modules/publish/public-check.ts';
 import * as EV from './modules/events/service.ts';
 import * as OP from './modules/opportunities/service.ts';
 import * as FM from './modules/forms/service.ts';
+import { registerCommunityPublicRoutes } from './modules/community/public.ts';
+import { registerCommunityRoutes } from './modules/community/routes.ts';
 import * as SEO from './modules/seo/service.ts';
 import * as RD from './modules/seo/redirects.ts';
 import * as SCH from './modules/seo/schema.ts';
@@ -122,6 +124,8 @@ export function createApp(db: DB, cfg: Config, opts: { runner?: BuildRunner; goo
   registerCheckinPublicRoutes(app, db, cfg);
   // Mailing list: confirm and unsubscribe pages for subscribers (/mail/v1; modules/mailing/public.ts)
   registerMailingPublicRoutes(app, db, cfg);
+  // AFCD Community: joining, posting and replies from the website (/community/v1; modules/community/public.ts)
+  registerCommunityPublicRoutes(app, db, cfg);
   app.use('/studio/*', loadSession);
   app.use('/studio/api/*', csrfGuard);
 
@@ -516,6 +520,7 @@ export function createApp(db: DB, cfg: Config, opts: { runner?: BuildRunner; goo
 
   // ---------------------------------------------------------------- Inbox: website messages and newsletter list (personal data, forms.read / forms.manage)
   registerInboxRoutes(api);   // modules/inbox
+  registerCommunityRoutes(api);   // modules/community (AFCD Community)
   registerMailingRoutes(api);   // modules/mailing (Mailing list: subscribers and campaigns)
   registerSettingsRoutes(api);   // Settings Center (modules/settings)
   registerSecurityRoutes(api);   // Settings → Security, Super Administrators only (modules/security)

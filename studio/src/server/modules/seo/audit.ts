@@ -19,7 +19,7 @@ const textOf = (html: string) => decode(html.replace(/<script[\s\S]*?<\/script>|
 export const LIMITS = { title: [30, 65], description: [70, 160], words: 150 } as const;
 
 export function auditSite(siteRoot: string): { pages: PageReport[]; score: number; counts: { errors: number; warnings: number }; at: string } {
-  const files = readdirSync(siteRoot).filter((f) => f.endsWith('.html')).sort();
+  const files = readdirSync(siteRoot).filter((f) => f.endsWith('.html') && !f.startsWith('community-')).sort();   // not members' discussions
   const sitemapXml = existsSync(resolve(siteRoot, 'sitemap.xml')) ? readFileSync(resolve(siteRoot, 'sitemap.xml'), 'utf8') : '';
   const inMap = new Set([...sitemapXml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => { const u = m[1].replace(/^https?:\/\/[^/]+\//, ''); return u === '' ? 'index.html' : u; }));
   const pages: PageReport[] = files.map((file) => {

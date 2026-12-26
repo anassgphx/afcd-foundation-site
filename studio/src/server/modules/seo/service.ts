@@ -39,7 +39,7 @@ export async function owners(db: DB, cfg: Config): Promise<Map<string, Owner>> {
 /** Template pages: built pages that no Studio record owns. Only these take SEO overrides. */
 export async function templateFiles(db: DB, cfg: Config) {
   const own = await owners(db, cfg);
-  return readdirSync(resolve(cfg.siteRoot, 'src/pages')).filter((f) => FILE.test(f) && !own.has(f)).sort();
+  return readdirSync(resolve(cfg.siteRoot, 'src/pages')).filter((f) => FILE.test(f) && !own.has(f) && !f.startsWith('community-')).sort()   /* discussions change on their own: no overrides */;
 }
 
 /** Pages that keep the general share picture on purpose (Share images): the audit leaves them alone. */

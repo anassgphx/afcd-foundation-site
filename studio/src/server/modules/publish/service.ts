@@ -56,6 +56,7 @@ import * as TR from '../translations/service.ts';
 import * as MENU from '../menus/service.ts';
 import * as SET from '../settings/service.ts';
 import { applyPagesStale, writeApplyPages } from '../apply/publish.ts';
+import { communityPagesStale, writeCommunityPages } from '../community/render.ts';
 import { teamMembers, teamMemberRevisions, teamLayoutRevisions } from '../../db/schema.ts';
 import { liveMembers, teamEntries, type TeamOverride } from '../team/render.ts';
 import { addLayoutRevision, liveLayout, workingLayout, type LayoutSnapshot, type MemberSnapshot } from '../team/service.ts';
@@ -478,6 +479,7 @@ export class Publisher {
     this.copyDocuments(pub.docs, resolve(this.cfg.siteRoot, PUBLIC_DOC_DIR), true);
     // AFCD Apply call pages (modules/apply/publish.ts); like publications, removed pages also leave fr/ and ar/
     const applyMedia = await writeApplyPages(this.db, this.cfg, resolve(this.cfg.siteRoot, 'src/pages'), [this.cfg.siteRoot, ...TR.LANGS.map((l) => resolve(this.cfg.siteRoot, l))]);
+    await writeCommunityPages(this.db, this.cfg, resolve(this.cfg.siteRoot, 'src/pages'), [this.cfg.siteRoot, resolve(this.cfg.siteRoot, 'fr'), resolve(this.cfg.siteRoot, 'ar')]);   // community*.html (modules/community)
     const newsMedia = await this.writeNews(this.newsFile, resolve(this.cfg.siteRoot, 'src/pages'), await this.liveArticles(o.article), o.project);
     const live = await this.livePages(o.page);
     const ctx = await buildCtx(this.db, live.map((x) => x.snap.doc), { projectOverride: o.project, pending });
@@ -1374,6 +1376,16 @@ export class Publisher {
     if (!(await applyPagesStale(this.db, this.cfg, now))) return false;
     await this.locked(async () => { const log: string[] = []; await this.rebuildFromDb(log); });
     await audit(this.db, null, 'apply.pages_refresh', { type: 'apply_call' }, 'Rebuilt the website: an application page changed');
+    return true;
+  }
+
+  // ---------------------------------------------------------------- AFCD Community (modules/community)
+  /** Rebuilds the site when a community page is missing, out of date or should be gone. Called after the team's changes
+   *  and every minute; cheap when nothing changed. */
+  async refreshCommunityPages() {
+    if (!(await communityPagesStale(this.db, this.cfg))) return false;
+    await this.locked(async () => { const log: string[] = []; await this.rebuildFromDb(log); });
+    await audit(this.db, null, 'community.pages_refresh', { type: 'community' }, 'Rebuilt the website: the AFCD Community changed');
     return true;
   }
 

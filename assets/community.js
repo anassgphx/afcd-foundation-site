@@ -30,6 +30,40 @@
   var dates = function (r) { $$('time', r).forEach(function (t) { try { t.textContent = new Date(t.dateTime).toLocaleDateString(lang === 'ar' ? 'ar-MA' : lang === 'fr' ? 'fr-FR' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric' }); } catch (e) { /* keeps the plain date */ } }); };
   dates(root);
 
+  // ---- while someone types a title: discussions here that look alike (compared in the browser, nothing is sent)
+  var like = $('[data-cm-like]'), titleBox = $('#cm-title');
+  if (like && titleBox) (function () {
+    var SMALL = ' the and for are can you your how what when where who why with about from this that have has does did will there would could les des une est sont que qui quoi dans pour avec sur comment quand pourquoi est-ce vous votre vos mon mes peut puis ' + 'من في على عن هل كيف متى أين ما ماذا لماذا هذا هذه التي الذي أن إلى مع ';
+    var parts = function (s) { return fold(s).split(/[^0-9a-z\u0600-\u06ff-]+/).map(function (w) { return w.replace(/^ال(?=.{3})/, ''); }).filter(function (w, i, all) { return w.length > 2 && fold(SMALL).indexOf(' ' + w + ' ') < 0 && all.indexOf(w) === i; }); };
+    // the same word in another form: they start alike (volunteer, volunteering)
+    var same = function (a, b) { if (a === b) return true; var n = Math.min(a.length, b.length); return n > 3 && a.slice(0, Math.max(4, n - 2)) === b.slice(0, Math.max(4, n - 2)); };
+    var all = $$('[data-cm-item]').map(function (li) { var a = $('h3 a', li), cut = $('.cm-cut', li); return { a: a, title: parts(a.textContent), body: parts(cut ? cut.textContent : '') }; }), shown = '';
+    titleBox.addEventListener('input', function () {
+      var typed = parts(titleBox.value), found = typed.length < 2 ? [] : all.map(function (x) {
+        var score = 0, hits = 0; typed.forEach(function (w) { var t = x.title.some(function (y) { return same(w, y); }); if (t || x.body.some(function (y) { return same(w, y); })) { hits++; score += t ? 2 : 1; } });
+        return { a: x.a, score: hits >= Math.max(2, Math.ceil(typed.length / 3)) && score > 2 ? score : 0 };
+      }).filter(function (x) { return x.score; }).sort(function (x, y) { return y.score - x.score; }).slice(0, 3);
+      var now = found.map(function (x) { return x.a.href; }).join(' '); if (now === shown) return; shown = now;
+      var ul = $('ul', like); ul.textContent = ''; like.hidden = !found.length;
+      found.forEach(function (x) { var li = document.createElement('li'), a = document.createElement('a'); a.href = x.a.href; a.target = '_blank'; a.rel = 'noopener'; a.dir = 'auto'; a.textContent = x.a.textContent; li.appendChild(a); ul.appendChild(li); });   // a new tab: what they typed stays here
+    });
+    if ($('#cm-new')) $('#cm-new').addEventListener('reset', function () { like.hidden = true; shown = ''; });
+  })();
+
+  // ---- sharing a discussion
+  var sharing = $('[data-cm-share]');
+  if (sharing) (function () {
+    var link = document.querySelector('link[rel="canonical"]'), url = (link && link.href) || location.href.split('#')[0], title = $('h1').textContent.trim(), said = $('.cm-copied', sharing);
+    $('[data-s="whatsapp"]', sharing).href = 'https://wa.me/?text=' + encodeURIComponent(title + '\n' + url);
+    $('[data-s="facebook"]', sharing).href = 'https://www.facebook.com/sharer/sharer.php?u=' + encodeURIComponent(url);
+    $('[data-s="copy"]', sharing).addEventListener('click', function () {
+      var ok = function () { said.textContent = word('copied'); setTimeout(function () { said.textContent = ''; }, 4000); };
+      var byHand = function () { var t = document.createElement('textarea'); t.value = url; t.style.position = 'fixed'; t.style.opacity = '0'; root.appendChild(t); t.select(); try { if (document.execCommand('copy')) ok(); else said.textContent = url; } catch (e) { said.textContent = url; } t.remove(); };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(ok, byHand); else byHand();
+    });
+    sharing.hidden = false;
+  })();
+
   // ---- requests
   function api(method, path, body) {
     var h = {}; if (body) h['Content-Type'] = 'application/json'; if (token) h.Authorization = 'Bearer ' + token;

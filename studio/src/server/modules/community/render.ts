@@ -19,7 +19,7 @@ import { KIND_KEYS, KIND_LABEL, MIN_AGE, REASON_KEYS, REASON_LABEL, TOPIC_KEYS, 
 export const HOME_FILE = 'community.html';
 export const fileOf = (slug: string) => `community-${slug}.html`;
 const OWN = /^community-[a-z0-9-]*[0-9a-f]{8}\.html$/;
-const TEMPLATE = 1;   // goes up when the markup changes, so the built pages are rebuilt once after an update
+const TEMPLATE = 2;   // goes up when the markup changes, so the built pages are rebuilt once after an update
 // braces too: the site build fills {{placeholders}} in page sources; "$" because it uses String.replace
 const esc = (s: string) => escHtml(s).replace(/\{/g, '&#123;').replace(/\}/g, '&#125;').replace(/\$/g, '&#36;');
 /** For the page's title and description, which the build also copies into search data: plain characters only. */
@@ -72,6 +72,24 @@ export async function liveDiscussion(db: DB, id: string, lang: string) {
   return { html: dict ? mapText(html, (k: string, _kind: string, at: string) => (at === 'bdi' ? null : dict[k] ?? null)) : html, count: x.replies.length, votes: votes.get(id) ?? 0, closed: x.d.closed };
 }
 
+// ---------------------------------------------------------------- For search engines (schema.org)
+/** JSON for a <script> in a page source: in people's words, everything the page build or the browser could act on is written as \uXXXX. */
+const ldJson = (o: object) => JSON.stringify(o).replace(/"(?:[^"\\]|\\.)*"/g, (s) => s.replace(/[<>&{}$\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`))
+  .replace(/"url":"\\u007b\\u007bpage_url\\u007d\\u007d/g, '"url":"{{page_url}}');   // only our own "url" fields: quotes in people's words are escaped
+/** A question with replies → QAPage; anything else → DiscussionForumPosting. Only what the page itself shows. The page build fills in {{page_url}}. */
+export function searchData({ d, replies }: Discussion, votes: Map<string, number>) {
+  const url = '{{page_url}}', at = (p: Item) => (p.publishedAt ?? new Date()).toISOString();
+  const by = (p: Item) => ({ author: p.author === 'team' ? { '@type': 'Organization', name: 'AFCD Foundation' } : { '@type': 'Person', name: p.name || 'Visitor' }, datePublished: at(p) });
+  const reply = (p: Item, type: string) => ({ '@type': type, text: p.body, url: `${url}#r-${p.id.slice(0, 8)}`, ...by(p) }), up = (p: Item) => ({ upvoteCount: votes.get(p.id) ?? 0 });
+  if (kindOf(d.kind) === 'question' && replies.length) {
+    const answers = replies.map((r) => ({ ...reply(r, 'Answer'), ...up(r) })), best = replies.findIndex((r) => r.best), rest = answers.filter((_a, i) => i !== best);
+    return ldJson({ '@context': 'https://schema.org', '@type': 'QAPage', mainEntity: { '@type': 'Question', name: d.title, text: d.body || d.title, url, answerCount: replies.length, ...up(d), ...by(d),
+      ...(best >= 0 ? { acceptedAnswer: answers[best] } : {}), ...(rest.length ? { suggestedAnswer: rest } : {}) } });
+  }
+  return ldJson({ '@context': 'https://schema.org', '@type': 'DiscussionForumPosting', headline: d.title, text: d.body || d.title, url, ...by(d),
+    interactionStatistic: { '@type': 'InteractionCounter', interactionType: 'https://schema.org/LikeAction', userInteractionCount: votes.get(d.id) ?? 0 }, commentCount: replies.length, ...(replies.length ? { comment: replies.map((r) => reply(r, 'Comment')) } : {}) });
+}
+
 // ---------------------------------------------------------------- Shared parts of the pages
 const HOME = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 7.2 8 2.8l5.5 4.4V13a.8.8 0 0 1-.8.8H9.6V10H6.4v3.8H3.3a.8.8 0 0 1-.8-.8V7.2Z"/></svg>';
 const head = (o: { crumbs: string; label: string; h1: string; lead: string }) => `<section class="page-head phd">
@@ -101,7 +119,7 @@ const WORDS: Record<string, string> = {
   title: 'Write a title of at least 12 characters.', body: 'Write a little more, so others can understand you.', reply: 'Write a reply first.', name: 'Add your first name.', email: 'Add a valid email address.', code: 'This code is not right or has expired.', consent: 'Please accept the community rules first.',
   waiting: 'Thank you. The AFCD team reads every post before it appears. Come back to this page to see the replies.',
   many: 'You are going very fast. Please wait a few minutes and try again.', same: 'You already sent this.', paused: 'The community is not taking new posts right now.', closed: 'This discussion is closed.', fail: 'Something went wrong. Please try again in a moment.', off: 'The community isn’t connected yet, so nothing was sent.', gone: 'This post is no longer online.',
-  own: 'You can’t mark your own post.', answered: 'Others have answered, so you can’t delete this discussion yourself. Write to us and we will help.', reported: 'Thank you. The AFCD team will look at this post.', check: 'Waiting for a check. Only you can see it.', del: 'Delete', sure: 'Press again to delete', nameteam: 'Use your first name only.', nomail: 'We can’t send codes right now. Please try again later.', reload: 'This page has changed. Reload it and try again.',
+  own: 'You can’t mark your own post.', answered: 'Others have answered, so you can’t delete this discussion yourself. Write to us and we will help.', reported: 'Thank you. The AFCD team will look at this post.', check: 'Waiting for a check. Only you can see it.', del: 'Delete', sure: 'Press again to delete', nameteam: 'Use your first name only.', copied: 'Link copied.', nomail: 'We can’t send codes right now. Please try again later.', reload: 'This page has changed. Reload it and try again.',
 };
 const nameBox = (hint: string) => field('name', 'First name', '<input id="cm-name" name="name" type="text" maxlength="40" autocomplete="given-name" aria-describedby="cm-h-name cm-e-name">', hint);
 const consentBox = `<div class="cm-f" data-cm-consent><label class="cm-ok"><input type="checkbox" name="consent" aria-describedby="cm-e-consent"><span>${legal(`I am ${MIN_AGE} or older and I accept the community rules and the <a href="privacy-policy.html">Privacy Policy</a>.`, `I am ${MIN_AGE} or older and I accept the community rules.`)}</span></label><p class="cm-e" id="cm-e-consent" aria-live="polite"></p></div>`;
@@ -141,6 +159,7 @@ const newForm = (needed: boolean) => `<form class="cm-form" id="cm-new" novalida
         <h2>Ask or share</h2>
         ${field('kind', 'What is it?', `<select id="cm-kind" name="kind">${KIND_KEYS.map((k) => `<option value="${k}">${{ question: 'A question', idea: 'An idea', experience: 'An experience to share' }[k]}</option>`).join('')}</select>`)}
         ${field('title', 'Title', '<input id="cm-title" name="title" type="text" maxlength="140" aria-describedby="cm-e-title">')}
+        <div class="cm-like" data-cm-like role="status" hidden><p>These discussions may already answer you:</p><ul></ul></div>
         ${field('body', 'Details', '<textarea id="cm-body" name="body" rows="5" maxlength="2000" aria-describedby="cm-h-body cm-e-body"></textarea>', 'Please leave out phone numbers, addresses and other private details.')}
         ${field('topic', 'Topic', `<select id="cm-topic" name="topic">${TOPIC_KEYS.map((k) => `<option value="${k}"${k === 'general' ? ' selected' : ''}>${TOPIC_LABEL[k]}</option>`).join('')}</select>`)}
         ${sign(needed)}<button type="submit" class="btn-dark btn-cta cm-send">Send</button>
@@ -182,6 +201,8 @@ ${head({ crumbs: '<li aria-current="page" class="phd-cur">AFCD Community</li>', 
 </section>
 ${tail(cfg, needed)}`;
 }
+/** Plain links, filled in by the script with this page's address: nothing is loaded from WhatsApp or Facebook. */
+const share = `<div class="cm-share" data-cm-share role="group" aria-label="Share this discussion" hidden><span>Share this discussion</span><a class="cm-pill" data-s="whatsapp" target="_blank" rel="noopener noreferrer">WhatsApp</a><a class="cm-pill" data-s="facebook" target="_blank" rel="noopener noreferrer">Facebook</a><button type="button" class="cm-pill" data-s="copy">Copy link</button><span class="cm-copied" role="status"></span></div>`;
 function discussionSource(cfg: Config, state: State, on: boolean, x: Discussion, votes: Map<string, number>) {
   const { d, replies } = x, needed = needs(x, on), title = plain(d.title, 46), open = state === 'open' && !d.closed;
   const about = plain(d.body || replies[0]?.body || '', 110);
@@ -199,6 +220,7 @@ ${head({ crumbs: '<li><a href="community.html">AFCD Community</a></li><li class=
   <div class="wrap cm-cols">
     <div class="cm-left">
       <div class="cm-post cm-first" data-cm-post="${d.id}"><div class="cm-by">${who(d)}${day(d.publishedAt)}</div>${d.body ? `<div class="cm-words">${wordsHtml(d.body, d.author === 'team')}</div>` : ''}${actions(d, votes.get(d.id) ?? 0)}</div>
+      ${share}
       <h2 class="cm-h2">Replies <span data-cm-count>${replies.length}</span></h2>
       <ul class="cm-list" data-cm-replies>${repliesHtml(replies, votes)}</ul>
       <p class="cm-empty" data-cm-noreply${replies.length ? ' hidden' : ''}>No replies yet.</p>
@@ -214,6 +236,7 @@ ${head({ crumbs: '<li><a href="community.html">AFCD Community</a></li><li class=
     </div>
   </div>
 </section>
+<script type="application/ld+json">${searchData(x, votes)}</script>
 ${tail(cfg, needed)}`;
 }
 

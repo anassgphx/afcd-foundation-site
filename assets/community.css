@@ -112,3 +112,13 @@ body .hp { inset-inline: 0 auto; opacity: 0; clip-path: inset(50%); }   /* parke
 .cm-vote:focus-visible, .cm-link:focus-visible, .cm-x:focus-visible, .cm-chips button:focus-visible, .cm-me summary:focus-visible, .cm-back:focus-visible { outline: 2px solid #000; outline-offset: 2px; }
 @media (min-width: 1024px) { .cm-jump { display: none; } }
 @media (prefers-reduced-motion: reduce) { .cm-card { transition: none; } }
+.cm-like { padding: 14px 16px; border-radius: 16px; background: #F6F6F6; font-size: 14.5px; line-height: 1.5; }
+.cm-like[hidden], .cm-share[hidden] { display: none; }
+.cm-like ul { display: grid; margin: 4px 0 0; padding: 0; list-style: none; }
+.cm-like a { display: block; padding: 9px 0; font-weight: 500; text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
+.cm-share { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; font-size: 14px; color: #444; }
+.cm-share > span:first-child { margin-inline-end: 6px; }
+.cm-pill { display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; border: 1px solid #D4D4D4; border-radius: 9999px; background: #fff; color: #111; font-size: 14px; font-weight: 500; }
+.cm-pill:hover { border-color: #000; }
+.cm-pill:focus-visible, .cm-like a:focus-visible { outline: 2px solid #000; outline-offset: 2px; }
+.cm-copied { color: #05603A; overflow-wrap: anywhere; }

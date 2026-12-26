@@ -400,6 +400,13 @@
       "when": 1798297282491,
       "tag": "0056_community",
       "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "7",
+      "when": 1798298405396,
+      "tag": "0057_community_team",
+      "breakpoints": true
     }
   ]
 }

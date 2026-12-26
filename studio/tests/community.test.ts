@@ -6,14 +6,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { makeApp, addUser, client, fakeRunner } from './helpers.ts';
-import { auditLog, communityCodes, communityMembers, communityPosts, communityReports, communitySessions, communityVotes, users } from '../src/server/db/schema.ts';
+import { auditLog, communityCodes, communityMembers, communityPosts, communityReports, communitySavedReplies, communitySessions, communityVotes, users } from '../src/server/db/schema.ts';
 import { sendCommunityEmails } from '../src/server/modules/community/alerts.ts';
 import { saveMailSettings, setSender, type SendInput } from '../src/server/modules/inbox/mail.ts';
 import { contactQuestions, eraseCommunityData } from '../src/server/modules/community/service.ts';
 import { communityPagesStale, communitySources, wordsHtml } from '../src/server/modules/community/render.ts';
 import { Publisher } from '../src/server/modules/publish/service.ts';
 import { buildLanguages, mapText } from '../../lib/i18n.mjs';
-import { COMMUNITY_STRINGS } from '../../lib/i18n-apply.mjs';
+import { COMMUNITY_LINK_STRINGS, COMMUNITY_STRINGS } from '../../lib/i18n-apply.mjs';
+import { communityLink } from '../../lib/community-link.mjs';
 
 const refresh = () => new Publisher(h.db, h.cfg, fakeRunner({ fail: () => failBuild })).refreshCommunityPages();
 let h: Awaited<ReturnType<typeof makeApp>>, adm: Awaited<ReturnType<typeof client>>, sent: SendInput[], failMail = false, failBuild = false;
@@ -324,6 +325,89 @@ describe('the pages', () => {
     writeFileSync(join(root, 'out/community-x-0000aaaa.html'), `<!DOCTYPE html>\n<html lang="en" dir="ltr">\n<head>\n<title>x</title>\n</head>\n<body><main id="main">${html}</main></body></html>`);
     buildLanguages({ src: join(root, 'src'), outDir: join(root, 'out'), files: ['community-x-0000aaaa.html'], site: 'https://example.org/', production: true, lastmod: () => '2026-12-01', noindexFiles: new Set() });
     const fr = readFileSync(join(root, 'out/fr/community-x-0000aaaa.html'), 'utf8'); expect(fr).toContain('Règles de la communauté'); expect(fr).toContain('<bdi>Discussions Replies Close</bdi>'); expect(fr).toContain('<bdi>Report</bdi>');
+  });
+});
+
+describe('checking many posts, saved replies, assigning and numbers', () => {
+  const ago = (hours: number) => new Date(Date.now() - hours * 36e5);
+  const ids = async () => Object.fromEntries((await h.db.select().from(users)).map((u) => [u.email.split('@')[0], u.id])) as Record<string, string>;
+  const waitingPosts = async (n: number) => (await h.db.insert(P).values(Array.from({ length: n }, (_x, i) => ({ kind: 'question' as const, topic: 'general', title: `Invented question number ${i}`, body: 'Invented text for a test.', slug: `invented-${i}-0000000${i}`, name: 'Salma' }))).returning());
+
+  it('approves or refuses several at once, skips what a colleague changed, and builds the website once', async () => {
+    const [a, b, c] = await waitingPosts(3), [r] = await h.db.insert(P).values({ parentId: a.id, body: 'A reply that waits too.', name: 'Omar' }).returning();
+    await h.db.update(P).set({ rev: 9 }).where(eq(P.id, c.id));
+    const item = (p: { id: string; rev: number }) => ({ id: p.id, rev: p.rev });
+    const res = await adm.post('/community/bulk', { action: 'approve', posts: [r, a, b, c].map(item) });
+    expect(res.status).toBe(200); expect(res.body).toMatchObject({ done: 3, skipped: 1, site: 'updated' });
+    expect([(await one(a.id)).status, (await one(r.id)).status, (await one(b.id)).status, (await one(c.id)).status]).toEqual(['published', 'published', 'published', 'waiting']);
+    expect(page()).toContain('Invented question number 1'); expect(page()).not.toContain('Invented question number 2');
+    expect((await h.db.select().from(auditLog)).filter((x) => x.action === 'community.pages_refresh').length).toBeLessThanOrEqual(2);   // opening the community, then once for all of them
+    const d = await waitingPosts(1).catch(() => []); expect(d).toEqual([]);   // same slug: refused by the database
+    expect((await adm.post('/community/bulk', { action: 'refuse', posts: [{ id: c.id, rev: 9 }] })).body).toMatchObject({ done: 1, skipped: 0, site: null }); expect((await one(c.id)).status).toBe('refused');
+    for (const bad of [{ action: 'remove', posts: [item(a)] }, { action: 'approve', posts: [] }, { action: 'approve', posts: Array.from({ length: 101 }, () => item(a)) }]) expect((await adm.post('/community/bulk', bad)).status).toBe(422);
+  });
+  it('keeps saved replies for the team only', async () => {
+    const r = await adm.post('/community/saved-replies', { title: 'How to volunteer', body: 'Invented answer.' }); expect(r.status).toBe(200);
+    expect((await adm.put(`/community/saved-replies/${r.body.id}`, { title: 'Volunteering', body: 'Changed answer.' })).status).toBe(200);
+    expect((await adm.get('/community/saved-replies')).body.replies).toEqual([{ id: r.body.id, title: 'Volunteering', body: 'Changed answer.' }]);
+    expect((await adm.post('/community/saved-replies', { title: '', body: '' })).status).toBe(422);
+    const ed = await client(h.app, 'ed@afcd.test'); for (const x of [await ed.get('/community/saved-replies'), await ed.post('/community/saved-replies', { title: 'Mine', body: 'Text' }), await ed.post('/community/bulk', { action: 'approve', posts: [] })]) expect(x.status).toBe(403);
+    expect(page()).not.toContain('Changed answer');
+    expect((await adm.raw('DELETE', `/community/saved-replies/${r.body.id}`)).status).toBe(200); expect(await h.db.select().from(communitySavedReplies)).toEqual([]);
+    expect(JSON.stringify(await h.db.select().from(auditLog))).not.toMatch(/Changed answer|Invented answer/);
+  });
+  it('gives a post to someone who can answer, without changing the post or the website', async () => {
+    await addUser(h.db, 'mate@afcd.test', 'website_admin'); const u = await ids(), [p] = await waitingPosts(1), to = (id: string | null) => adm.put(`/community/posts/${p.id}/assigned`, { to: id });
+    expect((await to(u.mate)).status).toBe(200); expect(await one(p.id)).toMatchObject({ assignedTo: u.mate, rev: p.rev });
+    expect((await to(u.ed)).status).toBe(422);   // cannot answer
+    const l = (await adm.get('/community?view=review')).body; expect(l.rows[0].assignedTo).toBe(u.mate); expect(l.team.map((x: any) => x.id).sort()).toEqual([u.admin, u.mate].sort());
+    expect((await act(p.id, 'approve')).status).toBe(200); expect((await one(p.id)).assignedTo).toBe(u.mate); expect(page()).not.toContain(u.mate);
+    expect((await to(null)).status).toBe(200); expect((await one(p.id)).assignedTo).toBe(null);
+  });
+  it('counts the last 30 days: posts, people, time to check and time to our reply', async () => {
+    const empty = (await adm.get('/community')).body.stats; expect(empty).toEqual({ posts: 0, people: 0, checkHours: null, replyHours: null });
+    const [m] = await h.db.insert(communityMembers).values({ name: 'Salma', tokenHash: 'x', consentAt: new Date() }).returning(), base = { kind: 'question' as const, topic: 'general', body: 'Invented.', name: 'Salma', memberId: m.id, status: 'published' as const };
+    const [a] = await h.db.insert(P).values([{ ...base, title: 'First invented', slug: 'a-00000001', createdAt: ago(50), publishedAt: ago(48) }, { ...base, title: 'Second invented', slug: 'b-00000002', createdAt: ago(30), publishedAt: ago(24) },
+      { ...base, title: 'Old invented', slug: 'c-00000003', createdAt: ago(24 * 40), publishedAt: ago(24 * 39) }, { ...base, title: 'Spam invented', slug: 'd-00000004', spam: true, status: 'waiting', createdAt: ago(1) }]).returning();
+    await h.db.insert(P).values([{ parentId: a.id, author: 'team', status: 'published', body: 'Later', createdAt: ago(10), publishedAt: ago(10) }, { parentId: a.id, author: 'team', status: 'published', body: 'First', createdAt: ago(38), publishedAt: ago(38) }]);
+    expect((await adm.get('/community')).body.stats).toEqual({ posts: 2, people: 1, checkHours: 4, replyHours: 10 });
+  });
+  it('reminds the team of posts and reports nobody looked at, the assigned person first', async () => {
+    await addUser(h.db, 'mate@afcd.test', 'website_admin'); const u = await ids(), mate = await client(h.app, 'mate@afcd.test'), due = async (c = adm) => (await c.get('/inbox/waiting')).body.community;
+    const [a, b, c] = await waitingPosts(3); expect(await due()).toMatchObject({ total: 0, ids: [] });
+    await h.db.update(P).set({ createdAt: ago(30) }).where(eq(P.id, a.id)); await h.db.update(P).set({ createdAt: ago(40), spam: true }).where(eq(P.id, b.id));
+    expect(await due()).toMatchObject({ total: 1, ids: [a.id], late: false, view: 'review' });
+    await adm.put(`/community/posts/${a.id}/assigned`, { to: u.mate }); expect((await due()).total).toBe(0); expect((await due(mate)).total).toBe(1);
+    await h.db.update(P).set({ createdAt: ago(80) }).where(eq(P.id, a.id)); expect(await due()).toMatchObject({ total: 1, late: true });   // late: everyone
+    await act(a.id, 'approve'); expect((await due()).total).toBe(0);
+    await h.db.insert(communityReports).values({ postId: a.id, reason: 'rude', createdAt: ago(25) }); expect(await due(mate)).toMatchObject({ total: 1, ids: [a.id], view: 'reported' });
+    expect(JSON.stringify(await due(mate))).not.toMatch(/Invented|Salma/);
+    await adm.put('/community/state', { state: 'hidden' }); expect((await due(mate)).total).toBe(0); expect(c.status).toBe('waiting');
+  });
+});
+
+describe('finding and sharing', () => {
+  const ld = (html: string) => { const all = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)]; expect(all.length).toBe(1); return JSON.parse(all[0][1]); };
+  it('describes a question and its answers for search engines, and other discussions as posts', async () => {
+    const t = await visitor_('Salma'), q = await online(t), file = `community-${q.slug}.html`, src = async () => (await communitySources(h.db, h.cfg)).get(file)!;
+    expect(ld(await src())).toMatchObject({ '@type': 'DiscussionForumPosting', headline: q.title, commentCount: 0 });   // no answer yet: not a question page
+    await adm.post(`/community/discussions/${q.id}/reply`, { body: 'Yes, you can.' });
+    expect(ld(await src())).toMatchObject({ '@type': 'QAPage', mainEntity: { '@type': 'Question', name: q.title, answerCount: 1, url: '{{page_url}}', author: { '@type': 'Person', name: 'Salma' }, suggestedAnswer: [{ text: 'Yes, you can.', author: { '@type': 'Organization' } }] } });
+    await act((await posts()).find((x) => x.parentId)!.id, 'best'); const best = ld(await src()).mainEntity; expect(best.acceptedAnswer.text).toBe('Yes, you can.'); expect(best.suggestedAnswer).toBeUndefined();
+  });
+  it('keeps people’s words harmless inside the search data', async () => {
+    const body = '</script><script>alert(1)</script> "url":"{{page_url}} {{nav}} $& "quoted" \\ back', d = await online(await visitor_('Salma'), { kind: 'idea', title: 'An idea </script> {{title}}', body }), src = (await communitySources(h.db, h.cfg)).get(`community-${d.slug}.html`)!;
+    const x = ld(src); expect(x.text).toBe(body); expect(x.headline).toBe('An idea </script> {{title}}'); expect(src).not.toMatch(/<script>alert|\{\{(nav|title)/); expect(src.match(/\{\{page_url/g)).toHaveLength(1);
+  });
+  it('has the share links and the place for similar discussions, with no outside address in the page', async () => {
+    const d = await online(await visitor_('Salma')), html = page(`community-${d.slug}.html`); for (const s of ['whatsapp', 'facebook', 'copy']) expect(html).toContain(`data-s="${s}"`);
+    expect(html).not.toMatch(/wa\.me|facebook\.com\/sharer/); expect(page()).toContain('data-cm-like');
+  });
+  it('invites people from project and programme pages, only while the community is online', () => {
+    const o = { open: true, pillars: ['youth-empowerment'] }, html = '<main><p>x</p><section class="cta-wrap py-10">y</section></main>', at = (file: string, over = {}) => communityLink(html, { file, ...o, ...over });
+    for (const f of ['project-x.html', 'youth-empowerment.html']) { expect(at(f)).toContain('href="community.html"'); expect(at(f).indexOf('data-community-link')).toBeLessThan(at(f).indexOf('cta-wrap')); }
+    expect(at('project-x.html', { open: false })).toBe(html); expect(at('about.html')).toBe(html); expect(communityLink('<main>x</main>', { file: 'project-x.html', ...o })).toMatch(/data-community-link[\s\S]*<\/main>/);
+    const missing: string[] = []; mapText(`<!DOCTYPE html>\n<html lang="en" dir="ltr">\n<head>\n</head>\n<body>${at('project-x.html').replace(/>[xy]</g, '><')}</body></html>`, (k: string) => { if (!(k in COMMUNITY_LINK_STRINGS.fr && k in COMMUNITY_LINK_STRINGS.ar)) missing.push(k); return null; }); expect(missing).toEqual([]);
   });
 });
 

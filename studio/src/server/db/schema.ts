@@ -1578,6 +1578,7 @@ export const communityPosts = pgTable('community_posts', {
   account: boolean('account'),                             // discussions only: is an account needed to reply? null: as the community
   tell: text('tell'),                                      // "your post is online" email: due | sent | failed
   alert: text('alert'),                                    // replies only, "you have a reply" email: due | sent | failed
+  assignedTo: uuid('assigned_to').references(() => users.id, { onDelete: 'set null' }),   // the teammate who looks after it
   rev: integer('rev').notNull().default(1),                // goes up with every change: two people never overwrite each other
   handledBy: uuid('handled_by').references(() => users.id, { onDelete: 'set null' }),
   handledAt: timestamp('handled_at', { withTimezone: true }),
@@ -1586,6 +1587,15 @@ export const communityPosts = pgTable('community_posts', {
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (t) => [index('community_posts_status_idx').on(t.status, t.spam, t.createdAt), index('community_posts_parent_idx').on(t.parentId, t.status), index('community_posts_member_idx').on(t.memberId, t.createdAt)]);
+/** Answers the team keeps ready for questions that come back. */
+export const communitySavedReplies = pgTable('community_saved_replies', {
+  id: id(),
+  title: text('title').notNull(),                          // for the team only
+  body: text('body').notNull(),
+  updatedBy: uuid('updated_by').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
 /** "Helpful" on a discussion or reply: one per person. */
 export const communityVotes = pgTable('community_votes', {
   postId: uuid('post_id').notNull().references(() => communityPosts.id, { onDelete: 'cascade' }),

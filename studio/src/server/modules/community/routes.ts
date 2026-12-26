@@ -16,6 +16,12 @@ export function registerCommunityRoutes(api: Hono<Env>) {
   api.put('/community/state', manage, async (c) => c.json(await S.setState(c.var.db, c.var.publisher, me(c), await c.req.json())));
   api.put('/community/accounts', manage, async (c) => c.json(await S.setAccounts(c.var.db, c.var.cfg, c.var.publisher, me(c), await c.req.json())));
   api.put('/community/posts/:id/account', manage, async (c) => c.json(await S.setAccount(c.var.db, c.var.cfg, c.var.publisher, me(c), id(c), await c.req.json())));
+  api.post('/community/bulk', manage, async (c) => c.json(await S.bulk(c.var.db, c.var.publisher, me(c), await c.req.json())));
+  api.put('/community/posts/:id/assigned', manage, async (c) => c.json(await S.assign(c.var.db, me(c), id(c), await c.req.json())));
+  api.get('/community/saved-replies', read, async (c) => c.json({ replies: await S.savedReplies(c.var.db) }));
+  api.post('/community/saved-replies', manage, async (c) => c.json(await S.saveReply(c.var.db, me(c), null, await c.req.json())));
+  api.put('/community/saved-replies/:id', manage, async (c) => c.json(await S.saveReply(c.var.db, me(c), id(c), await c.req.json())));
+  api.delete('/community/saved-replies/:id', manage, async (c) => { await S.deleteReply(c.var.db, me(c), id(c)); return c.json({ ok: true }); });
   api.post('/community/import-contact', manage, async (c) => c.json(await S.importContact(c.var.db, c.var.cfg, me(c))));
   api.post('/community/discussions', manage, async (c) => c.json(await S.teamDiscussion(c.var.db, c.var.cfg, c.var.publisher, me(c), await c.req.json())));
   api.post('/community/discussions/:id/reply', manage, async (c) => c.json(await S.teamReply(c.var.db, me(c), id(c), await c.req.json())));

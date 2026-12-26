@@ -53,3 +53,22 @@
 .cy-account { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; color: var(--muted); font-size: 13px; }
 .cy-account .select { width: auto; max-width: 100%; }
 @media (prefers-reduced-motion: reduce) { .cy-switch, .cy-switch span { transition: none; } }
+.cy-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 1px; margin: 0 0 14px; border: 1px solid var(--line); border-radius: var(--r); background: var(--line); overflow: hidden; }
+.cy-stats > div { padding: 12px 16px; background: var(--surface); }
+.cy-stats dt { color: var(--muted); font-size: 12.5px; }
+.cy-stats dd { margin: 4px 0 0; font-size: 20px; font-weight: 600; letter-spacing: -.01em; }
+.cy-stats small { color: var(--muted); font-size: 12.5px; font-weight: 400; letter-spacing: 0; }
+.cy-whose { width: auto; max-width: 100%; }
+.cy-bulk { position: sticky; top: 64px; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 48px; margin-bottom: 12px; padding: 8px 16px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); }
+.cy-pick { display: flex; align-items: center; gap: 10px; min-height: 30px; cursor: pointer; }
+.cy-pick input, .cy-tick { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--ink); cursor: pointer; }
+.cy-tick { align-self: center; }
+.cy-risk { display: flex; align-items: flex-start; gap: 10px; margin-top: 12px; }
+.cy-risk > svg { flex: none; width: 18px; height: 18px; margin-top: 1px; }
+.cy-sets { display: flex; flex-wrap: wrap; gap: 8px 20px; }
+.cy-form .cy-btns .select { width: auto; max-width: 100%; }
+.cy-saved { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.cy-saved li { display: grid; gap: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; }
+.cy-saved p { margin: 4px 0 0; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.cy-account { min-width: 0; max-width: 100%; }
+@media (max-width: 640px) { .cy-bulk .cy-pick { flex: 1 0 100%; } .cy-whose { width: 100%; } .cy-bar .search .input { width: 100%; } }

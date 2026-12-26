@@ -18,6 +18,7 @@ import { tagMeta, loadSiteSettings, applyHead, applyPage, applyOrg, PUBLIC_EMAIL
 import { pillarStems, prettifyHtml, prettifyAbsolute } from './lib/urls.mjs';
 import { fillTopbar, topbarValues } from './lib/topbar.mjs';
 import { involvedLinks } from './lib/involved-links.mjs';
+import { communityLink } from './lib/community-link.mjs';
 import { execSync } from 'node:child_process';
 
 const SRC = 'src';
@@ -353,6 +354,7 @@ const pages = readdirSync(PAGES_DIR).filter((f) => f.endsWith('.html'));
 const WITH_LANGS = existsSync(join(OUT_DIR, 'assets', 'main.js')) && process.env.SKIP_LANGS !== '1';
 const LANGS = WITH_LANGS ? activeLangs(SRC, PRODUCTION) : [];
 const noindexFiles = new Set();
+const COMMUNITY = { open: existsSync(join(SRC, 'pages', 'community.html')), pillars: pillarStems('.') };
 for (const file of pages) {
   const { meta: meta0, body } = parse(file);
   const meta = applySeo(file, meta0);
@@ -368,7 +370,7 @@ for (const file of pages) {
     fillTopbar(markActive(header, meta.active), TOPBAR).trimEnd(),
     '',
     `<main id="main" data-page="${meta.active}">`,
-    sectionHeads(renderPage(legalPage(body.trim(), join(SRC, 'pages')), FIELDS[file])).replace(/\{\{opps_href\}\}/g, OPPS_HREF),   // one section-header style on every page (lib/section-heads.mjs)
+    sectionHeads(renderPage(legalPage(body.trim(), join(SRC, 'pages')), FIELDS[file])).replace(/\{\{opps_href\}\}/g, OPPS_HREF).replace(/\{\{page_url\}\}/g, pageUrl(file)),   // one section-header style on every page (lib/section-heads.mjs)
     '</main>',
     '',
     markActive(footer, meta.active).trimEnd(),
@@ -379,7 +381,7 @@ for (const file of pages) {
     '</html>',
     '',
   ].join('\n');
-  const page = involvedLinks(SETTINGS ? applyPage(html, SETTINGS) : html, { involved: INVOLVED, file, oppsHref: TOPBAR.oppsHref });
+  const page = involvedLinks(communityLink(SETTINGS ? applyPage(html, SETTINGS) : html, { file, ...COMMUNITY }), { involved: INVOLVED, file, oppsHref: TOPBAR.oppsHref });
   writeFileSync(join(OUT_DIR, file), LANGS.length ? decorateEnglish(page, file, { site: SITE, langs: LANGS, pageUrl }) : page);
   console.log('built', file);
 }

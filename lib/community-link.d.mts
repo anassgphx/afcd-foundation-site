@@ -1,0 +1,2 @@
+// Types for lib/community-link.mjs (used by AFCD Studio's tests).
+export function communityLink(html: string, o: { file: string; open: boolean; pillars: string[] }): string;

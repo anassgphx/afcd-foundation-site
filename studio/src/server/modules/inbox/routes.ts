@@ -7,7 +7,8 @@ import { isFormKey, saveSettings } from '../forms/service.ts';
 import * as I from './service.ts';
 import * as MAIL from './mail.ts';
 import * as ACK from './ack.ts';
-import { waiting } from './waiting.ts';
+import { LATE, waiting } from './waiting.ts';
+import { overdue } from '../community/service.ts';
 import { can } from '../../rbac.ts';
 
 export function registerInboxRoutes(api: Hono<Env>) {
@@ -21,7 +22,7 @@ export function registerInboxRoutes(api: Hono<Env>) {
 
   api.get('/inbox/summary', perm('forms.read'), async (c) => c.json(await I.summary(c.var.db, me(c))));
   api.get('/inbox/unread', perm('forms.read'), async (c) => c.json({ unread: await I.unreadCount(c.var.db) }));
-  api.get('/inbox/waiting', perm('forms.manage'), async (c) => c.json(await waiting(c.var.db, me(c))));   // the reminder pop-up
+  api.get('/inbox/waiting', perm('forms.manage'), async (c) => c.json({ ...await waiting(c.var.db, me(c)), community: await overdue(c.var.db, me(c), LATE) }));   // the reminder pop-up
   api.get('/inbox/people', perm('forms.read'), async (c) => c.json(await I.people(c.var.db)));
   api.get('/inbox/messages', perm('forms.read'), async (c) => c.json(await I.listMessages(c.var.db, me(c), I.listQuery.parse(c.req.query()))));
   api.get('/inbox/messages/:id', perm('forms.read'), async (c) => c.json(await I.openMessage(c.var.db, me(c), c.req.param('id'), clientIp(c))));

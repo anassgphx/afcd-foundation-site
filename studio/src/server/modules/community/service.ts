@@ -4,20 +4,22 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { and, asc, count, desc, eq, gte, inArray, isNotNull, isNull, lt, ne, notExists, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gte, inArray, isNotNull, isNull, lt, lte, ne, notExists, or, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { HTTPException } from 'hono/http-exception';
 import { z } from 'zod';
 import type { DB } from '../../db/client.ts';
 import type { Config } from '../../config.ts';
-import { communityCodes, communityMembers, communityPosts, communityReports, communitySessions, communityVotes, formSettings, type CommunityStatus } from '../../db/schema.ts';
+import { communityCodes, communityMembers, communityPosts, communityReports, communitySavedReplies, communitySessions, communityVotes, formSettings, users, type CommunityStatus } from '../../db/schema.ts';
 import { AppError } from '../../http.ts';
 import { audit, type Actor } from '../../audit.ts';
+import { can as allowed, type Role } from '../../rbac.ts';
 import { hashIp, ipSalt } from '../forms/service.ts';
 import type { Publisher } from '../publish/service.ts';
 import { mailSettings } from '../inbox/mail.ts';
+import { load as notifications } from '../settings/notify.ts';
 import { memberFrom, removeMember, signature, visitor, type Caller, type Member } from './members.ts';
-import { ACCOUNTS_KEY, REASON_KEYS, accountsOn, fields, mustBeOpen, parse, stateOf, text, type State } from './shared.ts';
+import { ACCOUNTS_KEY, REASON_KEYS, accountsOn, fields, mustBeOpen, oneLine, parse, stateOf, text, type State } from './shared.ts';
 
 const P = communityPosts, V = communityVotes, R = communityReports, M = communityMembers;
 export type Post = typeof P.$inferSelect;
@@ -143,7 +145,7 @@ export async function counts(db: DB) {
   return Object.fromEntries(await Promise.all(VIEWS.map(async (v) => [v, (await db.select({ n: count() }).from(P).where(where(db, v)))[0].n]))) as Record<View, number>;
 }
 const row = (p: Post) => ({ id: p.id, parentId: p.parentId, author: p.author, memberId: p.memberId, name: p.name, kind: p.kind, topic: p.topic, title: p.title, slug: p.slug, body: p.body, original: p.original,
-  status: p.status, spam: p.spam, hold: p.hold, pinned: p.pinned, closed: p.closed, best: p.best, account: p.account, rev: p.rev, publishedAt: p.publishedAt, createdAt: p.createdAt });
+  status: p.status, spam: p.spam, hold: p.hold, pinned: p.pinned, closed: p.closed, best: p.best, account: p.account, assignedTo: p.assignedTo, rev: p.rev, publishedAt: p.publishedAt, createdAt: p.createdAt });
 export type Row = ReturnType<typeof row> & { parentTitle: string; parentSlug: string; replies: number; votes: number; reports: { reason: string; note: string; at: Date }[] };
 async function dress(db: DB, posts: Post[]): Promise<Row[]> {
   if (!posts.length) return [];
@@ -160,7 +162,23 @@ export async function list(db: DB, cfg: Config, view: View) {
   const rows = await db.select().from(P).where(where(db, view)).orderBy(...order).limit(300);
   const [any] = await db.select({ id: P.id }).from(P).where(and(eq(P.author, 'team'), isNull(P.parentId))).limit(1);
   const own = await db.select({ account: P.account, n: count() }).from(P).where(and(online, isNull(P.parentId), isNotNull(P.account))).groupBy(P.account), of = (v: boolean) => own.find((x) => x.account === v)?.n ?? 0;
-  return { rows: await dress(db, rows), counts: await counts(db), state: await stateOf(db), accounts: await accountsOn(db), own: { needed: of(true), free: of(false) }, mailReady: mailSettings(cfg).ready, contactQuestions: any ? 0 : contactQuestions(cfg).length };
+  return { rows: await dress(db, rows), counts: await counts(db), state: await stateOf(db), accounts: await accountsOn(db), own: { needed: of(true), free: of(false) }, mailReady: mailSettings(cfg).ready, contactQuestions: any ? 0 : contactQuestions(cfg).length,
+    stats: await stats(db), team: await team(db), lateHours: (await notifications(db)).reminders.afterHours };
+}
+/** Teammates who can look after a post: those who can answer. */
+export async function team(db: DB) {
+  const all = await db.select({ id: users.id, name: users.name, role: users.role, active: users.active }).from(users).orderBy(asc(users.name));
+  return all.filter((u) => u.active && allowed(u.role as Role, 'forms.manage')).map(({ id, name }) => ({ id, name }));
+}
+/** The last 30 days in numbers. Not longer: refused posts and spam are deleted after 30 days, so older counts would be wrong. */
+export async function stats(db: DB, now = new Date()) {
+  const since = new Date(now.getTime() - 30 * DAY), reply = alias(P, 'r');
+  const middle = (xs: number[]) => { const s = xs.filter((x) => x >= 0).sort((a, b) => a - b), m = s.length >> 1; return !s.length ? null : Math.round((s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2) / 36e4) / 10; };   // hours
+  const sent = await db.select({ memberId: P.memberId, createdAt: P.createdAt, publishedAt: P.publishedAt }).from(P).where(and(eq(P.author, 'member'), eq(P.spam, false), gte(P.createdAt, since)));
+  const answered = await db.select({ asked: P.publishedAt, at: sql<string | null>`min(${reply.publishedAt})` }).from(P).innerJoin(reply, and(eq(reply.parentId, P.id), eq(reply.author, 'team'), eq(reply.status, 'published')))
+    .where(and(online, isNull(P.parentId), eq(P.author, 'member'), gte(P.publishedAt, since))).groupBy(P.id, P.publishedAt);
+  return { posts: sent.length, people: new Set(sent.flatMap((p) => p.memberId ?? [])).size, checkHours: middle(sent.flatMap((p) => (p.publishedAt ? [+p.publishedAt - +p.createdAt] : []))),
+    replyHours: middle(answered.flatMap((a) => (a.at && a.asked ? [+new Date(a.at) - +a.asked] : []))) };
 }
 export async function thread(db: DB, id: string) {
   const [d] = await db.select().from(P).where(and(eq(P.id, id), isNull(P.parentId)));
@@ -198,7 +216,21 @@ export const ACTIONS = ['approve', 'refuse', 'remove', 'reopen', 'spam', 'not_sp
 type Action = (typeof ACTIONS)[number];
 const can = (ok: unknown) => { if (!ok) throw new AppError(409, 'This is no longer possible for this post. Reload the page.'); };
 export async function act(db: DB, pub: Publisher, me: Me, id: string, action: Action, raw: unknown) {
-  const { rev } = parse(z.object({ rev: z.number().int().positive() }).strict(), raw);
+  const { rev } = parse(z.object({ rev: z.number().int().positive() }).strict(), raw), site = await change(db, me, id, action, rev);
+  return { site: site === 'build' ? await refresh(pub) : site };
+}
+/** Several waiting posts at once. Those a colleague changed meanwhile are left as they are and counted as skipped; the website is built once, at the end. */
+export async function bulk(db: DB, pub: Publisher, me: Me, raw: unknown) {
+  const { action, posts } = parse(z.object({ action: z.enum(['approve', 'refuse', 'spam']), posts: z.array(z.object({ id: z.string().uuid(), rev: z.number().int().positive() }).strict()).min(1, 'Choose at least one post.').max(100, 'Choose 100 posts at most.') }).strict(), raw);
+  const tops = new Set((await db.select({ id: P.id }).from(P).where(and(inArray(P.id, posts.map((p) => p.id)), isNull(P.parentId)))).map((p) => p.id));
+  let done = 0, site: 'build' | 'later' | null = null;
+  for (const p of [...posts].sort((a, b) => Number(tops.has(b.id)) - Number(tops.has(a.id)))) {   // discussions first: a reply needs its discussion online
+    try { const s = await change(db, me, p.id, action, p.rev); done++; if (site !== 'build') site = s ?? site; } catch (e) { if (!(e instanceof AppError)) throw e; }
+  }
+  return { done, skipped: posts.length - done, site: site === 'build' ? await refresh(pub) : site };
+}
+/** One change to one post. Says if the website must be built, shows it by itself ('later'), or is not concerned (null). */
+async function change(db: DB, me: Me, id: string, action: Action, rev: number): Promise<'build' | 'later' | null> {
   const p = await get(db, id), now = new Date(), by = { handledBy: me.id, handledAt: now }, live = p.status === 'published' && !p.spam;
   if (action === 'approve') {
     can(p.status === 'waiting' && !p.spam);
@@ -218,8 +250,35 @@ export async function act(db: DB, pub: Publisher, me: Me, id: string, action: Ac
     best: 'Chose the best answer', not_best: 'Cleared the best answer', pin: 'Pinned a discussion', unpin: 'Unpinned a discussion', close: 'Closed a discussion', open: 'Reopened a discussion', keep: `Kept ${what(p)} after a report` };
   await audit(db, me, `community.${action}`, target(p), say[action]);
   // a reply shows at once on its discussion (the page asks for fresh replies), so approving a list of them doesn't wait for a build each time
-  const site = action === 'approve' && p.parentId ? 'later' : ['approve', 'remove', 'best', 'not_best', 'pin', 'unpin', 'close', 'open'].includes(action) ? await refresh(pub) : null;
-  return { site };
+  return action === 'approve' && p.parentId ? 'later' : ['approve', 'remove', 'best', 'not_best', 'pin', 'unpin', 'close', 'open'].includes(action) ? 'build' : null;
+}
+/** Who looks after a post. Not a change to the post itself (no new rev): the website doesn't show it. */
+export async function assign(db: DB, me: Me, id: string, raw: unknown) {
+  const { to } = parse(z.object({ to: z.string().uuid().nullable() }).strict(), raw), p = await get(db, id);
+  if (to && !(await team(db)).some((u) => u.id === to)) throw new AppError(422, 'This person can’t answer in the community.');
+  if (to === p.assignedTo) return { ok: true };
+  await db.update(P).set({ assignedTo: to, updatedAt: p.updatedAt }).where(eq(P.id, id));
+  await audit(db, me, 'community.assign', target(p), to ? `Assigned ${what(p)} to a teammate` : `Cleared who looks after ${what(p)}`);
+  return { ok: true };
+}
+
+// ---------------------------------------------------------------- Saved replies
+const SR = communitySavedReplies, saved = z.object({ title: oneLine(2, 80, 'Give it a name.', 'Keep the name under 80 characters.'), body: fields.team }).strict();
+const oneSaved = async (db: DB, id: string) => { const [r] = await db.select().from(SR).where(eq(SR.id, id)); if (!r) throw new AppError(404, 'This saved reply no longer exists.'); return r; };
+export const savedReplies = (db: DB) => db.select({ id: SR.id, title: SR.title, body: SR.body }).from(SR).orderBy(asc(SR.title), asc(SR.id));
+export async function saveReply(db: DB, me: Me, id: string | null, raw: unknown) {
+  const d = { ...parse(saved, raw), updatedBy: me.id };
+  if (id) { await oneSaved(db, id); await db.update(SR).set({ ...d, updatedAt: new Date() }).where(eq(SR.id, id)); }
+  else {
+    if ((await db.select({ n: count() }).from(SR))[0].n >= 100) throw new AppError(409, 'There are already 100 saved replies. Delete one first.');
+    [{ id }] = await db.insert(SR).values(d).returning({ id: SR.id });
+  }
+  await audit(db, me, 'community.saved_reply', { type: 'community_saved_reply', id }, 'Saved a ready reply');
+  return { id };
+}
+export async function deleteReply(db: DB, me: Me, id: string) {
+  await oneSaved(db, id); await db.delete(SR).where(eq(SR.id, id));
+  await audit(db, me, 'community.saved_reply_delete', { type: 'community_saved_reply', id }, 'Deleted a ready reply');
 }
 /** Corrects a post (spelling, private details). The member's own words are kept for staff until they are erased. */
 export async function edit(db: DB, pub: Publisher, me: Me, id: string, raw: unknown) {
@@ -298,6 +357,19 @@ export async function memberAct(db: DB, pub: Publisher, me: Me, id: string, acti
   const say = { block: 'Blocked a community visitor', unblock: 'Unblocked a community visitor', delete: 'Deleted a community visitor’s details' }[action];
   await audit(db, me, `community.member_${action}`, { type: 'community_member', id }, say);
   return { site: (action === 'block' && removePosts) || action === 'delete' ? await refresh(pub) : null };
+}
+
+// ---------------------------------------------------------------- The reminder pop-up (with the Inbox's: same settings, same rules)
+/** Posts nobody checked in time, and reports nobody looked at. One assigned to a teammate reminds only them, until it is late. */
+export async function overdue(db: DB, me: { id: string }, late: number, now = new Date()) {
+  const { reminders } = await notifications(db), none = { total: 0, late: false, ids: [] as string[], since: null as Date | null, view: 'review' as View };
+  if (!reminders.enabled || await stateOf(db) === 'hidden') return none;
+  const before = (h: number) => new Date(now.getTime() - h * 36e5), able = new Set((await team(db)).map((u) => u.id)), limit = before(reminders.afterHours);
+  const waiting = await db.select({ id: P.id, to: P.assignedTo, since: P.createdAt }).from(P).where(and(eq(P.status, 'waiting'), eq(P.spam, false), eq(P.author, 'member'), lte(P.createdAt, limit))).limit(500);
+  const reported = await db.select({ id: P.id, to: P.assignedTo, since: sql<string>`min(${R.createdAt})` }).from(R).innerJoin(P, eq(P.id, R.postId)).where(and(isNull(R.resolvedAt), online)).groupBy(P.id, P.assignedTo).limit(500);
+  const list = [...waiting.map((r) => ({ ...r, view: 'review' as View })), ...reported.map((r) => ({ ...r, since: new Date(r.since), view: 'reported' as View })).filter((r) => r.since <= limit)].map((p) => ({ ...p, late: p.since <= before(reminders.afterHours * late) }))
+    .filter((p) => !p.to || p.to === me.id || !able.has(p.to) || p.late).sort((a, b) => +a.since - +b.since);
+  return { total: list.length, late: list.some((p) => p.late), ids: list.map((p) => p.id), since: list[0]?.since ?? null, view: list[0]?.view ?? 'review' };
 }
 
 // ---------------------------------------------------------------- Starting point: the questions already on the Contact page

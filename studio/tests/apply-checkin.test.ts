@@ -224,6 +224,19 @@ describe('apply: event check-in', () => {
     expect((await page(path, { email: 'sara@example.org', lang: 'en' })).text).toContain('opens on the day');
   });
 
+  it('a whole room on one Wi-Fi can check in; only guessing emails is stopped', async () => {
+    const today = utcToLocal(new Date(Date.now() + HOUR), TZ).slice(0, 10) === utcToLocal(new Date(), TZ).slice(0, 10);
+    if (!today) return;                                                             // run just before midnight: the event is tomorrow
+    await setEvent(1, { selfCheckIn: true });
+    const path = ((await view()).event.links.venue as string).replace(ORIGIN, '');
+    await h!.db.insert(applyAttendees).values(Array.from({ length: 40 }, (_, i) => ({ callId: id, kind: 'guest' as const, name: `Guest ${i}`, email: `room${i}@example.org`, approval: 'approved' as const, token: `room-token-${i}-0123456789abcdef` })));
+    for (let i = 0; i < 40; i++) expect((await page(path, { email: `room${i}@example.org`, lang: 'en' })).text).toContain('Welcome, Guest!');
+    for (let i = 0; i < 60; i++) expect((await page(path, { email: `guess${i}@example.org`, lang: 'en' })).text).toContain('could not find');
+    for (const email of ['guess60@example.org', 'amina@example.org']) expect((await page(path, { email, lang: 'en' })).text).toContain('Too many tries');   // the answer no longer tells who is on the list
+    const other = await h!.app.request(path, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'x-forwarded-for': '203.0.113.9' }, body: 'email=amina%40example.org&lang=en' });
+    expect(await other.text()).toContain('Welcome, Amina!');
+  });
+
   it('downloads the attendance list (managers only) and records it', async () => {
     await setEvent(2);
     await view();

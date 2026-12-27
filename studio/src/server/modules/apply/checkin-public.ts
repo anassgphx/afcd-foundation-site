@@ -97,13 +97,18 @@ export function registerCheckinPublicRoutes(app: Hono<Env>, db: DB, cfg: Config)
   };
   const limit = bodyLimit({ maxSize: 8 * 1024 });
   const form = async (c: Context<Env>) => { const b = await c.req.parseBody().catch(() => ({} as Record<string, unknown>)); return Object.fromEntries(Object.entries(b).map(([k, v]) => [k, typeof v === 'string' ? v.slice(0, 400) : ''])); };
-  // a few tries per address and minute window on the guest and venue forms (they accept anyone's input)
+  // tries per address in 10 minutes, on the guest and venue forms (they accept anyone's input)
   const hits = new Map<string, { n: number; at: number }>();
-  const tooMany = (c: Context<Env>, what: string) => {
-    const k = `${what}:${clientIp(c)}`, now = Date.now(), h = hits.get(k);
-    if (!h || now - h.at > 10 * 60_000) { hits.set(k, { n: 1, at: now }); if (hits.size > 5000) hits.clear(); return false; }
-    return ++h.n > 20;
+  const recent = (k: string) => { const h = hits.get(k); return h && Date.now() - h.at <= 10 * 60_000 ? h : null; };
+  const count = (c: Context<Env>, what: string) => {
+    const k = `${what}:${clientIp(c)}`, h = recent(k);
+    if (h) return ++h.n;
+    if (hits.size > 5000) hits.clear();
+    hits.set(k, { n: 1, at: Date.now() }); return 1;
   };
+  // At the venue a whole room shares one address (its Wi-Fi), so people who check in are not held back. What is limited
+  // is emails that are not on the list: the answer says so, and a script could use it to find out who takes part.
+  const venueFull = (c: Context<Env>) => (recent(`v-miss:${clientIp(c)}`)?.n ?? 0) >= 60 || count(c, 'v') > 600;
 
   // ---------------------------------------------------------------- a person's page
   const personal = async (c: Context<Env>, t: string, n?: Notice, changing = false, lang?: L) => {
@@ -159,7 +164,7 @@ ${field('name', w.name, 'text', true, 'name')}${field('email', w.email, 'email',
   app.get('/checkin/v1/g/:key', (c) => guestPage(c, c.req.param('key')));
   app.post('/checkin/v1/g/:key', limit, async (c) => {
     const k = c.req.param('key'), b = await form(c), l = CI.lng(b.lang), w = W[l];
-    if (tooMany(c, 'g')) return guestPage(c, k, { notice: { tone: 'warn', text: w.slow }, values: b });
+    if (count(c, 'g') > 20) return guestPage(c, k, { notice: { tone: 'warn', text: w.slow }, values: b });
     const r = await CI.registerGuest(db, k, b);
     if ('ok' in r) return guestPage(c, k, { done: r.pending ? 'pending' : 'approved', values: { lang: l } });
     if (r.error === 'invalid') return guestPage(c, k, { notice: { tone: 'warn', text: w.gInvalid[r.field] ?? w.gInvalid[''] }, values: b });
@@ -191,7 +196,7 @@ ${field('name', w.name, 'text', true, 'name')}${field('email', w.email, 'email',
   app.get('/checkin/v1/t/:token', (c) => teamPage(c, c.req.param('token')));
   app.post('/checkin/v1/t/:token', limit, async (c) => {
     const k = c.req.param('token'), b = await form(c), l = CI.lng(b.lang), t = T[l];
-    if (tooMany(c, 't')) return teamPage(c, k, { notice: { tone: 'warn', text: W[l].slow }, lang: l });
+    if (count(c, 't') > 20) return teamPage(c, k, { notice: { tone: 'warn', text: W[l].slow }, lang: l });
     if (!(await TM.byTeamToken(db, cfg, k))) return teamPage(c, k, { lang: l });
     const r = await TM.leadFills(db, cfg, k, b);
     return teamPage(c, k, { notice: r.bad ? { tone: 'warn', text: t.bad } : { tone: 'ok', text: r.missing ? t.saved : `${t.saved} ${t.none}` }, lang: l });
@@ -210,8 +215,9 @@ ${field('name', w.name, 'text', true, 'name')}${field('email', w.email, 'email',
   app.get('/checkin/v1/v/:key', (c) => venuePage(c, c.req.param('key')));
   app.post('/checkin/v1/v/:key', limit, async (c) => {
     const k = c.req.param('key'), b = await form(c), l = CI.lng(b.lang), w = W[l];
-    if (tooMany(c, 'v')) return venuePage(c, k, { notice: { tone: 'warn', text: w.slow }, lang: l, email: b.email });
+    if (venueFull(c)) return venuePage(c, k, { notice: { tone: 'warn', text: w.slow }, lang: l, email: b.email });
     const r = await CI.selfCheckIn(db, k, b);
+    if ('error' in r && r.error === 'not_found') count(c, 'v-miss');
     if ('ok' in r) return venuePage(c, k, { done: { first: r.first ?? '', already: !!r.already }, lang: l });
     const text = r.error === 'off' ? w.vOff : r.error === 'not_today' ? w.vNotToday : r.error === 'invalid' ? w.vInvalid : r.error === 'not_found' ? w.vNotFound : w.vOff;
     return venuePage(c, k, { notice: { tone: 'warn', text }, lang: l, email: b.email });

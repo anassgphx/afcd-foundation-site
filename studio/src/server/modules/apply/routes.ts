@@ -30,6 +30,8 @@ import { filePath } from './files.ts';
 import * as REP from './report.ts';
 import * as FU from './followups.ts';
 import * as CI from './checkin.ts';
+import * as PF from './pforms.ts';
+import * as PFP from './pforms-public.ts';
 import * as TM from './team.ts';
 import { previewLogo } from '../settings/routes.ts';
 import { existsSync, readFileSync } from 'node:fs';
@@ -114,6 +116,44 @@ export function registerApplyRoutes(api: Hono<Env>) {
   api.post('/apply/calls/:id/checkin/export', perm('apply.submission.read'), perm('apply.export'), async (c) => {
     const b = await jb(c) as { which?: string };
     const x = await CI.exportList(c.var.db, actor(c), c.req.param('id'), b.which ?? 'all');
+    c.header('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); c.header('Cache-Control', 'private, no-store'); c.header('X-Content-Type-Options', 'nosniff');
+    c.header('Content-Disposition', `attachment; filename="${x.name.replace(/[^\w.-]/g, '_')}"`);
+    return c.body(new Uint8Array(x.bytes));
+  });
+  // participant follow-up: programme dates, groups, forms, their emails, answers and analytics (pforms.ts)
+  // Every account may read applications to evaluate them, but these answers hold health needs and contacts: only people who manage applications
+  const FP = '/apply/calls/:id/follow-up' as const, see = perm('apply.submission.manage'), plan = perm('apply.call.manage'), mail = perm('apply.message');
+  api.get('/apply/follow-up', see, async (c) => c.json(await PF.followUpList(c.var.db, c.var.cfg, scopeOf(c))));
+  api.get(FP, see, async (c) => c.json(await PF.followUpView(c.var.db, c.var.cfg, c.req.param('id'))));
+  api.put(`${FP}/dates`, see, plan, async (c) => c.json(await PF.saveDates(c.var.db, actor(c), c.req.param('id'), await jb(c))));
+  api.post(`${FP}/groups`, see, plan, async (c) => c.json(await PF.addGroup(c.var.db, actor(c), c.req.param('id'), await jb(c)), 201));
+  api.post(`${FP}/groups/split`, see, plan, async (c) => c.json(await PF.splitPeople(c.var.db, actor(c), c.req.param('id'))));
+  api.post(`${FP}/groups/move`, see, plan, async (c) => c.json(await PF.movePeople(c.var.db, actor(c), c.req.param('id'), await jb(c))));
+  api.put(`${FP}/groups/:gid`, see, plan, async (c) => c.json(await PF.renameGroup(c.var.db, actor(c), c.req.param('id'), c.req.param('gid'), await jb(c))));
+  api.delete(`${FP}/groups/:gid`, see, plan, async (c) => c.json(await PF.deleteGroup(c.var.db, actor(c), c.req.param('id'), c.req.param('gid'))));
+  api.post(`${FP}/groups/:gid/restore`, see, plan, async (c) => c.json(await PF.deleteGroup(c.var.db, actor(c), c.req.param('id'), c.req.param('gid'), true)));
+  api.post(`${FP}/forms`, see, plan, async (c) => c.json(await PF.addForm(c.var.db, actor(c), c.req.param('id'), await jb(c)), 201));
+  api.put(`${FP}/order`, see, plan, async (c) => c.json(await PF.orderForms(c.var.db, c.req.param('id'), await jb(c))));
+  api.put(`${FP}/forms/:fid`, see, plan, async (c) => c.json(await PF.saveForm(c.var.db, actor(c), c.req.param('id'), c.req.param('fid'), await jb(c))));
+  api.delete(`${FP}/forms/:fid`, see, plan, async (c) => c.json(await PF.deleteForm(c.var.db, actor(c), c.req.param('id'), c.req.param('fid'))));
+  api.post(`${FP}/forms/:fid/restore`, see, plan, async (c) => c.json(await PF.deleteForm(c.var.db, actor(c), c.req.param('id'), c.req.param('fid'), true)));
+  api.post(`${FP}/forms/:fid/duplicate`, see, plan, async (c) => c.json(await PF.duplicateForm(c.var.db, actor(c), c.req.param('id'), c.req.param('fid')), 201));
+  api.put(`${FP}/forms/:fid/status`, see, plan, async (c) => c.json(await PF.setStatus(c.var.db, actor(c), c.req.param('id'), c.req.param('fid'), await jb(c))));
+  api.post(`${FP}/forms/:fid/send`, see, mail, async (c) => c.json(await PF.send(c.var.db, c.var.cfg, actor(c), c.req.param('id'), c.req.param('fid'), 'invite', await jb(c))));
+  api.post(`${FP}/forms/:fid/remind`, see, mail, async (c) => c.json(await PF.send(c.var.db, c.var.cfg, actor(c), c.req.param('id'), c.req.param('fid'), 'reminder', await jb(c))));
+  api.get(`${FP}/forms/:fid/email`, see, async (c) => {
+    const p = await PF.previewEmail(c.var.db, c.var.cfg, c.req.param('id'), c.req.param('fid'), c.req.query('lang'), c.req.query('kind')), logo = previewLogo(c.var.cfg.siteRoot);
+    const html = p.html?.replace(/https?:\/\/[^"]*\/assets\/brand\/afcd-logo(-white)?\.png/g, (u, w) => (w ? logo.dark : logo.uri) || u);
+    return c.json({ ...p, html: html && await PF.withPictures(c.var.db, c.var.cfg, html) });
+  });
+  api.get(`${FP}/forms/:fid/page`, see, async (c) => c.json({ html: await PFP.previewPage(c.var.db, c.var.cfg, c.req.param('id'), c.req.param('fid'), c.req.query('lang')) }));
+  api.get(`${FP}/forms/:fid/qr`, see, async (c) => c.json(await PF.roomQr(c.var.db, c.var.cfg, c.req.param('id'), c.req.param('fid'))));
+  api.get(`${FP}/forms/:fid/answers`, see, async (c) => c.json(await PF.answersView(c.var.db, c.req.param('id'), c.req.param('fid'))));
+  api.get(`${FP}/people/:pid`, see, async (c) => c.json(await PF.personView(c.var.db, c.req.param('id'), c.req.param('pid'))));
+  api.get(`${FP}/analytics`, see, async (c) => c.json(await PF.followUpAnalytics(c.var.db, c.req.param('id'), c.req.query('by'))));
+  api.post(`${FP}/printed`, see, perm('apply.export'), async (c) => c.json(await PF.printed(c.var.db, actor(c), c.req.param('id'), await jb(c))));
+  api.post(`${FP}/export`, see, perm('apply.export'), async (c) => {
+    const x = await PF.exportFollowUp(c.var.db, actor(c), c.req.param('id'));
     c.header('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); c.header('Cache-Control', 'private, no-store'); c.header('X-Content-Type-Options', 'nosniff');
     c.header('Content-Disposition', `attachment; filename="${x.name.replace(/[^\w.-]/g, '_')}"`);
     return c.body(new Uint8Array(x.bytes));

@@ -11,7 +11,7 @@ import './sidebar.css';
 import { settingsArea } from './pages/settingsArea.ts';
 const SETTINGS_WEBSITE = (p: string) => p.startsWith('/studio/settings') && settingsArea(p) === 'website';
 const SETTINGS_SYSTEM = (p: string) => p.startsWith('/studio/settings') && settingsArea(p) === 'system';
-export type NavItem = { to: string; label: string; icon: string; perm: string; match?: RegExp | ((path: string) => boolean); key?: string };
+export type NavItem = { to: string; label: string; icon: string; perm: string; match?: RegExp | ((path: string) => boolean); key?: string; /** a coloured “New” label until this day */ newUntil?: string };
 // `key`: the second key of a "g then key" shortcut (listed in the Keyboard shortcuts dialog)
 // Groups follow the jobs people do (audit 27 Nov 2026): Publishing joins the approval queue and the delivery history,
 // the Contact page is listed under Pages, and Settings is split into what changes the website and what runs Studio.
@@ -41,6 +41,7 @@ export const NAV: { group: string; icon?: string; items: NavItem[] }[] = [
   { group: 'Applications', icon: 'clipboard', items: [
     { to: '/studio/apply', label: 'Overview', icon: 'gauge', perm: 'apply.submission.read', match: /^\/studio\/apply\/?$/ },
     { to: '/studio/apply/calls', label: 'Calls', icon: 'megaphone', perm: 'apply.read', match: /^\/studio\/apply\/calls/ },
+    { to: '/studio/apply/follow-up', label: 'Follow-up', icon: 'checklist', perm: 'apply.submission.manage', match: /^\/studio\/apply\/follow-up/, newUntil: '2027-03-01' },
     { to: '/studio/apply/applicants', label: 'Applicants', icon: 'idcard', perm: 'apply.submission.read', match: /^\/studio\/apply\/applicants/ },
     { to: '/studio/apply/analytics', label: 'Analytics', icon: 'chart', perm: 'apply.submission.read', match: /^\/studio\/apply\/analytics/ },
     { to: '/studio/apply/alumni', label: 'Alumni', icon: 'users', perm: 'apply.submission.read', match: /^\/studio\/apply\/alumni/ },
@@ -134,7 +135,7 @@ export function Sidebar({ path, collapsed, onToggle, unread, onCloseMobile }: { 
   const badge = (i: NavItem) => { const c = count(i); return bubble(c.n, c.what); };
 
   const line = (i: NavItem, cls: string, icon?: string, tip?: boolean) => { const on = isOn(i); return <Link key={i.to} to={i.to} className={`${cls}${on ? ' on' : ''}`} aria-current={on ? 'page' : undefined} aria-label={tip ? i.label : undefined} title={tip ? i.label : undefined} onClickCapture={() => { if (rail) setOpen(null); }}>
-    {icon && <NavIcon n={icon} />}{!tip && <span className="sb-text">{i.label}</span>}{badge(i) ?? (i.key && !tip && <kbd className="sb-kbd" aria-hidden="true" title={`Shortcut: G then ${i.key.toUpperCase()}`}>G {i.key.toUpperCase()}</kbd>)}
+    {icon && <NavIcon n={icon} />}{!tip && <span className="sb-text">{i.label}</span>}{!tip && i.newUntil && new Date().toISOString() < i.newUntil && <em className="sb-new">New</em>}{badge(i) ?? (i.key && !tip && <kbd className="sb-kbd" aria-hidden="true" title={`Shortcut: G then ${i.key.toUpperCase()}`}>G {i.key.toUpperCase()}</kbd>)}
   </Link>; };
 
   const group = (g: (typeof groups)[number]) => {

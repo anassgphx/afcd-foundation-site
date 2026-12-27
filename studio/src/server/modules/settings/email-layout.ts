@@ -26,6 +26,8 @@ export type EmailContent = {
   details?: { title?: string; rows: { label: string; value: string }[] } | null;
   /** a picture after the button, such as a personal QR code (an https address; email apps block data: images) */
   image?: { url: string; alt: string; width: number; caption?: string } | null;
+  /** the programme's logo beside AFCD's (an address of ours; `ratio` = height / width) */
+  programmeLogo?: { url: string; alt: string; ratio: number } | null;
   signature?: string;                                      // already filled in; plain text
   lang?: Lang;                                             // html lang; 'ar' is laid out right to left
   unsubscribe?: { url: string; text: string; label: string } | null;   // mailing list: footer line with the person's own link
@@ -223,10 +225,13 @@ export function renderEmail(c: EmailContent, b: Brand, d: Design): { html: strin
   const small = (inner: string, margin = '0 0 8px', extra = '') => `<p class="e-mu" style="margin:${margin};font-family:${font};font-size:12px;line-height:19px;color:${SOFT}${extra}">${inner}</p>`;
   const cap = (s: string, margin = '0 0 6px') => `<p class="e-mu" style="margin:${margin};font-family:${font};font-size:11px;line-height:16px;font-weight:700;letter-spacing:${rtl ? '0' : '0.08em'};text-transform:uppercase;color:${MUTED}">${esc(s)}</p>`;
 
-  const logo = `<a href="${esc(url())}" style="text-decoration:none;display:inline-block">`
+  const afcd = `<a href="${esc(url())}" style="text-decoration:none;display:inline-block">`
     + `<img class="e-logo" src="${esc(b.logoUrl)}" width="168" height="35" alt="${esc(b.siteName)}" style="display:block;border:0;outline:none;width:168px;height:35px;max-width:168px">`
     + (b.logoDarkUrl ? `<!--[if !mso]><!--><div class="e-logod" style="display:none;max-height:0;overflow:hidden;mso-hide:all"><img src="${esc(b.logoDarkUrl)}" width="168" height="35" alt="${esc(b.siteName)}" style="display:block;border:0;outline:none;width:168px;height:35px"></div><!--<![endif]-->` : '')
     + '</a>';
+  // the programme's logo at the other end of the row, on white so it also reads in dark mode
+  const pl = c.programmeLogo, plw = pl ? Math.round(Math.min(168, 48 / pl.ratio)) : 0;
+  const logo = pl ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td valign="middle">${afcd}</td><td valign="middle" align="${rtl ? 'left' : 'right'}" style="padding-${rtl ? 'right' : 'left'}:16px"><img src="${esc(pl.url)}" width="${plw}" height="${Math.round(plw * pl.ratio)}" alt="${esc(pl.alt)}" style="display:inline-block;border:0;outline:none;width:${plw}px;max-width:100%;height:auto;background:#FFFFFF;border-radius:4px"></td></tr></table>` : afcd;
 
   const stripe = `<table role="presentation" dir="ltr" width="100%" cellpadding="0" cellspacing="0" border="0" style="direction:ltr;table-layout:fixed"><tr>${STRIPE.map((col) => `<td height="4" bgcolor="${col}" style="height:4px;line-height:4px;font-size:1px;background:${col}">&nbsp;</td>`).join('')}</tr></table>`;
 

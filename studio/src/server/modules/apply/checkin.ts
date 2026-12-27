@@ -170,14 +170,14 @@ type Person = { id: string; kind: 'participant' | 'guest'; name: string; email: 
 /** Who can get emails and be checked in: participants still selected, guests approved. */
 const eligible = (p: { kind: string; approval: string; stillSelected: boolean }) => (p.kind === 'participant' ? p.stillSelected : p.approval === 'approved');
 
-async function rows(db: DB, callId: string) {
+export async function rows(db: DB, callId: string) {
   return (await db.select({ a: A, subStatus: applySubmissions.status, subDeleted: applySubmissions.deletedAt, reference: applySubmissions.reference, lead: applySubmissions.applicantName, team: applySubmissions.team, by: users.name })
     .from(A).leftJoin(applySubmissions, eq(applySubmissions.id, A.submissionId)).leftJoin(users, eq(users.id, A.checkedInBy))
     .where(eq(A.callId, callId)).orderBy(asc(A.name))).map((r) => ({ ...r.a, reference: r.reference, checkedInByName: r.by, lead: r.lead, teamSize: 1 + (r.team?.length ?? 0),
       // still expected: the application is selected, and a team member is still in its team
       stillSelected: r.a.kind === 'participant' && r.subStatus === 'selected' && !r.subDeleted && (!r.a.memberKey || !!r.team?.some((m) => m.key === r.a.memberKey)) }));
 }
-type Full = Awaited<ReturnType<typeof rows>>[number];
+export type Full = Awaited<ReturnType<typeof rows>>[number];
 
 function statusOf(p: Full): Status {
   if (p.kind === 'guest' && p.approval === 'pending') return 'pending_approval';
@@ -224,7 +224,7 @@ export async function checkinView(db: DB, cfg: Config, callId: string, now = new
 
 // ---------------------------------------------------------------- Emails
 const NAME: Record<Lng, string> = { en: 'participant', fr: 'Madame, Monsieur', ar: 'السيدة، السيد' };
-const safeName = (n: string, l: Lng) => (!n.trim() || /[/@:<>{}]|www\.|[^\s.]{2,}\.[a-z]{2,}/i.test(n) ? NAME[l] : n.replace(/\s+/g, ' ').trim().slice(0, 80));
+export const safeName = (n: string, l: Lng) => (!n.trim() || /[/@:<>{}]|www\.|[^\s.]{2,}\.[a-z]{2,}/i.test(n) ? NAME[l] : n.replace(/\s+/g, ' ').trim().slice(0, 80));
 /** How people check in on the day, in the email's words: the venue's QR code (self check-in on), or their own. */
 const HOW: Record<Lng, { venue: string; own: string }> = {
   en: { venue: 'On the day, check in at the welcome desk: scan the QR code you will find there with your phone, then enter the email address this message was sent to.',

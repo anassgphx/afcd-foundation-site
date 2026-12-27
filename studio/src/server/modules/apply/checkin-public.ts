@@ -15,7 +15,7 @@ import * as CI from './checkin.ts';
 import * as TM from './team.ts';
 
 type L = CI.Lng;
-const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+export const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
 const W = {
   en: { date: 'Date', time: 'Time', venue: 'Venue', address: 'Address', map: 'Open the map', hello: 'Hello {n}', q: 'Are you coming?', arrival: 'What time do you expect to arrive? (optional)',
@@ -59,11 +59,11 @@ const W = {
     vNotToday: 'يفتح التسجيل الذاتي يوم الفعالية.', slow: 'محاولات كثيرة. انتظر بضع دقائق ثم أعد المحاولة.' },
 } as const;
 
-const guess = (c: Context<Env>): L => { const q = c.req.query('lang'); if (q === 'en' || q === 'fr' || q === 'ar') return q; const m = (c.req.header('accept-language') ?? '').toLowerCase().match(/\b(ar|fr|en)\b/); return CI.lng(m?.[1]); };
+export const guess = (c: Context<Env>): L => { const q = c.req.query('lang'); if (q === 'en' || q === 'fr' || q === 'ar') return q; const m = (c.req.header('accept-language') ?? '').toLowerCase().match(/\b(ar|fr|en)\b/); return CI.lng(m?.[1]); };
 const fill = (s: string, v: Record<string, string>) => s.replace(/\{(\w)\}/g, (_, k: string) => v[k] ?? '');
 
 type Notice = { tone: 'ok' | 'warn' | 'info'; text: string };
-function shell(l: L, title: string, inner: string, langLinks = '') {
+export function shell(l: L, title: string, inner: string, langLinks = '') {
   const rtl = l === 'ar';
   return `<!doctype html><html lang="${l}"${rtl ? ' dir="rtl"' : ''}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">
 <meta name="referrer" content="no-referrer"><title>${esc(title)} · AFCD</title><style>
@@ -82,12 +82,12 @@ button.alt{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.
 .hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}a.plain{color:rgba(255,255,255,.75);font-size:14px}
 </style></head><body><main class="card"><div class="k"><span>AFCD</span><span>${langLinks}</span></div>${inner}</main></body></html>`;
 }
-const notice = (n?: Notice) => (n ? `<p class="n ${n.tone}" role="${n.tone === 'warn' ? 'alert' : 'status'}">${esc(n.text)}</p>` : '');
+export const notice = (n?: Notice) => (n ? `<p class="n ${n.tone}" role="${n.tone === 'warn' ? 'alert' : 'status'}">${esc(n.text)}</p>` : '');
 function details(l: L, ev: { date: string; time: string; venue: string; address: string; mapUrl: string }, tz: string) {
   const w = W[l], t = CI.eventText(ev, tz, l);
   return `<dl><dt>${w.date}</dt><dd>${esc(t.date)}</dd><dt>${w.time}</dt><dd>${esc(t.time)}</dd><dt>${w.venue}</dt><dd>${esc(ev.venue)}</dd>${ev.address ? `<dt>${w.address}</dt><dd>${esc(ev.address)}</dd>` : ''}${ev.mapUrl ? `<dt></dt><dd><a href="${esc(ev.mapUrl)}" target="_blank" rel="noopener noreferrer">${w.map}</a></dd>` : ''}</dl>`;
 }
-const switcher = (path: string, l: L) => (['en', 'fr', 'ar'] as const).map((x) => `<a href="${esc(path)}?lang=${x}"${x === l ? ' aria-current="true"' : ''}>${x === 'en' ? 'EN' : x === 'fr' ? 'FR' : 'ع'}</a>`).join('');
+export const switcher = (path: string, l: L) => (['en', 'fr', 'ar'] as const).map((x) => `<a href="${esc(path)}?lang=${x}"${x === l ? ' aria-current="true"' : ''}>${x === 'en' ? 'EN' : x === 'fr' ? 'FR' : 'ع'}</a>`).join('');
 
 export function registerCheckinPublicRoutes(app: Hono<Env>, db: DB, cfg: Config) {
   const html = (c: Context<Env>, body: string, status: 200 | 404 | 429 = 200) => {

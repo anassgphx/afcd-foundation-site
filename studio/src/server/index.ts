@@ -12,6 +12,7 @@ import { processQueue } from './modules/apply/messages.ts';
 import { runReminders } from './modules/apply/reminders.ts';
 import { runFollowups } from './modules/apply/followups.ts';
 import { runCheckins } from './modules/apply/checkin.ts';
+import { runFollowUp } from './modules/apply/pforms.ts';
 import { syncAll as syncSheets } from './modules/apply/sheets.ts';
 import { runAlerts } from './modules/apply/monitor.ts';
 import { runRetention } from './modules/apply/retention.ts';
@@ -56,6 +57,9 @@ const tick = HEALTH.loop('scheduler', 'The scheduler (scheduled publishing, call
   // AFCD Apply: the event check-in email, 48 hours before each event, and the reminders staff asked for
   try { const n = await runCheckins(db, cfg); if (n.sent || n.failed) console.log(`[scheduler] check-in emails sent ${n.sent}, failed ${n.failed}`); if (n.failed) fail(`check-in emails: ${n.failed} not sent`); }
   catch (e) { report(fail, 'check-in emails')(e); }
+  // AFCD Apply: the forms selected people answer (a call's Follow-up tab): due emails and reminders staff asked for
+  try { const n = await runFollowUp(db, cfg); if (n.sent || n.failed) console.log(`[scheduler] participant form emails sent ${n.sent}, failed ${n.failed}`); if (n.failed) fail(`participant form emails: ${n.failed} not sent`); }
+  catch (e) { report(fail, 'participant form emails')(e); }
   // Events move from "upcoming" to "past" when their last day ends (Morocco time): rebuild then. At most every 15 minutes.
   if (Date.now() - lastEventCheck > 15 * 60_000) {
     lastEventCheck = Date.now();

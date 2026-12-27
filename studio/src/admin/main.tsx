@@ -23,7 +23,7 @@ const SCREENS = {
   mailing: () => import('./pages/Mailing.tsx'),
   open: () => import('./pages/OpenPage.tsx'), profile: () => import('./pages/Profile.tsx'), settings: () => import('./pages/Settings.tsx'),
   applyOverview: () => import('./apply/Overview.tsx'), applyProgramAnalytics: () => import('./apply/ProgramAnalytics.tsx'), applyAlumni: () => import('./apply/Alumni.tsx'), applySheets: () => import('./apply/Sheets.tsx'), applyCalls: () => import('./apply/Calls.tsx'), applyForms: () => import('./apply/Forms.tsx'), applySubmissions: () => import('./apply/Submissions.tsx'), applyEvaluation: () => import('./apply/Evaluation.tsx'), applyComms: () => import('./apply/Communications.tsx'),
-  applyWorkspace: () => import('./apply/Workspace.tsx'), applyApplicants: () => import('./apply/Applicants.tsx'),
+  applyWorkspace: () => import('./apply/Workspace.tsx'), applyApplicants: () => import('./apply/Applicants.tsx'), applyFollowUp: () => import('./apply/FollowUpList.tsx'),
 };
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const screen = <K extends keyof typeof SCREENS>(k: K, name: string) => lazy(() => SCREENS[k]().then((m) => ({ default: (m as any)[name] as React.ComponentType<any> })));
@@ -40,7 +40,7 @@ const MailingPage = screen('mailing', 'MailingPage');
 const ProgramAnalyticsPage = screen('applyProgramAnalytics', 'ProgramAnalyticsPage'), AlumniPage = screen('applyAlumni', 'AlumniPage'), SheetsConnected = screen('applySheets', 'SheetsConnected');
 const ApplyOverview = screen('applyOverview', 'ApplyOverview'), CallsList = screen('applyCalls', 'CallsList'), CallWorkspace = screen('applyWorkspace', 'CallWorkspace');
 const TemplatesPage = screen('applyForms', 'TemplatesPage'), TemplateBuilder = screen('applyForms', 'TemplateBuilder');
-const ApplicantsPage = screen('applyApplicants', 'ApplicantsPage'), MyReviewsPage = screen('applyEvaluation', 'MyReviewsPage'), ReviewScreen = screen('applyEvaluation', 'ReviewScreen');
+const ApplicantsPage = screen('applyApplicants', 'ApplicantsPage'), FollowUpPage = screen('applyFollowUp', 'FollowUpPage'), FollowUpProgramme = screen('applyFollowUp', 'FollowUpProgramme'), MyReviewsPage = screen('applyEvaluation', 'MyReviewsPage'), ReviewScreen = screen('applyEvaluation', 'ReviewScreen');
 const MessagesPage = screen('applyComms', 'MessagesPage');
 const PublicationsList = screen('publications', 'PublicationsList'), PublicationEditor = screen('publications', 'PublicationEditor');
 const OpenPage = screen('open', 'OpenPage');
@@ -189,6 +189,8 @@ function applyRoute(path: string): { title: string; el: React.ReactElement; full
   if ((x = m(`calls/${UUID}/form`))) return { title: 'Application form', el: <CallWorkspace key={`${x[1]}:form`} id={x[1]} tab="form" />, full: true };
   if ((x = m(`calls/${UUID}/(details|applicants|analytics|participants|reviews|checkin|emails)`))) return { title: 'Call', el: <CallWorkspace key={`${x[1]}:${x[2]}`} id={x[1]} tab={x[2] as 'details'} /> };
   if ((x = m(`calls/${UUID}`))) return { title: 'Call', el: <CallWorkspace key={`${x[1]}:overview`} id={x[1]} tab="overview" /> };
+  if ((x = m(`follow-up/${UUID}`))) return { title: 'Programme', el: <FollowUpProgramme key={x[1]} id={x[1]} /> };
+  if (m('follow-up')) return { title: 'Follow-up', el: <FollowUpPage /> };
   if (m('calls')) return { title: 'Calls', el: <CallsList /> };
   // one application opens in the drawer over its call's applicants (the separate application page was retired)
   if ((x = m(`applicants/${UUID}`))) return { title: 'Application', el: <OpenApplication key={x[1]} id={x[1]} /> };

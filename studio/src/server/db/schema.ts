@@ -1215,6 +1215,56 @@ export const applyEvents = pgTable('apply_events', {
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [uniqueIndex('apply_events_guest_key_uq').on(t.guestKey), uniqueIndex('apply_events_venue_key_uq').on(t.venueKey)]);
 
+// ---------------------------------------------------------------- AFCD Apply: participant follow-up (0058)
+// What selected people are asked, from the selection email to the end of the programme (modules/apply/pforms.ts,
+// docs/adr/0005-participant-follow-up.md). People are the check-in list's participants (apply_attendees).
+export type L10n = { en?: string; fr?: string; ar?: string };
+export type PFQuestion = { id: string; type: 'scale' | 'choice' | 'multi' | 'yesno' | 'text' | 'long' | 'number' | 'date'; label: L10n; required?: boolean;
+  options?: { id: string; label: L10n }[];
+  repeat?: boolean };                                               // asked again, word for word, by the form that is compared with this one
+export type PFTiming = { on: 'selected' | 'before' | 'after' | 'date' | 'manual'; days?: number; date?: string; time?: string };
+export type PFEmail = Partial<Record<'en' | 'fr' | 'ar', { subject: string; body: string }>>;
+
+export const applyJourneys = pgTable('apply_journeys', {
+  callId: uuid('call_id').primaryKey().references(() => applyCalls.id, { onDelete: 'cascade' }),
+  startDate: text('start_date'),                                   // YYYY-MM-DD, the programme's first and last day
+  endDate: text('end_date'),
+  updatedAt: updatedAt(),
+});
+
+export const applyGroups = pgTable('apply_groups', {
+  id: id(),
+  callId: uuid('call_id').notNull().references(() => applyCalls.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
+  position: integer('position').notNull().default(0),
+  deletedAt: timestamp('deleted_at', { withTimezone: true }),      // its people count as "without a group"; can be restored
+  createdAt: createdAt(),
+}, (t) => [index('apply_groups_call_idx').on(t.callId)]);
+
+export const applyParticipantForms = pgTable('apply_participant_forms', {
+  id: id(),
+  callId: uuid('call_id').notNull().references(() => applyCalls.id, { onDelete: 'cascade' }),
+  kind: text('kind').notNull(),                                    // logistics | pre | session | post
+  title: jsonb('title').$type<L10n>().notNull(),
+  intro: jsonb('intro').$type<L10n>().notNull().default({}),
+  position: integer('position').notNull().default(0),
+  groups: jsonb('groups').$type<string[]>(),                       // null: everyone, whatever their group
+  questions: jsonb('questions').$type<PFQuestion[]>().notNull(),
+  pairId: uuid('pair_id').references((): AnyPgColumn => applyParticipantForms.id, { onDelete: 'set null' }),   // the "before" form this one is compared with
+  timing: jsonb('timing').$type<PFTiming>().notNull(),
+  auto: boolean('auto').notNull().default(false),                  // the email goes out by itself at that moment
+  status: text('status').notNull().default('draft'),               // draft | live | closed
+  hideNames: boolean('hide_names').notNull().default(false),
+  qrOpen: boolean('qr_open').notNull().default(false),             // can be answered with the QR code shown in the room
+  openKey: text('open_key').notNull(),
+  email: jsonb('email').$type<PFEmail>().notNull().default({}),    // own texts; a missing language uses the built-in one
+  rev: integer('rev').notNull().default(1),
+  deletedAt: timestamp('deleted_at', { withTimezone: true }),
+  createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [index('apply_participant_forms_call_idx').on(t.callId), uniqueIndex('apply_participant_forms_key_uq').on(t.openKey)]);
+
 /** Everyone expected at the event: the selected participants (from their application, name and email copied when the
  *  check-in starts) and the guests (who registered with the guest link or were added by staff). The token is the
  *  person's link and QR code. `mail` is the email waiting to go out (invite | reminder); invitedAt/remindedAt say what
@@ -1246,9 +1296,25 @@ export const applyAttendees = pgTable('apply_attendees', {
   addedBy: uuid('added_by').references(() => users.id, { onDelete: 'set null' }),
   // teams (0054): '' for the applicant, else the team member's key (ApplyTeamMember.key); one row per person of an application
   memberKey: text('member_key').notNull().default(''),
+  groupId: uuid('group_id').references(() => applyGroups.id, { onDelete: 'set null' }),   // follow-up groups (0058)
   createdAt: createdAt(),
 }, (t) => [uniqueIndex('apply_attendees_token_uq').on(t.token), uniqueIndex('apply_attendees_email_uq').on(t.callId, t.email).where(sql`${t.email} <> ''`),   // team members without an email: several rows with ''
   uniqueIndex('apply_attendees_person_uq').on(t.submissionId, t.memberKey), index('apply_attendees_mail_idx').on(t.mail)]);
+
+/** One row per form and person: the email's state (as on apply_attendees) and the answers. */
+export const applyParticipantAnswers = pgTable('apply_participant_answers', {
+  formId: uuid('form_id').notNull().references(() => applyParticipantForms.id, { onDelete: 'cascade' }),
+  attendeeId: uuid('attendee_id').notNull().references(() => applyAttendees.id, { onDelete: 'cascade' }),
+  mail: text('mail'),                                              // invite | reminder, waiting to be sent
+  mailAttempts: integer('mail_attempts').notNull().default(0),
+  mailTriedAt: timestamp('mail_tried_at', { withTimezone: true }),
+  mailFailed: boolean('mail_failed').notNull().default(false),
+  invitedAt: timestamp('invited_at', { withTimezone: true }),
+  remindedAt: timestamp('reminded_at', { withTimezone: true }),
+  answers: jsonb('answers').$type<Record<string, string | number | string[]>>(),
+  answeredAt: timestamp('answered_at', { withTimezone: true }),
+  via: text('via'),                                                // link | qr
+}, (t) => [primaryKey({ columns: [t.formId, t.attendeeId] }), index('apply_participant_answers_mail_idx').on(t.mail), index('apply_participant_answers_person_idx').on(t.attendeeId)]);
 
 // ---------------------------------------------------------------- AFCD Apply: submitted applications (0030)
 // One row per application, written in a single transaction when the applicant submits: the exact form version, the

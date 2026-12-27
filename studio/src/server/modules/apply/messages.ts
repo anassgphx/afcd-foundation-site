@@ -13,6 +13,7 @@ import { deliver, mailSettings } from '../inbox/mail.ts';
 import { STATUS_BUTTON, statusUrl } from './status.ts';
 import { compose } from '../settings/email-layout.ts';
 import { within } from './access.ts';
+import { inDecisionEmail } from './pforms.ts';
 
 type Me = NonNullable<Actor>;
 type Lang = 'en' | 'fr' | 'ar';
@@ -564,10 +565,13 @@ export async function processQueue(db: DB, cfg: Config, now = new Date(), limit 
       const lang = (['en', 'fr', 'ar'] as const).find((l) => l === m.lang) ?? 'en';
       // the receipt carries the applicant's private status link (status.ts)
       const [slug] = m.kind === 'receipt' ? await db.select({ slug: applyCalls.slug }).from(applyCalls).where(eq(applyCalls.id, m.callId)) : [];
-      const msg = await compose(db, { subject: m.subject, body: m.body, lang, ...(slug ? { button: { label: STATUS_BUTTON[lang], url: statusUrl(cfg, slug.slug, m.submissionId) } } : {}) });
+      // "you are selected" carries the button of the forms sent at that moment (Follow-up tab); a problem there never stops the email
+      const form = m.decisionId ? await inDecisionEmail(db, cfg, m.submissionId, m.memberKey, lang).catch((e) => { console.error('[apply] form button not added', (e as Error).message); return null; }) : null;
+      const msg = await compose(db, { subject: m.subject, body: form ? `${m.body.trimEnd()}\n\n${form.text}` : m.body, lang, ...(form ? { button: form.button } : {}), ...(slug ? { button: { label: STATUS_BUTTON[lang], url: statusUrl(cfg, slug.slug, m.submissionId) } } : {}) });
       const r = await deliver(cfg, { to: m.toEmail, subject: m.subject, ...msg });
       const at = new Date();
       await db.update(applyMessages).set({ status: 'sent', sentAt: at, providerMessageId: r.messageId.slice(0, 300), lastError: null, updatedAt: at }).where(eq(applyMessages.id, m.id));
+      await form?.sent(at);
       if (m.decisionId) await db.update(applyDecisions).set({ notifiedAt: at }).where(and(eq(applyDecisions.id, m.decisionId), isNull(applyDecisions.notifiedAt)));
       await db.insert(applySubmissionEvents).values({ submissionId: m.submissionId, actorId: m.queuedBy, kind: 'email', toValue: m.kind, body: m.subject, meta: { message: m.id } });
       sent++;

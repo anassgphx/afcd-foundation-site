@@ -138,6 +138,19 @@ describe('apply: participant follow-up', () => {
     expect((await formOf(log)).invited).toBe(1);
   });
 
+  it('every selected person gets the form in their own “selected” email, and no second email', async () => {
+    const [log] = await add('logistics'); await save(log, { auto: true }); await on(log); await view();
+    const people = [1, 2, 3], url: Record<string, string> = {};
+    for (const i of people) { const to = `p${i}@example.org`; url[to] = `/checkin/v1/f/${await token(i)}/${log}`;
+      const [s] = await h!.db.select().from(applySubmissions).where(eq(applySubmissions.applicantEmail, to));
+      const [d] = await h!.db.insert(applyDecisions).values({ submissionId: s.id, callId: id, outcome: 'selected', reason: 'Strong application', status: 'approved', proposedBy: uid, decidedBy: uid, decidedAt: new Date() } as never).returning();
+      await h!.db.insert(applyMessages).values({ callId: id, submissionId: s.id, decisionId: d.id, kind: 'decision_selected', dedupeKey: `decision:${i}`, toEmail: to, lang: 'en', subject: 'You are selected', body: 'You are selected.', queuedBy: uid } as never); }
+    await processQueue(h!.db, live()); await runFollowUp(h!.db, live());
+    expect(sent.map((m) => m.to).sort()).toEqual(Object.keys(url).sort());
+    for (const m of sent) expect(m.text).toContain(url[m.to as string]);
+    expect((await formOf(log)).invited).toBe(3);
+  });
+
   it('the participant’s page: checks answers, keeps them, can be changed, and closes', async () => {
     const [fid] = await add('session'); const t0 = (await view()) && await token(2);
     expect((await page(`/checkin/v1/f/${t0}/${fid}`)).status).toBe(404);                            // a draft

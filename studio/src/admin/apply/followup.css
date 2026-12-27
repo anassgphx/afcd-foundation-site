@@ -14,6 +14,7 @@
 .fo-mi, .fo-check span { display: grid; gap: 1px; }
 .fo-mi b { font-weight: 550; } .fo-mi small, .fo-check small { color: var(--muted); font-size: var(--fs-sm); white-space: normal; }
 .apm-pop .fo-danger { color: var(--bad); }
+.fo .apm-pop :is(button, a) svg { width: 16px; height: 16px; }
 
 /* plan */
 .fo-dates { display: flex; align-items: center; gap: 14px; padding: 14px 18px; }
@@ -31,6 +32,8 @@
 .fo-count.is-off { cursor: default; } .fo-count b { font-size: 18px; font-weight: 650; font-variant-numeric: tabular-nums; } .fo-count small { color: var(--muted); font-size: var(--fs-sm); font-weight: 400; }
 .fo-meter { display: block; height: 5px; border-radius: 99px; background: #ECEAE8; overflow: hidden; } .fo-meter i { display: block; height: 100%; border-radius: 99px; background: #2a78d6; }
 .fo-undo { position: fixed; z-index: 80; bottom: 24px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 16px; padding: 12px 12px 12px 18px; border-radius: 12px; background: var(--accent); color: #fff; box-shadow: var(--shadow-2, var(--shadow)); }
+/* people are ticked: their bar is at the bottom, so Undo goes to the top */
+.fo:has(.fo-sel) .fo-undo { top: 76px; bottom: auto; }
 .fo-undo button { padding: 6px 14px; border: 0; border-radius: 8px; background: #fff; color: #000; font: inherit; font-weight: 600; cursor: pointer; }
 
 /* dialogs */

@@ -448,7 +448,7 @@ export async function inDecisionEmail(db: DB, cfg: Config, submissionId: string,
   if (!forms.length) return null;
   await syncParticipants(db, s.callId);
   const me = (await peopleOf(db, s.callId, await loadGroups(db, s.callId))).find((p) => p.submissionId === submissionId && p.memberKey === memberKey);
-  const mine = me ? forms.filter((f) => asks(f, me)) : [], ans = new Map((await answersOf(db, mine)).map((a) => [a.formId, a]));
+  const mine = me ? forms.filter((f) => asks(f, me)) : [], ans = new Map((await answersOf(db, mine)).filter((a) => a.attendeeId === me!.id).map((a) => [a.formId, a]));   // this person's only
   const go = mine.filter((f) => !ans.get(f.id)?.invitedAt && !ans.get(f.id)?.answeredAt);
   if (!me || !go.length) return null;
   return { text: render(IN_DECISION[l], { form: go.map((f) => inLang(f.title, l)).join(l === 'ar' ? '، ' : ', ') }), button: { label: BUTTON[l], url: formUrl(cfg, me.token, go.length === 1 ? go[0].id : undefined) },

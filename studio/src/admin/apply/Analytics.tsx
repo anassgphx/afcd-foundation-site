@@ -5,6 +5,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api, post, ApiError } from '../api.ts';
 import { ReportDialog } from './ReportDialog.tsx';
+import { Insights } from './Insights.tsx';
 import { Icon, Link, navigate } from '../ui.tsx';
 import { ELIGIBILITY_STATES, STAGES } from '../../server/modules/apply/stages.ts';
 import './analytics.css';
@@ -242,6 +243,8 @@ export function CallAnalytics({ call }: { call: Call }) {
       {valueCard({ k: '$eligibility', title: 'Eligibility', rows: sysRows(base.byEligibility, d.byEligibility, ELIG), of: sum(d.byEligibility), none: 'None yet', pick: pickSys('$eligibility'), level: 3 })}
       {valueCard({ k: '$lang', title: 'Form language', rows: sysRows(base.byLang, d.byLang, Object.entries(LANG)), of: sum(d.byLang), none: 'None yet', pick: pickSys('$lang'), level: 3 })}
     </section>
+
+    <Insights callId={callId} filter={filter} />
 
     <div className="cax-ans">
       <aside className="cax-side"><h2>Answers</h2>

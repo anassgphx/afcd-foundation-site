@@ -357,6 +357,8 @@ export function registerApplyMessageRoutes(api: Hono<Env>) {
   });
   api.get('/apply/analytics', perm('apply.submission.read'), async (c) => c.json(await programAnalytics(c.var.db, c.req.query(), scopeOf(c))));
   api.post('/apply/calls/:id/analytics', perm('apply.submission.read'), async (c) => c.json(await callAnalytics(c.var.db, c.req.param('id'), await body(c))));
+  // the deeper reading (depth.ts) with its findings in plain sentences, over the applications the filter selects
+  api.post('/apply/calls/:id/analytics/depth', perm('apply.submission.read'), async (c) => c.json(await REP.callReading(c.var.db, c.req.param('id'), await body(c))));
   api.get('/apply/calls/:id/analytics/funnel', perm('apply.submission.read'), async (c) => c.json(await callFunnel(c.var.db, c.req.param('id'))));
   api.post('/apply/calls/:id/analytics/cross', perm('apply.submission.read'), async (c) => c.json(await callCross(c.var.db, c.req.param('id'), await body(c))));
   api.post('/apply/calls/:id/analytics/answers', perm('apply.submission.read'), async (c) => c.json(await callAnswers(c.var.db, c.req.param('id'), await body(c))));

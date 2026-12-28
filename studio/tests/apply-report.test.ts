@@ -7,7 +7,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { makeApp, addUser, client } from './helpers.ts';
-import { applySubmissions, auditLog } from '../src/server/db/schema.ts';
+import { applyCalls, applySubmissions, auditLog, media, partnerProjects, partners, projects } from '../src/server/db/schema.ts';
 
 let h: Awaited<ReturnType<typeof makeApp>> | undefined;
 afterEach(async () => { await h?.close(); h = undefined; });
@@ -99,7 +99,7 @@ describe('apply: call report', () => {
     };
     // the pop-up's cover preview
     const cover = await mgr.get(`/apply/calls/${id}/report`);
-    expect(cover.body).toEqual({ title: 'Report call', reference: expect.stringMatching(/^AFCD-/), program: null, logo: null });
+    expect(cover.body).toEqual({ title: 'Report call', reference: expect.stringMatching(/^AFCD-/), program: null, logo: null, poster: null, donors: [] });
     // the AFCD logo is on the Summary sheet when the site has it
     mkdirSync(join(h!.siteRoot, 'assets/brand'), { recursive: true });
     await sharp({ create: { width: 640, height: 133, channels: 4, background: '#fff' } }).png().toFile(join(h!.siteRoot, 'assets/brand/afcd-logo.png'));
@@ -120,5 +120,51 @@ describe('apply: call report', () => {
     expect([...z2.values()].join('')).toContain('a@example.com');
     const logs = await h!.db.select().from(auditLog).where(and(eq(auditLog.entityId, id), eq(auditLog.action, 'apply.submission.export')));
     expect(logs.length).toBe(1);
+  });
+
+  it('puts the program’s poster and its own partners on the cover, and compares applied with selected', async () => {
+    const mgr = await client(h!.app, 'mgr@afcd.test'), rev = await client(h!.app, 'rev@afcd.test');
+    const id = await openCall(mgr, rev), db = h!.db;
+    const pic = async (key: string) => (await db.insert(media).values({ originalName: `${key}.png`, storageKey: key, mime: 'image/png', width: 900, height: 900, bytes: 10 }).returning())[0].id;
+    const [p] = await db.insert(projects).values({ slug: 'prog', name: 'Green Hub', posterMediaId: await pic('poster1'), logoMediaId: await pic('logo1') }).returning();
+    const add = async (name: string, linked: boolean) => { const [x] = await db.insert(partners).values({ slug: name.toLowerCase(), name, nameKey: name.toLowerCase(), scope: 'international', status: 'published', logoMediaId: await pic(`l${name}`) }).returning(); if (linked) await db.insert(partnerProjects).values({ partnerId: x.id, projectId: p.id }); return x.id; };
+    const donor = await add('Embassy', true), other = await add('Union', false);
+    await db.update(applyCalls).set({ projectId: p.id }).where(eq(applyCalls.id, id));
+    const refs: string[] = [];
+    for (let i = 0; i < 4; i++) refs.push(await apply(`p${i}@example.com`, i < 3 ? 'Marrakech' : 'Safi', i < 2 ? 22 : 29, i % 2 ? ['saturday'] : ['sunday']));
+    for (const r of refs.slice(0, 2)) await db.update(applySubmissions).set({ status: 'selected', scoreBp: 8000 }).where(eq(applySubmissions.reference, r));
+    await db.update(applySubmissions).set({ scoreBp: 10000 }).where(eq(applySubmissions.reference, refs[2]));
+    // the first one selected is a team of two: it takes two places
+    await db.update(applySubmissions).set({ team: [{ key: 't1', name: 'Mate', email: '', phone: '', age: '', source: 'form' }] }).where(eq(applySubmissions.reference, refs[0]));
+    await db.update(applyCalls).set({ places: 3 }).where(eq(applyCalls.id, id));
+
+    const cover = (await mgr.get(`/apply/calls/${id}/report`)).body;
+    expect(cover.poster.url).toContain('poster1'); expect(cover.donors.map((x: { id: string }) => x.id)).toEqual([donor]);
+    const d = (await mgr.raw('POST', `/apply/calls/${id}/report`, {})).body;
+    expect(d.call.donors.map((x: { name: string }) => x.name)).toEqual(['Embassy']); expect(d.call.poster.url).toContain('poster1');
+    expect((await mgr.raw('POST', `/apply/calls/${id}/report`, { donors: [] })).body.call.donors).toEqual([]);
+    expect((await mgr.raw('POST', `/apply/calls/${id}/report`, { donors: [other] })).status).toBe(422);   // not a partner of this program
+    // Excel: AFCD's logo and the donor's, not the program's
+    mkdirSync(join(h!.siteRoot, 'assets/brand'), { recursive: true }); mkdirSync(h!.cfg.mediaDir, { recursive: true });
+    const blank = () => sharp({ create: { width: 200, height: 100, channels: 4, background: '#fff' } });
+    await blank().png().toFile(join(h!.siteRoot, 'assets/brand/afcd-logo.png'));
+    for (const u of [d.call.donors[0].logo.url, d.call.programLogo.url]) await blank().webp().toFile(join(h!.cfg.mediaDir, u.split('/').pop()));
+    const res = await h!.app.request(`/studio/api/apply/calls/${id}/report.xlsx`, { method: 'POST', headers: { Cookie: mgr.cookie, Origin: 'http://localhost:4400', 'X-CSRF-Token': mgr.csrf, 'Content-Type': 'application/json' }, body: '{}' });
+    const z = unzip(Buffer.from(await res.arrayBuffer())); expect([...z.keys()].filter((k) => k.startsWith('xl/media/'))).toHaveLength(2);
+    expect(z.get('xl/workbook.xml')).toContain('name="Applied and selected"'); expect(z.get('xl/drawings/drawing1.xml')).toContain('descr="Embassy"');
+    // applied against selected, by age group; scores by step of ten, 100 in the last one
+    const age = d.depth.splits.find((s: { profile: string }) => s.profile === 'age');
+    expect(age.rows.map((r: { label: string; applied: number; selected: number }) => [r.label, r.applied, r.selected])).toEqual([['21 to 24', 2, 2], ['25 to 29', 2, 0]]);
+    expect(d.depth.scores.bins.map((b: { n: number }) => b.n)).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 2, 1]);
+    expect([d.depth.selected, d.depth.people]).toEqual([2, { teams: 1, all: 5, selected: 3 }]);
+    expect(d.findings[0]).toMatchObject({ key: 'places', title: '3 people selected for 3 places' }); expect(z.get('xl/worksheets/sheet1.xml')).toContain('Of 3 places, team members included');
+    expect(d.depth.when.grid.flat().reduce((a: number, b: number) => a + b, 0)).toBe(4);
+    // the short report never carries answers, even when asked for
+    const short = (await mgr.raw('POST', `/apply/calls/${id}/report`, { length: 'short', answers: true })).body;
+    expect(short.applicants).toEqual([]); expect(short.scope.answers).toBe(false); expect(JSON.stringify(short)).not.toContain('@example.com');
+    // the Analytics tab: the same figures over its filter, and no advice for a part of the call
+    const part = (await mgr.raw('POST', `/apply/calls/${id}/analytics/depth`, { filter: { all: [{ key: 'city', op: 'is', value: 'Safi' }] } })).body;
+    expect(part.depth.total).toBe(1); expect(part.advice).toEqual([]);
+    expect(JSON.stringify(part)).not.toContain('@example.com');
   });
 });

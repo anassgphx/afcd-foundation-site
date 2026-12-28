@@ -30,7 +30,7 @@ const css = (d: PdfData) => { const full = d.layout === 'full', c = d.columns.le
   .app h3 { margin: 6mm 0 1mm; font-size: 11pt; break-after: avoid; } .q { display: grid; grid-template-columns: 34% 1fr; gap: 5mm; padding: 1.8mm 0; border-top: 1px solid #e4e4e7; } .q:not(.long) { break-inside: avoid; } .q.long { grid-template-columns: 1fr; gap: 1mm; } .q dt { color: #52525b; font-size: 8.5pt; } .q dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; } dl { margin: 0; }
   .end { margin-top: 6mm; font-size: 8pt; color: #71717a; }`; };
 
-export function exportHtml(d: PdfData, brand: Brand = { afcd: null, program: null }) {
+export function exportHtml(d: PdfData, brand: Brand = { afcd: null, program: null, poster: null, donors: [] }) {
   const logo = (p: Brand['afcd'], name: string) => (p ? `<img src="${p.url}" alt="${esc(name)}">` : `<b>${esc(name)}</b>`);
   const stages = Object.entries(STAGES as Record<string, StageDef>).filter(([k]) => d.byStatus[k]);
   const top = `<div class="top"><div class="logos">${logo(brand.afcd, 'AFCD Foundation')}${brand.program || d.call.program ? logo(brand.program, d.call.program ?? '') : ''}</div>

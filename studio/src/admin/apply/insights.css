@@ -1,0 +1,31 @@
+/* AFCD Apply → the deeper cards of Analytics (Insights.tsx): key findings, who was selected, scores, when people apply. */
+.cix { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 16px; }
+.cix > * { grid-column: span 6; }
+.cix-facts:has(+ .cix-next) { grid-column: span 4; } .cix-next { grid-column: span 2; }
+.cix .cix-sc, .cix .cix-when { grid-column: span 3; } .cix > .cix-when:not(.cix-sc + *) { grid-column: span 6; }
+.cax .cix h2 { font-size: 16px; line-height: 24px; letter-spacing: 0; }
+.cix-facts, .cix-next { padding: 20px; }
+.cix-facts dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr)); gap: 0 28px; margin: 0; }
+.cix-facts dl > div { padding: 12px 0; border-top: 1px solid var(--line); }
+.cix-facts dt, .cix-next b { display: block; font-size: 14px; line-height: 20px; font-weight: 600; text-wrap: pretty; overflow-wrap: anywhere; }
+.cix-facts dd, .cix-next span { display: block; margin: 2px 0 0; font-size: 13px; line-height: 18px; color: var(--muted); overflow-wrap: anywhere; }
+.cix-next ul { list-style: none; margin: 0; padding: 0; } .cix-next li { padding: 12px 0; border-top: 1px solid var(--line); }
+.cix header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 16px; }
+.cix header > div { flex: 1 1 260px; } .cix header p { margin: 2px 0 0; font-size: 12px; line-height: 17px; color: var(--muted); }
+.cix header label { flex: 0 1 320px; min-width: 0; }
+.cix header select { width: 100%; height: 36px; text-overflow: ellipsis; }
+.cix-key { display: flex; gap: 16px; margin: 0; font-size: 12px; color: var(--muted); } .cix-key span { display: inline-flex; align-items: center; gap: 6px; } .cix-key i { width: 10px; height: 10px; border-radius: 3px; background: #B9C6DC; }
+.cix i.on, .cix-key i.on { background: var(--cax-blue); }
+.cix table { width: 100%; border-collapse: collapse; }
+.cix-cmp th, .cix-cmp td { padding: 7px 0; border-top: 1px solid var(--line); font-size: 13px; line-height: 18px; text-align: left; font-weight: 400; vertical-align: middle; background: none; }
+.cix-cmp thead th { border: 0; padding: 0 0 4px; font-size: 12px; color: var(--muted); }
+.cix-cmp th:first-child { width: 30%; padding-right: 16px; overflow-wrap: anywhere; } .cix-cmp :is(th, td):nth-child(n+3) { width: 92px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; } .cix-cmp :is(th, td):nth-child(4) { width: 60px; }
+.cix-pair { display: grid; gap: 2px; } .cix-pair > span { display: flex; align-items: center; gap: 6px; height: 13px; } .cix-pair i { height: 9px; min-width: 1px; border-radius: 0 4px 4px 0; background: #B9C6DC; } .cix-pair small { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.cix-sc ol { display: flex; gap: 4px; height: 190px; margin: auto 0 0; padding: 0; list-style: none; }
+.cix-sc li { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; } .cix-sc li > span[aria-hidden] { flex: 1; width: 100%; max-width: 34px; display: flex; flex-direction: column; justify-content: flex-end; gap: 2px; border-bottom: 1px solid var(--line-strong); }
+.cix-sc em { font-style: normal; font-size: 11px; color: var(--muted); text-align: center; } .cix-sc i { display: block; background: #B9C6DC; } .cix-sc em + i { border-radius: 4px 4px 0 0; } .cix-sc small { margin-top: 4px; font-size: 11px; color: var(--muted); }
+.cix-when table { table-layout: fixed; border-collapse: separate; border-spacing: 2px; margin-top: auto; }
+.cix-when th { padding: 0; border: 0; background: none; font-size: 11px; font-weight: 400; color: var(--muted); text-align: center; } .cix-when tbody th { text-align: left; font-size: 12px; } .cix-when tr > :first-child { width: 38px; } .cix-when abbr { text-decoration: none; }
+.cix-when td { height: 23px; padding: 0; border: 0; border-radius: 4px; background: #F2F4F8; font-size: 11px; text-align: center; font-variant-numeric: tabular-nums; } .cix-when td.hi { color: #fff; }
+@media (max-width: 1000px) { .cix > *, .cix-facts:has(+ .cix-next), .cix .cix-sc, .cix .cix-when { grid-column: span 6; } }
+@media (max-width: 560px) { .cix header select { height: 44px; font-size: 16px; } .cix header label { flex: 1 1 100%; } .cix-cmp :is(th, td):nth-child(3) { display: none; } }

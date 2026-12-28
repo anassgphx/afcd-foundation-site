@@ -1,6 +1,6 @@
 // AFCD Apply → the "Report" choice on a call's Analytics: PDF, Word or Excel, over the charts' current filter (or every
 // application) and an optional range of submission dates; applicants' answers only for people allowed to export.
-// Beside the choices, a small picture of the file: its cover with the AFCD logo and the program's.
+// Beside the choices, a small picture of the file: its cover with the AFCD logo, the donor's and the program's poster.
 import { useEffect, useState } from 'react';
 import { api, post, postDownload, ApiError } from '../api.ts';
 import { Icon, Modal, useCan, useToast } from '../ui.tsx';
@@ -8,7 +8,8 @@ import { downloadDocx, printReport, type Report } from './reportKit.ts';
 import './report-dialog.css';
 
 type Format = 'pdf' | 'docx' | 'xlsx';
-type Cover = { title: string; reference: string; program: string | null; logo: { url: string; w: number; h: number } | null };
+type Pic = { url: string; w: number; h: number };
+type Cover = { title: string; reference: string; program: string | null; poster: Pic | null; donors: { id: string; name: string; logo: Pic | null }[] };
 const FORMATS: { k: Format; label: string; help: string; next: string; go: string }[] = [
   { k: 'pdf', label: 'PDF', help: 'To print or share', go: 'Create PDF', next: 'Next, choose “Save as PDF” in the print window.' },
   { k: 'docx', label: 'Word', help: 'To edit the text', go: 'Download Word', next: 'When Word asks to update the contents, choose Yes.' },
@@ -29,18 +30,20 @@ export function ReportDialog({ callId, total, chosen, filter, filterText, onClos
   const [period, setPeriod] = useState<Period>('all');
   const [d1, setD1] = useState(''); const [d2, setD2] = useState('');
   const [answers, setAnswers] = useState(false);
+  const [short, setShort] = useState(false); const [off, setOff] = useState<string[]>([]);   // donors left out of the cover
   const [busy, setBusy] = useState(false); const [err, setErr] = useState('');
   const [cover, setCover] = useState<Cover | null>(null);
   useEffect(() => { api<Cover>(`/apply/calls/${callId}/report`).then(setCover).catch(() => {}); }, [callId]);
 
   const from = period === 'dates' ? d1 : period === 'all' ? '' : back(+period), to = period === 'dates' ? d2 : '';
   const bad = !!(from && to && from > to);
+  const donors = (cover?.donors ?? []).filter((x) => !off.includes(x.id)).slice(0, 4), withAnswers = answers && !short;
   const f = FORMATS.find((x) => x.k === format)!;
   const n = useFilter && filtered ? chosen : total;
 
   async function go() {
     setBusy(true); setErr('');
-    const body = { ...(useFilter && filtered ? { filter } : {}), ...(from ? { from } : {}), ...(to ? { to } : {}), answers };
+    const body = { ...(useFilter && filtered ? { filter } : {}), ...(from ? { from } : {}), ...(to ? { to } : {}), answers: withAnswers, length: short ? 'short' : 'full', ...(cover ? { donors: donors.map((x) => x.id) } : {}) };
     try {
       if (format === 'xlsx') { const name = await postDownload(`/apply/calls/${callId}/report.xlsx`, body); toast(`${name} downloaded.${answers ? ' It holds personal data: keep it private.' : ''}`); }
       else {
@@ -79,13 +82,25 @@ export function ReportDialog({ callId, total, chosen, filter, filterText, onClos
           {bad && <p className="rpd-err" id="rpd-bad" role="alert">The start date is after the end date.</p>}
         </fieldset>
 
-        {can('apply.export') && <label className="rpd-answers">
+        <fieldset><legend>Length</legend>
+          <div className="rpd-seg">
+            <label><input type="radio" name="rpd-length" checked={!short} onChange={() => setShort(false)} /><span>Full report</span></label>
+            <label><input type="radio" name="rpd-length" checked={short} onChange={() => setShort(true)} /><span>Short, for donors</span></label></div>
+          <p className="rpd-sub">{short ? 'Main figures, who applied and who was selected. Leaves out each question and the advice for the next call.' : 'Everything, with a chart for each question of the form.'}</p>
+        </fieldset>
+
+        {!!cover?.donors.length && <fieldset><legend>Donor logo on the cover</legend>
+          <div className="rpd-donors">{cover.donors.map((x) => <label key={x.id}><input type="checkbox" checked={donors.includes(x)} disabled={!donors.includes(x) && donors.length >= 4} onChange={(e) => setOff((o) => (e.target.checked ? o.filter((i) => i !== x.id) : [...o, x.id]))} />
+            {x.logo && <img src={x.logo.url} alt="" width={x.logo.w} height={x.logo.h} />}<span dir="auto">{x.name}{!x.logo && <small>No logo yet: the name is shown</small>}</span></label>)}</div>
+        </fieldset>}
+
+        {can('apply.export') && !short && <label className="rpd-answers">
           <span><b>Include applicants’ answers</b><small>{answers ? 'Personal data: keep the file private. This download is recorded in the activity log.' : 'Off: the report shows totals only and names no one.'}</small></span>
           <input type="checkbox" role="switch" checked={answers} onChange={(e) => setAnswers(e.target.checked)} /></label>}
         {err && <div className="notice n-warn" role="alert"><div>{err}</div></div>}
       </div>
 
-      <div className="rpd-side" aria-hidden="true"><Preview format={format} cover={cover} n={n} answers={answers} /></div>
+      <div className="rpd-side" aria-hidden="true"><Preview format={format} cover={cover} donors={donors} n={n} answers={withAnswers} /></div>
     </div>
   </Modal>;
 }
@@ -98,15 +113,16 @@ function FileIcon({ k }: { k: Format }) {
   </svg>;
 }
 
-/** The file's first page, small: both logos, the title, and how many applications it covers. */
-function Preview({ format, cover, n, answers }: { format: Format; cover: Cover | null; n: number | null; answers: boolean }) {
+/** The file's first page, small: the logos, the poster, the title, and how many applications it covers. */
+function Preview({ format, cover, donors, n, answers }: { format: Format; cover: Cover | null; donors: Cover['donors']; n: number | null; answers: boolean }) {
   const logos = <div className="rpd-logos"><img src="/studio/brand/afcd-logo.png" alt="" width="640" height="133" />
-    {cover?.logo ? <img src={cover.logo.url} alt="" width={cover.logo.w} height={cover.logo.h} /> : cover?.program ? <b>{cover.program}</b> : null}</div>;
+    {donors.length > 0 && <span>{donors.map((x) => (x.logo ? <img key={x.id} src={x.logo.url} alt="" width={x.logo.w} height={x.logo.h} /> : <b key={x.id}>{x.name}</b>))}</span>}</div>;
   const count = n === null ? '…' : `${n.toLocaleString('en-GB')} ${n === 1 ? 'application' : 'applications'}`;
   if (format === 'xlsx') return <div className="rpd-page rpd-xl">{logos}<h3 dir="auto">{cover?.title ?? ' '}</h3>
     <div className="rpd-grid"><i /><i /><i />{Array.from({ length: 21 }, (_, i) => <span key={i}><em style={{ width: `${[70, 34, 52, 84, 28, 40, 60][i % 7]}%` }} /></span>)}</div>
     <div className="rpd-bars">{[40, 64, 52, 88, 70, 100, 58].map((x, i) => <u key={i} style={{ height: `${x}%` }} />)}</div></div>;
-  return <div className="rpd-page">{logos}
-    <div className="rpd-hero"><small>Applications report</small><h3 dir="auto">{cover?.title ?? ' '}</h3></div>
+  return <div className="rpd-page">{logos}<hr className="rpd-rule" />
+    <div className="rpd-ttl"><small>Applications report</small><h3 dir="auto">{cover?.title ?? ' '}</h3></div>
+    {cover?.poster ? <img className="rpd-poster" src={cover.poster.url} alt="" width={cover.poster.w} height={cover.poster.h} /> : <div className="rpd-lines">{[58, 82, 70, 44].map((x) => <i key={x}><em style={{ width: `${x}%` }} /></i>)}</div>}
     <div className="rpd-foot"><b>{count}</b>{answers && <span><Icon n="lock" width={11} height={11} />Private</span>}</div></div>;
 }

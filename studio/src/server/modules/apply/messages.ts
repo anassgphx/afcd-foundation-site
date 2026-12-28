@@ -708,14 +708,16 @@ export async function participantEmails(db: DB, callId: string) {
     .where(and(eq(applyMessages.callId, callId), inArray(applySubmissions.status, ['selected', 'waitlisted']), isNull(applySubmissions.deletedAt), inArray(applyMessages.kind, ['decision', 'custom'])))
     .orderBy(desc(applyMessages.createdAt));
   const last: Record<string, { id: string; subject: string; status: string; at: string }> = {}, told = new Set<string>();
-  type Batch = { id: string; message: string; subject: string; at: string; by: string | null; total: number; sent: number; waiting: number; failed: number; cancelled: number; problems: { id: string; to: string; error: string | null }[] };
+  type Batch = { id: string; message: string; subject: string; at: string; by: string | null; total: number; sent: number; waiting: number; failed: number; cancelled: number; problems: { id: string; to: string; error: string | null }[];
+    people: { id: string; who: string; to: string; status: string; at: string | null; error: string | null; decision: boolean }[] };
   const batches = new Map<string, Batch>();
   for (const r of rows) {
     const who = `${r.sub}:${r.member}`;
     if (r.status !== 'cancelled') { last[who] ??= { id: r.id, subject: r.subject, status: r.status, at: (r.sentAt ?? r.at).toISOString() }; if (r.decision) told.add(who); }
-    const k = r.batch ?? r.id, b = batches.get(k) ?? { id: k, message: r.id, subject: r.subject, at: r.at.toISOString(), by: r.by, total: 0, sent: 0, waiting: 0, failed: 0, cancelled: 0, problems: [] };
+    const k = r.batch ?? r.id, b = batches.get(k) ?? { id: k, message: r.id, subject: r.subject, at: r.at.toISOString(), by: r.by, total: 0, sent: 0, waiting: 0, failed: 0, cancelled: 0, problems: [], people: [] };
     b.total++; b[r.status === 'sent' ? 'sent' : r.status === 'failed' ? 'failed' : r.status === 'cancelled' ? 'cancelled' : 'waiting']++;
     if (r.status === 'failed') b.problems.push({ id: r.id, to: r.to, error: r.error });
+    b.people.push({ id: r.id, who, to: r.to, status: r.status, at: r.sentAt?.toISOString() ?? null, error: r.status === 'failed' ? r.error : null, decision: !!r.decision });
     batches.set(k, b);
   }
   return { last, told: [...told], batches: [...batches.values()].slice(0, 100) };

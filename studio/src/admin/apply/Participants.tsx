@@ -10,10 +10,11 @@ import { StatusBadge } from './badges.tsx';
 import { STAGES, stageCount } from './Applicants.tsx';
 import { STAGES as STAGE_DEF } from '../../server/modules/apply/stages.ts';
 import { Composer } from './Composer.tsx';
-import { EmailHistory, EmailPeople, LastEmail, useParticipantEmails, type Reach } from './ParticipantEmails.tsx';
+import { EmailPanel, LastEmail, useParticipantEmails, type Reach } from './ParticipantEmails.tsx';
 import { ParticipantFilter } from './ParticipantFilter.tsx';
 import { EMPTY, facetsOf, filterRows, isOn, sayFilter, type FilterRow, type FilterState } from './participantFilter.ts';
 import './participants.css';
+import { Menu } from './Menu.tsx';
 
 type Col = { key: string; label: string; type?: string; kind?: string; options?: string[]; page?: string; removed: boolean };
 type Person = { id: string; reference: string; name: string; email: string; status: 'selected' | 'waitlisted'; lang: string; values: Record<string, string>; lists?: Record<string, string[]>; age?: string; scoreBp?: number | null; scoreReviews?: number; decisionEmailAt?: string | null;
@@ -86,7 +87,8 @@ export function CallParticipants({ callId }: { callId: string }) {
   // a team takes one place per person: the lead and each member
   const nPeople = d.selected.reduce((x, p) => x + 1 + (p.team?.length ?? 0), 0), nTeams = d.selected.filter((p) => p.team?.length).length;
 
-  const reach: Reach[] = people.map((p) => ({ who: p.who!, name: p.name, email: p.email, selected: p.status === 'selected', group: d.groupOf[p.who!] ?? null, told: !!mails.data?.told.includes(p.who!) }));
+  const allReach: Reach[] = everyone.map((p) => ({ who: p.who!, name: p.name, email: p.email, selected: p.status === 'selected', group: d.groupOf[p.who!] ?? null, told: !!mails.data?.told.includes(p.who!) }));
+  const reach = allReach.filter((p) => kept.has(p.who));
   const chosen = reach.filter((p) => ticked.has(p.who));   // only people on screen: the waiting list leaves with its tick box
   const tick = (who: string) => setTicked((t) => { const n = new Set(t); if (!n.delete(who)) n.add(who); return n; });
 
@@ -108,28 +110,36 @@ export function CallParticipants({ callId }: { callId: string }) {
   }
 
   return <div className="pt">
-    <section className="card pt-head">
-      <span className="apo-ico apo-t-ok"><Icon n="checkcircle" /></span>
-      <div className="pt-count">
-        <span><b>{nPeople}</b>{places ? `of ${places} places filled` : `${nPeople === 1 ? 'person' : 'people'} selected`}{` · ${d.selected.length} application${d.selected.length === 1 ? '' : 's'}`}{nTeams ? ` · ${nTeams} team${nTeams === 1 ? '' : 's'}` : ''}</span>
-        {places ? <span className="pt-meter" aria-hidden="true"><i style={{ width: `${Math.min(100, (nPeople / places) * 100)}%` }} /></span> : null}
-        <small>{d.waitlisted.length ? `${d.waitlisted.length} on the waiting list` : 'No one on the waiting list'}{places && nPeople > places ? ` · ${nPeople - places} over the number of places` : ''}</small>
+    <section className="card pts">
+      <div className="pts-main">
+        <h2><b>{nPeople}</b> {places ? `of ${places} places filled` : `${nPeople === 1 ? 'person' : 'people'} selected`}</h2>
+        {places ? <span className="pts-meter" aria-hidden="true"><i style={{ width: `${Math.min(100, (nPeople / places) * 100)}%` }} /></span> : null}
+        {places && nPeople > places ? <small className="pts-over">{nPeople - places} over the number of places</small> : null}
       </div>
-      {avg !== null && <div className={`pt-avg is-${band(avg)}`} title={`Average final score of the ${scored.length} scored application${scored.length === 1 ? '' : 's'}`}><small>Average score</small><b>{avg.toFixed(1)}<i>/100</i></b></div>}
-      <span className="pt-sp" />
-      {hasScore && <div className="pt-order" role="group" aria-label="Order"><button type="button" className={by === 'name' ? 'on' : ''} aria-pressed={by === 'name'} onClick={() => setBy('name')}>By name</button>
-        <button type="button" className={by === 'score' ? 'on' : ''} aria-pressed={by === 'score'} onClick={() => setBy('score')}>By score</button></div>}
-      {d.waitlisted.length > 0 && <label className="ap-check pt-wait"><input type="checkbox" checked={wait} onChange={(e) => setWait(e.target.checked)} />Include the waiting list</label>}
-      <button type="button" className={`btn btn-sm${pick ? ' on' : ''}`} aria-expanded={pick} onClick={() => setPick(!pick)}><Icon n="settings" />Columns{cols.length ? ` · ${cols.length}` : ''}</button>
-      {can('apply.export') && <>
-        <button type="button" className="btn btn-sm" disabled={!people.length || !!busy} onClick={() => exportAs('xlsx')}>{busy === 'xlsx' ? 'Exporting…' : 'Excel'}</button>
-        <button type="button" className="btn btn-sm" disabled={!people.length || !!busy} onClick={() => exportAs('csv')}>{busy === 'csv' ? 'Exporting…' : 'CSV'}</button>
-        <button type="button" className="btn btn-sm btn-primary" disabled={!people.length || !!busy} onClick={printList}>{busy === 'print' ? 'Opening…' : 'Print'}</button>
-      </>}
-      {can('mailing.manage') && d.selected.length > 0 && <button type="button" className="btn btn-sm" onClick={() => setMail(true)}><Icon n="mail" />Add to mailing list</button>}
+      <dl className="pts-facts">
+        <div><dt>Applications</dt><dd>{d.selected.length}{nTeams ? <small>{nTeams} team{nTeams === 1 ? '' : 's'}</small> : null}</dd></div>
+        {avg !== null && <div title={`Average final score of the ${scored.length} scored application${scored.length === 1 ? '' : 's'}`}><dt>Average score</dt><dd>{avg.toFixed(1)}<small>out of 100</small></dd></div>}
+        <div><dt>Waiting list</dt><dd>{d.waitlisted.length}</dd></div>
+      </dl>
+      <div className="pts-acts">
+        {can('mailing.manage') && d.selected.length > 0 && <button type="button" className="btn" onClick={() => setMail(true)}>Add to mailing list</button>}
+        {can('apply.export') && <>
+          <Menu button={{ className: 'btn', disabled: !people.length || !!busy, children: <><Icon n="download" />{busy === 'xlsx' || busy === 'csv' ? 'Exporting…' : 'Export'}<Icon n="chev" width={12} height={12} style={{ transform: 'rotate(90deg)' }} /></> }}>
+            <button type="button" role="menuitem" onClick={() => void exportAs('xlsx')}>Excel file</button>
+            <button type="button" role="menuitem" onClick={() => void exportAs('csv')}>CSV file</button></Menu>
+          <button type="button" className="btn" disabled={!people.length || !!busy} onClick={printList}>{busy === 'print' ? 'Opening…' : 'Print'}</button></>}
+      </div>
     </section>
 
-    {pick && <section className="card pt-pick" aria-label="Columns to show">
+    {mayMail && (everyone.length > 0 || !!mails.data?.batches.length) && <EmailPanel mails={mails} tz={d.call.timeZone} filtered={filtered} people={reach} everyone={allReach} groups={d.groups} chosen={chosen} onChoose={(w) => setTicked(new Set(w))} onWrite={() => setWriting(chosen.map((p) => p.who))} />}
+    {everyone.length > 0 && <ParticipantFilter rows={rows} shown={matching} facets={facets} cols={d.columns} state={filter} onChange={setFilter} />}
+    {everyone.length === 0 ? <>{d.waitlisted.length > 0 && <label className="ap-check pts-wait"><input type="checkbox" checked={wait} onChange={(e) => setWait(e.target.checked)} />Show the waiting list ({d.waitlisted.length})</label>}<ParticipantsEmpty callId={callId} places={places} /></>
+      : <section className="card pt-list"><div className="pts-tools"><h2>{filtered ? 'People shown' : 'Participants'}<span>{people.length}</span></h2>
+        {d.waitlisted.length > 0 && <label className="ap-check"><input type="checkbox" checked={wait} onChange={(e) => setWait(e.target.checked)} />Include the waiting list</label>}
+        {hasScore && <div className="pt-order" role="group" aria-label="Order"><button type="button" className={by === 'name' ? 'on' : ''} aria-pressed={by === 'name'} onClick={() => setBy('name')}>By name</button>
+          <button type="button" className={by === 'score' ? 'on' : ''} aria-pressed={by === 'score'} onClick={() => setBy('score')}>By score</button></div>}
+        <button type="button" className={`btn btn-sm${pick ? ' on' : ''}`} aria-expanded={pick} onClick={() => setPick(!pick)}><Icon n="settings" />Columns{cols.length ? <span className="muted">{cols.length}</span> : null}</button></div>
+      {pick && <div className="pt-pick" aria-label="Columns to show">
       <p className="muted">Name, reference and email are always shown. Add up to {MAX_COLS} answers from the form; sensitive answers and files are never listed here.</p>
       <ul>{d.columns.map((c) => { const on = keys.includes(c.key); return <li key={c.key}><label className="ap-check">
         <input type="checkbox" checked={on} disabled={!on && keys.length >= MAX_COLS} onChange={() => choose(on ? keys.filter((k) => k !== c.key) : [...keys, c.key])} />
@@ -139,15 +149,8 @@ export function CallParticipants({ callId }: { callId: string }) {
         <label className="ap-check"><input type="checkbox" checked={sheet.sign} onChange={(e) => setSheet({ ...sheet, sign: e.target.checked })} />A signature column</label>
         <label className="ap-check"><input type="checkbox" checked={sheet.score} onChange={(e) => setSheet({ ...sheet, score: e.target.checked })} />Score (here and on paper)</label>
         <label className="ap-check"><input type="checkbox" checked={sheet.program} onChange={(e) => setSheet({ ...sheet, program: e.target.checked })} />The program’s logo and name</label></div>}
-    </section>}
-
-    {everyone.length > 0 && <ParticipantFilter rows={rows} shown={matching} facets={facets} cols={d.columns} state={filter} onChange={setFilter} />}
-    {mayMail && people.length > 0 && <EmailPeople filtered={filtered} people={reach} groups={d.groups} chosen={chosen} onChoose={(w) => setTicked(new Set(w))} onWrite={() => setWriting(chosen.map((p) => p.who))} />}
-    {mayMail && <EmailHistory mails={mails} tz={d.call.timeZone} />}
-
-    {everyone.length === 0 ? <ParticipantsEmpty callId={callId} places={places} />
-      : people.length === 0 ? <section className="card pfb-empty"><div><b>Nobody matches this filter</b><p>Remove a condition, or clear the filter to see everyone.</p></div><button type="button" className="btn" onClick={() => setFilter(EMPTY)}>Clear the filter</button></section>
-      : <section className="card pt-list"><div className="pt-scroll"><table className="pt-t">
+    </div>}
+      {people.length === 0 ? <div className="pfb-empty"><div><b>Nobody matches this filter</b><p>Remove a condition, or clear the filter to see everyone.</p></div><button type="button" className="btn" onClick={() => setFilter(EMPTY)}>Clear the filter</button></div> : <><div className="pt-scroll"><table className="pt-t">
         <thead><tr>{mayMail && <th className="pt-ck"><input type="checkbox" aria-label="Choose everyone in this list" checked={chosen.length === reach.length} ref={(el) => { if (el) el.indeterminate = chosen.length > 0 && chosen.length < reach.length; }} onChange={() => setTicked(new Set(chosen.length === reach.length ? [] : reach.map((p) => p.who)))} /></th>}<th className="pt-n">#</th><th>Name</th>{teams && <th>Role</th>}{hasScore && <th>Score</th>}<th>Reference</th><th>Email</th>{wait && <th>List</th>}{shownCols.map((c) => <th key={c.key}>{c.label}</th>)}{mayUndo && <th className="pt-act"><span className="sr-only">Actions</span></th>}</tr></thead>
         <tbody>{(() => { let g = -1, last = ''; return people.map((p, i) => { if (p.id !== last) { g++; last = p.id; } const s = score(p.scoreBp); const size = 1 + (p.team?.length ?? 0);
           return <tr key={p.key} className={`${g % 2 ? 'pt-g1' : ''}${p.role === 'Lead' ? ' pt-lead' : ''}${mayMail && ticked.has(p.who!) ? ' pt-on' : ''}`}>{mayMail && <td className="pt-ck"><input type="checkbox" aria-label={`Choose ${p.name || p.reference}`} checked={ticked.has(p.who!)} onChange={() => tick(p.who!)} /></td>}<td className="pt-n">{i + 1}</td>
@@ -160,7 +163,7 @@ export function CallParticipants({ callId }: { callId: string }) {
           {wait && <td><StatusBadge category="stage" status={p.status} size="sm" /></td>}
           {shownCols.map((c) => <td key={c.key}>{p.values[c.key] || <span className="muted">—</span>}</td>)}
           {mayUndo && <td className="pt-act">{p.role !== 'Member' && <button type="button" className="btn btn-ghost btn-sm" onClick={() => setUndo(p)} title="Take this decision back: the application returns to the stage it was in before"><Icon n="undo" />Undo decision</button>}</td>}</tr>; }); })()}</tbody></table></div>
-        <p className="pt-foot muted">{by === 'score' ? 'Best score first' : 'Sorted by name'}, each team kept together.{hidden.length ? ` Not shown (empty, or the same as the name or email): ${hidden.map((c) => c.label).join(', ')}.` : ''} This list holds personal data: exports and prints are recorded in the activity log.</p></section>}
+        <p className="pt-foot muted">{by === 'score' ? 'Best score first' : 'Sorted by name'}, each team kept together.{hidden.length ? ` Not shown (empty, or the same as the name or email): ${hidden.map((c) => c.label).join(', ')}.` : ''} This list holds personal data: exports and prints are recorded in the activity log.</p></>}</section>}
     {writing && <Composer ids={[...new Set(writing.map((w) => w.split(':')[0]))]} people={writing} initialKey={writing.length > 1 && writing.every((w) => reach.some((p) => p.who === w && p.selected && !p.told)) ? 'decision_selected' : undefined}
       onClose={() => setWriting(null)} onDone={() => { setTicked(new Set()); void mails.load(); }} />}
     {mail && <MailingDialog callId={callId} reference={d.call.reference} onClose={() => setMail(false)} />}

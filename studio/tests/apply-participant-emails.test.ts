@@ -63,6 +63,8 @@ describe('apply: writing to participants', () => {
     expect(e.told).toEqual([`${sid.driss}:`]);
     expect(e.last[`${sid.amina}:t1`]).toMatchObject({ subject: 'Where we meet', status: 'failed' });
     expect(e.batches).toHaveLength(2);
+    for (const b of e.batches) { expect(b.people).toHaveLength(b.total); expect(b.people.every((p: any) => /^[0-9a-f-]{36}:/.test(p.who) && p.to)).toBe(true); }   // who got it, one line per person
+    expect(e.batches.find((b: any) => b.subject === 'Where we meet').people.filter((p: any) => p.status === 'failed')).toEqual([expect.objectContaining({ error: expect.any(String), decision: false, at: null })]);
     expect(e.batches.find((b: any) => b.subject === 'Where we meet')).toMatchObject({ total: 2, waiting: 1, failed: 1, problems: [{ to: 'bilal@example.org', error: 'No such mailbox' }] });
     expect((await (await client(h!.app, 'viewer@afcd.test')).get(`/apply/calls/${id}/participants/emails`)).status).toBe(403);
   });

@@ -33,13 +33,14 @@ export async function participants(db: DB, callId: string) {
   const fieldOf = new Map(versions.map((v) => [v.id, new Map((v.definition as FormDef).pages.flatMap((p) => p.fields).map((f) => [f.id, f]))]));
   const out = rows.map((s) => {
     const fields = fieldOf.get(s.versionId);
-    const values: Record<string, string> = {};
+    const values: Record<string, string> = {}, lists: Record<string, string[]> = {};   // lists: the answers of a tick-box question one by one, for the list's filter
     for (const c of columns) {
       const f = fields?.get(c.key) ?? ({ id: c.key, type: c.type ?? 'short_text', label: { en: c.label } } as Field);
-      const v = answer(f, (s.answers as Record<string, unknown>)[c.key]);
+      const raw = (s.answers as Record<string, unknown>)[c.key], v = answer(f, raw);
+      if (c.kind === 'multi' && Array.isArray(raw) && raw.length) lists[c.key] = raw.map((x) => String(answer(f, [x])));
       values[c.key] = v instanceof Date ? v.toISOString().slice(0, 10) : v && typeof v === 'object' ? String(v.v ?? '') : String(v ?? '');
     }
-    return { id: s.id, reference: s.reference, name: s.applicantName, email: s.applicantEmail, status: s.status as 'selected' | 'waitlisted', lang: s.lang, values,
+    return { id: s.id, reference: s.reference, name: s.applicantName, email: s.applicantEmail, status: s.status as 'selected' | 'waitlisted', lang: s.lang, values, lists,
       scoreBp: s.scoreBp, scoreReviews: s.scoreReviews, decisionEmailAt: mailed.get(s.id) ?? null,   // the evaluation score (0–10000 = 0–100), from final reviews
       team: (s.team ?? []).map((m) => ({ key: m.key, name: m.name, email: m.email, phone: m.phone, age: m.age })) };
   });
@@ -48,7 +49,7 @@ export async function participants(db: DB, callId: string) {
   // the Follow-up groups, to write to one of them: "<application>:<team member key>" → its group
   const groups = await db.select({ id: applyGroups.id, name: applyGroups.name }).from(applyGroups).where(and(eq(applyGroups.callId, callId), isNull(applyGroups.deletedAt))).orderBy(asc(applyGroups.position));
   const placed = groups.length ? await db.select({ sub: applyAttendees.submissionId, member: applyAttendees.memberKey, group: applyAttendees.groupId }).from(applyAttendees).where(and(eq(applyAttendees.callId, callId), inArray(applyAttendees.groupId, groups.map((g) => g.id)))) : [];
-  return { groups, groupOf: Object.fromEntries(placed.filter((x) => x.sub).map((x) => [`${x.sub}:${x.member}`, x.group!])), call: callOut, program, phoneKey: phone && columns.some((c) => c.key === phone.id) ? phone.id : null, columns: columns.map(({ key, label, type, page, removed }) => ({ key, label, type, page, removed: !!removed })),
+  return { groups, groupOf: Object.fromEntries(placed.filter((x) => x.sub).map((x) => [`${x.sub}:${x.member}`, x.group!])), call: callOut, program, phoneKey: phone && columns.some((c) => c.key === phone.id) ? phone.id : null, columns: columns.map(({ key, label, type, kind, options, page, removed }) => ({ key, label, type, kind, options: options?.map((o) => o.label.replace(/ \(old option\)$/, '')), page, removed: !!removed })),
     selected: out.filter((r) => r.status === 'selected'), waitlisted: out.filter((r) => r.status === 'waitlisted') };
 }
 

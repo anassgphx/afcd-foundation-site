@@ -25,8 +25,8 @@ export function useParticipantEmails(callId: string, on: boolean): Use {
 }
 
 /** The bar above the list: who to write to, then the button. A choice only ticks people, so they can still be changed. */
-export function EmailPeople({ people: all, groups, chosen, onChoose, onWrite }: { people: Reach[]; groups: { id: string; name: string }[]; chosen: Reach[]; onChoose: (who: string[]) => void; onWrite: () => void }) {
-  const picks: [string, string, Reach[]][] = [['all', 'Everyone', all], ['new', 'Not told yet', all.filter((p) => p.selected && p.email && !p.told)],
+export function EmailPeople({ filtered, people: all, groups, chosen, onChoose, onWrite }: { /** the list's filter is on: only the people it shows can be chosen */ filtered: boolean; people: Reach[]; groups: { id: string; name: string }[]; chosen: Reach[]; onChoose: (who: string[]) => void; onWrite: () => void }) {
+  const picks: [string, string, Reach[]][] = [['all', filtered ? 'Everyone shown' : 'Everyone', all], ['new', 'Not told yet', all.filter((p) => p.selected && p.email && !p.told)],
     ...groups.map((g): [string, string, Reach[]] => [g.id, g.name, all.filter((p) => p.group === g.id)])];
   const now = new Set(chosen.map((p) => p.who));
   const is = (l: Reach[]) => l.length > 0 && l.length === now.size && l.every((p) => now.has(p.who));

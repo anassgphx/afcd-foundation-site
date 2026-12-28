@@ -11,21 +11,24 @@ import { STAGES, stageCount } from './Applicants.tsx';
 import { STAGES as STAGE_DEF } from '../../server/modules/apply/stages.ts';
 import { Composer } from './Composer.tsx';
 import { EmailHistory, EmailPeople, LastEmail, useParticipantEmails, type Reach } from './ParticipantEmails.tsx';
+import { ParticipantFilter } from './ParticipantFilter.tsx';
+import { EMPTY, facetsOf, filterRows, isOn, sayFilter, type FilterRow, type FilterState } from './participantFilter.ts';
 import './participants.css';
 
-type Col = { key: string; label: string; type?: string; page?: string; removed: boolean };
-type Person = { id: string; reference: string; name: string; email: string; status: 'selected' | 'waitlisted'; lang: string; values: Record<string, string>; scoreBp?: number | null; scoreReviews?: number; decisionEmailAt?: string | null;
+type Col = { key: string; label: string; type?: string; kind?: string; options?: string[]; page?: string; removed: boolean };
+type Person = { id: string; reference: string; name: string; email: string; status: 'selected' | 'waitlisted'; lang: string; values: Record<string, string>; lists?: Record<string, string[]>; age?: string; scoreBp?: number | null; scoreReviews?: number; decisionEmailAt?: string | null;
   team?: { key: string; name: string; email: string; phone: string; age: string }[]; role?: 'Lead' | 'Member' | 'Individual'; key?: string; who?: string };
 /** One line per person: each applicant, then the team members they named (name, email and phone are theirs: the
  *  member's phone and email fill the phone and email columns, other answers belong to the lead). */
 const expand = (list: Person[], phoneKeys: string[], emailKeys: string[] = []): Person[] => list.flatMap((p) => [{ ...p, key: p.id, who: `${p.id}:`, role: p.team?.length ? 'Lead' as const : 'Individual' as const },
-  ...(p.team ?? []).map((m, i) => ({ ...p, key: `${p.id}:${i}`, who: `${p.id}:${m.key}`, role: 'Member' as const, name: m.name, email: m.email,
+  ...(p.team ?? []).map((m, i) => ({ ...p, key: `${p.id}:${i}`, who: `${p.id}:${m.key}`, role: 'Member' as const, name: m.name, email: m.email, age: m.age, lists: undefined,
     values: Object.fromEntries([...phoneKeys.map((k) => [k, m.phone]), ...emailKeys.map((k) => [k, m.email])]) }))]);
 type Data = { groups: { id: string; name: string }[]; groupOf: Record<string, string>; call: { id: string; reference: string; title: string; timeZone: string; places: number | null; location: string };
   program?: { name: string | null; logo: { url: string; w: number; h: number } | null }; phoneKey: string | null; columns: Col[]; selected: Person[]; waitlisted: Person[] };
 const errText = (e: unknown) => (e instanceof ApiError ? e.message : (e as Error).message);
 const KEY = (id: string) => `afcd-participants:${id}`;
 const MAX_COLS = 6;
+const FKEY = (id: string) => `afcd-participants-filter:${id}`;
 /** The evaluation score out of 100 (one decimal), and its colour band. */
 const score = (bp: number | null | undefined) => (bp === null || bp === undefined ? null : Math.round(bp / 10) / 10);
 const band = (s: number) => (s >= 70 ? 'hi' : s >= 50 ? 'mid' : 'lo');
@@ -46,6 +49,9 @@ export function CallParticipants({ callId }: { callId: string }) {
   const [by, setBy] = useState<'name' | 'score'>('name');
   const [mail, setMail] = useState(false);
   const [undo, setUndo] = useState<Person | null>(null);
+  // the filter is kept while this browser tab is open, so opening an application and coming back does not lose it
+  const [filter, setFilterTo] = useState<FilterState>(() => { try { return { ...EMPTY, ...JSON.parse(sessionStorage.getItem(FKEY(callId)) || '{}') }; } catch { return EMPTY; } });
+  const setFilter = (f: FilterState) => { setFilterTo(f); try { sessionStorage.setItem(FKEY(callId), JSON.stringify(f)); } catch { /* private mode */ } };
   const mayMail = can('apply.message'), mails = useParticipantEmails(callId, mayMail);
   const [ticked, setTicked] = useState<Set<string>>(new Set()); const [writing, setWriting] = useState<string[] | null>(null);
   const reload = () => api<Data>(`/apply/calls/${callId}/participants`).then(setD).catch((e) => setErr(errText(e)));
@@ -64,13 +70,18 @@ export function CallParticipants({ callId }: { callId: string }) {
   if (!d || !keys) return <Loading />;
   const phoneKeys = d.columns.filter((c) => c.type === 'phone').map((c) => c.key);
   const emailKeys = d.columns.filter((c) => c.type === 'email').map((c) => c.key);
-  const people = expand(order(wait ? [...d.selected, ...d.waitlisted] : d.selected, by), phoneKeys, emailKeys);
+  const everyone = expand(order(wait ? [...d.selected, ...d.waitlisted] : d.selected, by), phoneKeys, emailKeys);
+  const rows: FilterRow[] = everyone.map((p) => ({ who: p.who!, id: p.id, name: p.name, email: p.email, reference: p.reference, role: p.role!, status: p.status, lang: p.lang, score: score(p.scoreBp), phones: [...phoneKeys.map((k) => p.values[k] ?? ''), ...(p.role === 'Member' ? [p.team!.find((m) => p.who === `${p.id}:${m.key}`)?.phone ?? ''] : [])],
+    age: p.age, group: d.groupOf[p.who!] ?? null, told: !!mails.data?.told.includes(p.who!), last: mails.data?.last[p.who!]?.status, values: p.values, lists: p.lists }));
+  const facets = facetsOf(rows, d.columns, d.groups, mayMail && !!mails.data), filtered = isOn(filter);
+  const matching = filtered ? filterRows(rows, facets, d.columns, filter) : rows, kept = new Set(matching.map((r) => r.who));
+  const people = everyone.filter((p) => kept.has(p.who!));
   const shownCols = useful(cols, people), hidden = cols.filter((c) => !shownCols.includes(c));
   const scored = d.selected.filter((p) => score(p.scoreBp) !== null);
   const avg = scored.length ? Math.round(scored.reduce((x, p) => x + score(p.scoreBp)!, 0) / scored.length * 10) / 10 : null;
-  const hasScore = sheet.score && people.some((p) => score(p.scoreBp) !== null);
+  const hasScore = sheet.score && everyone.some((p) => score(p.scoreBp) !== null);
   const mayUndo = can('apply.submission.manage');
-  const teams = people.some((p) => p.role === 'Member');
+  const teams = everyone.some((p) => p.role === 'Member');
   const places = d.call.places;
   // a team takes one place per person: the lead and each member
   const nPeople = d.selected.reduce((x, p) => x + 1 + (p.team?.length ?? 0), 0), nTeams = d.selected.filter((p) => p.team?.length).length;
@@ -83,7 +94,8 @@ export function CallParticipants({ callId }: { callId: string }) {
     setBusy(format);
     try {
       const name = await postDownload(`/apply/calls/${callId}/responses/export`, { format, kind: 'participants', keys: ['$reference', '$name', '$email', ...(wait ? ['$status'] : []), ...cols.map((c) => c.key)],
-        statuses: wait ? ['selected', 'waitlisted'] : ['selected'], sort: { key: '$name', dir: 'asc' } });
+        statuses: wait ? ['selected', 'waitlisted'] : ['selected'], sort: { key: '$name', dir: 'asc' },
+        ...(filtered ? { ids: [...new Set(people.map((p) => p.id))], people: people.map((p) => p.who) } : {}) });
       toast(`${name} downloaded. It holds personal data: keep it private.`);
     } catch (e) { toast(errText(e), true); } finally { setBusy(''); }
   }
@@ -91,7 +103,7 @@ export function CallParticipants({ callId }: { callId: string }) {
     setBusy('print');
     try {
       await post(`/apply/calls/${callId}/participants/printed`, { count: people.length, columns: cols.map((c) => c.label), waitlist: wait });
-      printSheet(d!, people, shownCols, sheet, wait, me.user.name);
+      printSheet(d!, people, shownCols, sheet, wait, me.user.name, filtered ? sayFilter(facets, filter) : '');
     } catch (e) { toast(errText(e), true); } finally { setBusy(''); }
   }
 
@@ -129,10 +141,12 @@ export function CallParticipants({ callId }: { callId: string }) {
         <label className="ap-check"><input type="checkbox" checked={sheet.program} onChange={(e) => setSheet({ ...sheet, program: e.target.checked })} />The program’s logo and name</label></div>}
     </section>}
 
-    {mayMail && people.length > 0 && <EmailPeople people={reach} groups={d.groups} chosen={chosen} onChoose={(w) => setTicked(new Set(w))} onWrite={() => setWriting(chosen.map((p) => p.who))} />}
+    {everyone.length > 0 && <ParticipantFilter rows={rows} shown={matching} facets={facets} cols={d.columns} state={filter} onChange={setFilter} />}
+    {mayMail && people.length > 0 && <EmailPeople filtered={filtered} people={reach} groups={d.groups} chosen={chosen} onChoose={(w) => setTicked(new Set(w))} onWrite={() => setWriting(chosen.map((p) => p.who))} />}
     {mayMail && <EmailHistory mails={mails} tz={d.call.timeZone} />}
 
-    {people.length === 0 ? <ParticipantsEmpty callId={callId} places={places} />
+    {everyone.length === 0 ? <ParticipantsEmpty callId={callId} places={places} />
+      : people.length === 0 ? <section className="card pfb-empty"><div><b>Nobody matches this filter</b><p>Remove a condition, or clear the filter to see everyone.</p></div><button type="button" className="btn" onClick={() => setFilter(EMPTY)}>Clear the filter</button></section>
       : <section className="card pt-list"><div className="pt-scroll"><table className="pt-t">
         <thead><tr>{mayMail && <th className="pt-ck"><input type="checkbox" aria-label="Choose everyone in this list" checked={chosen.length === reach.length} ref={(el) => { if (el) el.indeterminate = chosen.length > 0 && chosen.length < reach.length; }} onChange={() => setTicked(new Set(chosen.length === reach.length ? [] : reach.map((p) => p.who)))} /></th>}<th className="pt-n">#</th><th>Name</th>{teams && <th>Role</th>}{hasScore && <th>Score</th>}<th>Reference</th><th>Email</th>{wait && <th>List</th>}{shownCols.map((c) => <th key={c.key}>{c.label}</th>)}{mayUndo && <th className="pt-act"><span className="sr-only">Actions</span></th>}</tr></thead>
         <tbody>{(() => { let g = -1, last = ''; return people.map((p, i) => { if (p.id !== last) { g++; last = p.id; } const s = score(p.scoreBp); const size = 1 + (p.team?.length ?? 0);
@@ -224,7 +238,7 @@ function MailingDialog({ callId, reference, onClose }: { callId: string; referen
  *  each team kept together (the lead, then their members). Built in a hidden frame on this page (no pop-up to block)
  *  with text nodes only, then the browser's print dialog; the frame is removed afterwards. A chosen column that only
  *  repeats the name or the email (a "Full name" question, say) is left out of the paper copy. */
-function printSheet(d: Data, people: Person[], cols: Col[], sheet: { sign: boolean; present: boolean; score: boolean; program: boolean }, wait: boolean, printedBy: string) {
+function printSheet(d: Data, people: Person[], cols: Col[], sheet: { sign: boolean; present: boolean; score: boolean; program: boolean }, wait: boolean, printedBy: string, filter = '') {
   document.getElementById('pt-print')?.remove();
   const frame = document.createElement('iframe');
   frame.id = 'pt-print'; frame.title = 'Participant list for printing'; frame.setAttribute('aria-hidden', 'true');
@@ -287,6 +301,7 @@ function printSheet(d: Data, people: Person[], cols: Col[], sheet: { sign: boole
   const meta = el('p', undefined, 'meta');
   const n = people.length, apps = new Set(people.map((p) => p.id)).size;
   for (const t of [ref, prog?.name ?? '', d.call.location, `${n} ${n === 1 ? 'person' : 'people'}${apps !== n ? ` in ${apps} applications` : ''}`, `Printed ${when}${printedBy ? ` by ${printedBy}` : ''}`]) if (t) meta.append(el('span', t));
+  if (filter) meta.append(el('span', `Filtered by ${filter}`));
   doc.body.append(top, el('div', undefined, 'rule'), el('p', wait ? 'Participants and waiting list' : 'Participant list', 'eyebrow'), el('h1', d.call.title), meta);
 
   // the list: one line per person, each team together, every other application shaded

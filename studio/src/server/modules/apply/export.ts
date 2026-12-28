@@ -122,9 +122,12 @@ const csvCell = (v: unknown) => {
 /** Exactly what the responses table shows: the filtered applications (or the chosen ones), its visible columns in its
  *  order, as CSV (UTF-8, for any spreadsheet) or Excel. Sensitive questions are never exported; each export is audited. */
 export async function exportResponses(db: DB, me: Me, callId: string, raw: unknown) {
-  const b = z.object({ format: z.enum(['csv', 'xlsx']), keys: z.array(z.string().max(60)).min(1).max(250), kind: z.enum(['applications', 'participants']).default('applications') }).passthrough().safeParse(raw ?? {});
+  const b = z.object({ format: z.enum(['csv', 'xlsx']), keys: z.array(z.string().max(60)).min(1).max(250), kind: z.enum(['applications', 'participants']).default('applications'),
+    people: z.array(z.string().max(80)).min(1).max(5000).optional() }).passthrough().safeParse(raw ?? {});
   if (!b.success) throw new AppError(422, 'Choose the format and the columns to export.');
-  const { format, kind, ...rest } = b.data as { format: 'csv' | 'xlsx'; kind: 'applications' | 'participants' } & Record<string, unknown>;
+  const { format, kind, people: only, ...rest } = b.data as { format: 'csv' | 'xlsx'; kind: 'applications' | 'participants'; people?: string[] } & Record<string, unknown>;
+  // some people of a participant list (its filter), each as "<application>:<team member key>", the applicant's key being empty
+  if (only && kind !== 'participants') throw new AppError(422, 'People can be chosen in a participant list only.');
   const what = kind === 'participants' ? 'Participants' : 'Applications';
   const { call: c0, cols, rows, filter, q } = await R.selectForExport(db, callId, rest);
   const [call] = await db.select().from(applyCalls).where(eq(applyCalls.id, c0.id));
@@ -142,7 +145,10 @@ export async function exportResponses(db: DB, me: Me, callId: string, raw: unkno
   // a participant list has one line per person: the applicant, then each team member (name, email and phone are theirs;
   // the application's other answers are left empty on a member's line)
   type Line = { s: (typeof rows)[number]; m?: ApplyTeamMember };
-  const persons: Line[] = kind === 'participants' ? rows.flatMap((s) => [{ s }, ...(s.team ?? []).map((m) => ({ s, m }))]) : rows.map((s) => ({ s }));
+  const everyone: Line[] = kind === 'participants' ? rows.flatMap((s) => [{ s }, ...(s.team ?? []).map((m) => ({ s, m }))]) : rows.map((s) => ({ s }));
+  const want = only && new Set(only), persons = want ? everyone.filter((l) => want.has(`${l.s.id}:${l.m?.key ?? ''}`)) : everyone;
+  if (want && persons.length !== want.size) throw new AppError(409, 'The list has changed. Reload the page and try again.');
+  const count = new Set(persons.map((l) => l.s.id)).size;
   const roles = kind === 'participants' && persons.some((l) => l.m);
   const value = (k: string, s: (typeof rows)[number], m?: ApplyTeamMember): Cell => {
     if (k === '$role') return m ? 'Member' : (s.team ?? []).length ? 'Lead' : 'Individual';
@@ -169,7 +175,7 @@ export async function exportResponses(db: DB, me: Me, callId: string, raw: unkno
   const said = filter ? R.describeFilter(filter, cols) : '';
   if (roles) take.splice(Math.max(1, take.indexOf('$name') + 1), 0, '$role');
   const people = persons.length;
-  const scope = !filter ? `${rows.length} chosen application${rows.length === 1 ? '' : 's'}` : `${rows.length} application${rows.length === 1 ? '' : 's'}${said ? ` where ${said}` : ''}${q ? ` matching “${q}”` : ''}`;
+  const scope = want ? `${people} of ${everyone.length} people, chosen with the list’s filter` : !filter ? `${rows.length} chosen application${rows.length === 1 ? '' : 's'}` : `${rows.length} application${rows.length === 1 ? '' : 's'}${said ? ` where ${said}` : ''}${q ? ` matching “${q}”` : ''}`;
   const stamp = new Date().toISOString().slice(0, 10);
   let bytes: Uint8Array, filename: string, type: string;
   if (format === 'csv') {
@@ -179,13 +185,13 @@ export async function exportResponses(db: DB, me: Me, callId: string, raw: unkno
   } else {
     const when = new Intl.DateTimeFormat('en-GB', { timeZone: call.timeZone, day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date());
     bytes = workbook([{ name: what, title: `${what} · ${call.title}`,
-      note: `${scope}${roles ? ` · ${people} people with team members` : ''} · exported ${when} by ${who?.name ?? me.email} · personal data: keep it private and delete it when no longer needed. Times in ${call.timeZone}.${leftOut.length ? ' Sensitive answers left out.' : ''}`,
+      note: `${scope}${roles && !want ? ` · ${people} people with team members` : ''} · exported ${when} by ${who?.name ?? me.email} · personal data: keep it private and delete it when no longer needed. Times in ${call.timeZone}.${leftOut.length ? ' Sensitive answers left out.' : ''}`,
       columns: take.map((k) => { if (k === '$role') return { header: 'Role', width: 12 }; const c = by.get(k)!; return { header: c.label, width: c.key === '$email' ? 30 : c.key === '$name' ? 26 : c.type === 'long_text' ? 48 : c.kind === 'multi' ? 32 : c.kind === 'number' || c.key === '$score' ? 12 : 22 }; }),
       rows: persons.map(({ s, m }) => take.map((k) => { const v = value(k, s, m); return typeof v === 'string' && v.length > 40 ? { v, s: S.wrap } : k === '$reference' ? { v: v as string, s: S.ref } : k === '$name' ? { v: v as string, s: S.bold } : v; })),
     }], { title: `${what} · ${call.title}`, author: who?.name ?? me.email });
     filename = `${call.reference}-${what.toLowerCase()}-${stamp}.xlsx`; type = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
   }
   await audit(db, me, 'apply.submission.export', { type: 'apply_call', id: call.id }, `Exported ${kind === 'participants' ? `the participant list (${scope})` : scope} to ${format === 'csv' ? 'CSV' : 'Excel'}`,
-    { format, count: rows.length, people, columns: take, filter: said || null, search: q || null, chosen: !filter, sensitiveLeftOut: leftOut });
+    { format, count, people, columns: take, filter: said || null, search: q || null, chosen: !filter, sensitiveLeftOut: leftOut });
   return { bytes, filename, type };
 }

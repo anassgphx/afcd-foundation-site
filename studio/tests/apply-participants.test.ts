@@ -82,4 +82,22 @@ describe('apply: participants', () => {
     expect(log.some((s) => s.startsWith('Exported the participant list'))).toBe(true);
     expect(log.some((s) => s.startsWith('Printed the participant list') && s.includes('1 person'))).toBe(true);
   });
+
+  it('exports only the people the list’s filter shows, one person of a team included', async () => {
+    const { id, mgr } = await openCall();
+    for (const e of ['a@example.org', 'b@example.org']) await apply(e);
+    await h!.db.update(applySubmissions).set({ status: 'selected' });
+    const mate = { key: 't1', name: 'Mate One', email: 'mate@example.org', phone: '0600000000', age: '18 to 25', source: 'form' as const };
+    await h!.db.update(applySubmissions).set({ team: [mate] }).where(eq(applySubmissions.applicantEmail, 'a@example.org'));
+    const list = (await mgr.get(`/apply/calls/${id}/participants`)).body.selected as { id: string; email: string; lists: Record<string, string[]> }[];
+    expect(list[0].lists.availability).toEqual(['Saturday']);
+    const lead = list.find((p) => p.email === 'a@example.org')!.id;
+    const send = (extra: object) => mgr.raw('POST', `/apply/calls/${id}/responses/export`, { format: 'csv', kind: 'participants', keys: ['$reference', '$name', '$email'], sort: { key: '$name', dir: 'asc' }, ids: [lead], ...extra });
+    const res = await h!.app.request(`/studio/api/apply/calls/${id}/responses/export`, { method: 'POST', headers: { Cookie: mgr.cookie, Origin: ORIGIN, 'X-CSRF-Token': mgr.csrf, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ format: 'csv', kind: 'participants', keys: ['$reference', '$name', '$email'], sort: { key: '$name', dir: 'asc' }, ids: [lead], people: [`${lead}:t1`] }) });
+    const csv = await res.text(); expect(csv).toContain('mate@example.org'); expect(csv).not.toContain('a@example.org'); expect(csv).not.toContain('b@example.org');
+    expect((await send({ people: [`${lead}:gone`] })).status).toBe(409);                       // someone who has left the team
+    expect((await send({ kind: 'applications', people: [`${lead}:`] })).status).toBe(422);
+    expect((await h!.db.select().from(auditLog)).some((a) => a.summary.includes('1 of 2 people, chosen with the list’s filter'))).toBe(true);
+  });
 });

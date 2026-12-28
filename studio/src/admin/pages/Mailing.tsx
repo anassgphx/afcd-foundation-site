@@ -62,7 +62,7 @@ const Glyph = ({ n: k, ...p }: { n: string } & React.SVGProps<SVGSVGElement>) =>
 export function MailingPage() {
   const path = usePath();
   const m = path.match(/^\/studio\/mailing\/campaigns\/([0-9a-f-]{36})/);
-  if (m) return <CampaignEditor id={m[1]} MailNotice={MailNotice} Delivery={Delivery} />;
+  if (m) return <CampaignEditor key={m[1]} id={m[1]} MailNotice={MailNotice} Delivery={Delivery} />;
   const tab = path.startsWith('/studio/mailing/subscribers') ? 'subscribers' : path.startsWith('/studio/mailing/campaigns') ? 'campaigns' : 'overview';
   return <div className="nl-page">
     <div className="page-h">

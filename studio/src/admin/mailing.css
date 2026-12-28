@@ -167,7 +167,7 @@
 /* ================= Newsletter builder (pages/MailingEditor.tsx) ================= */
 .nl-save { display: inline-flex; align-items: center; gap: 4px; } .nl-save svg { width: 13px; height: 13px; color: var(--ok); }
 .nl-subject { font-size: 15px; font-weight: 600; }
-.nl-ed-grid { grid-template-columns: minmax(0, 1fr) minmax(380px, 0.92fr); }
+@media (min-width: 1181px) { .nl-ed-grid { grid-template-columns: minmax(0, 1fr) minmax(380px, 0.92fr); } }
 .nl-blocks .card-h { border-bottom: 1px solid var(--line); }
 .nl-block-list { list-style: none; margin: 0; padding: 10px 14px 4px; display: grid; gap: 0; }
 .nl-block { border: 1px solid var(--line); border-radius: var(--r); background: #fff; transition: border-color .15s, box-shadow .15s; }

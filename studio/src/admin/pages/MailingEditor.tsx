@@ -2,8 +2,8 @@
 // media library, button, divider, text + image, quote, cards from the website), templates, "Insert from the website"
 // (live News, Events, open calls, Opportunities, Publications), EN/FR/AR versions with "Copy English layout", a live
 // preview of the real branded email (desktop / phone), the pre-send checklist from the server, and send now or schedule
-// in Morocco time. Drafts save themselves. Keyboard: ⌘/Ctrl+B, I, K in a text; Alt+↑/↓ moves the focused block.
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+// in Morocco time. Drafts save themselves, and with "Save draft". Keyboard: ⌘/Ctrl+B, I, K in a text; Alt+↑/↓ moves the focused block.
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { api, del, post, put } from '../api.ts';
 import { Icon, Link, Modal, ago, fmtDate, navigate, useCan, useMe, useToast } from '../ui.tsx';
 import { EmptyState } from '../DataTable.tsx';
@@ -108,18 +108,35 @@ export function CampaignEditor({ id, MailNotice, Delivery }: { id: string; MailN
     const u = new URL(location.href); u.searchParams.delete('send'); history.replaceState(history.state, '', u);
   }, [c?.status]);
 
-  // autosave drafts; afterwards refresh the checklist
+  // Drafts save themselves shortly after the last change, at once with "Save draft", and when leaving the page.
+  // One save at a time; afterwards the checklist is refreshed.
+  const pending = useRef<typeof draft>(null), busy = useRef<Promise<boolean> | null>(null), here = useRef(true);
+  const save = useCallback(async (): Promise<boolean> => {
+    while (busy.current) await busy.current;
+    const d = pending.current; if (!d) return true;
+    pending.current = null; if (here.current) setSaved('saving');
+    busy.current = (async () => {
+      try { await put<Campaign>(`/mailing/campaigns/${id}`, d); if (here.current) { setC(await api<Campaign>(`/mailing/campaigns/${id}`)); setSaved(pending.current ? 'dirty' : 'saved'); } return true; }
+      catch (e) { pending.current ??= d; if (here.current) setSaved('error'); toast((e as Error).message, true); return false; }
+      finally { busy.current = null; }
+    })();
+    return busy.current;
+  }, [id]);
   useEffect(() => {
     if (!draft || !editable) return;
     if (first.current) { first.current = false; return; }
-    setSaved('dirty');
-    const t = setTimeout(async () => {
-      setSaved('saving');
-      try { await put<Campaign>(`/mailing/campaigns/${id}`, draft); const x = await api<Campaign>(`/mailing/campaigns/${id}`); setC(x); setSaved('saved'); }
-      catch (e) { setSaved('error'); toast((e as Error).message, true); }
-    }, 800);
+    pending.current = draft; setSaved('dirty');
+    const t = setTimeout(() => void save(), 800);
     return () => clearTimeout(t);
   }, [draft]);
+  useEffect(() => {
+    here.current = true;
+    const k = (e: BeforeUnloadEvent) => { if (pending.current || busy.current) e.preventDefault(); };
+    window.addEventListener('beforeunload', k);
+    return () => { window.removeEventListener('beforeunload', k); here.current = false; void save(); };
+  }, [save]);
+  const welcome = c?.kind === 'welcome';
+  const saveNow = async () => { if (await save()) toast(welcome ? 'Saved.' : 'Draft saved. You can finish it later: it stays under Campaigns.'); };
   useEffect(() => { if (draft) post('/mailing/audience', draft.audience).then(setCount).catch(() => undefined); }, [JSON.stringify(draft?.audience)]);
   useEffect(() => { if (c?.status !== 'sending') return; const t = setInterval(load, 5000); return () => clearInterval(t); }, [c?.status, load]);
 
@@ -144,22 +161,22 @@ export function CampaignEditor({ id, MailNotice, Delivery }: { id: string; MailN
   if (!c || !draft) return <div className="card"><Loading /></div>;
   const rtl = lang === 'ar';
   const sentLike = c.status === 'sending' || c.status === 'sent' || c.status === 'cancelled' || !!c.startedAt;   // an archived draft that never went out has no report
-  const welcome = c.kind === 'welcome';
   const switchWelcome = async (on: boolean) => { try { await post(`/mailing/welcome/${on ? 'on' : 'off'}`); toast(on ? 'Welcome email is on' : 'Welcome email is off'); load(); } catch (e) { toast((e as Error).message, true); } };
   const toggleAud = (k: 'langs' | 'tags' | 'lists', x: string) => { const cur = draft.audience[k] as string[]; setDraft({ ...draft, audience: { ...draft.audience, [k]: cur.includes(x) ? cur.filter((y) => y !== x) : [...cur, x] } }); };
 
   return <div className="nl-page nl-editor">
     <div className="nl-ed-bar">
-      <Link to="/studio/mailing/campaigns" className="btn btn-ghost btn-sm"><Icon n="chev" style={{ transform: 'rotate(180deg)' }} />Campaigns</Link>
+      <Link to="/studio/mailing/campaigns" className="btn btn-ghost btn-sm" onClick={(e: MouseEvent) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); void save().then((ok) => { if (ok) navigate('/studio/mailing/campaigns'); }); }}><Icon n="chev" style={{ transform: 'rotate(180deg)' }} />Campaigns</Link>
       {editable && !welcome ? <input className="input nl-title" aria-label="Campaign name (only your team sees it)" value={draft.title} maxLength={120} onChange={(e) => setDraft({ ...draft, title: e.target.value })} /> : <h1 className="nl-title-ro">{c.title}</h1>}
       <span className={`nl-st c-${c.status}`}>{welcome && c.status === 'draft' ? 'Off' : C_LABEL[c.status]}</span>
       {editable && <span className={`nl-save ${saved}`} aria-live="polite">{saved === 'saved' ? <><Glyph n="check" /> Saved</> : saved === 'saving' ? 'Saving…' : saved === 'dirty' ? 'Editing…' : 'Not saved'}</span>}
       <span className="nl-grow" />
       {editable && <button className="btn btn-sm" onClick={() => setDialog('templates')}><Glyph n="wand" />Templates</button>}
-      {can('mailing.manage') && !welcome && <button className="btn btn-sm" onClick={async () => { try { const d = await post<Campaign>(`/mailing/campaigns/${id}/duplicate`); navigate(`/studio/mailing/campaigns/${d.id}`); } catch (e) { toast((e as Error).message, true); } }}><Glyph n="copy" />Duplicate</button>}
+      {can('mailing.manage') && !welcome && <button className="btn btn-sm" onClick={async () => { if (!await save()) return; try { const d = await post<Campaign>(`/mailing/campaigns/${id}/duplicate`); navigate(`/studio/mailing/campaigns/${d.id}`); } catch (e) { toast((e as Error).message, true); } }}><Glyph n="copy" />Duplicate</button>}
       {can('mailing.manage') && !welcome && (c.status === 'draft' || c.status === 'cancelled') && <button className="btn btn-sm btn-ghost btn-danger" onClick={() => setDialog('delete')} aria-label="Delete campaign" title="Delete campaign"><Glyph n="trash" /></button>}
+      {editable && <button className="btn" onClick={() => void saveNow()} disabled={saved === 'saving'} title="Save now and finish later"><Icon n="save" />{welcome ? 'Save' : 'Save draft'}</button>}
       {can('mailing.send') && welcome && (c.status === 'live' ? <button className="btn" onClick={() => switchWelcome(false)}><Glyph n="stop" />Switch off</button> : <button className="btn btn-primary" disabled={saved !== 'saved'} onClick={() => setDialog('welcome')}>Switch on</button>)}
-      {can('mailing.send') && !welcome && c.status === 'draft' && <button className="btn btn-primary" onClick={() => setDialog('send')} disabled={saved === 'saving' || saved === 'dirty'}><Icon n="send" />Send or schedule</button>}
+      {can('mailing.send') && !welcome && c.status === 'draft' && <button className="btn btn-primary" onClick={() => setDialog('send')} disabled={saved !== 'saved'}><Icon n="send" />Send or schedule</button>}
       {can('mailing.send') && (c.status === 'scheduled' || c.status === 'sending') && <button className="btn" onClick={() => setDialog('stop')}><Glyph n="stop" />{c.status === 'scheduled' ? 'Unschedule' : 'Stop sending'}</button>}
     </div>
     {mail && <MailNotice q={mail} />}
@@ -244,7 +261,7 @@ export function CampaignEditor({ id, MailNotice, Delivery }: { id: string; MailN
       <button className="btn btn-danger" onClick={async () => { try { await post(`/mailing/campaigns/${id}/cancel`); toast(c.status === 'scheduled' ? 'Unscheduled: back to draft' : 'Stopped'); setDialog(null); load(); } catch (e) { toast((e as Error).message, true); } }}>{c.status === 'scheduled' ? 'Unschedule' : 'Stop sending'}</button></>}>
       <div className="modal-b"><p>{c.status === 'scheduled' ? 'It goes back to a draft you can edit and schedule again.' : `Emails already sent can’t be recalled. The ${n(c.stats.queued)} not sent yet are cancelled.`}</p></div></Modal>}
     {dialog === 'delete' && <Modal title="Delete this campaign?" size="sm" onClose={() => setDialog(null)} footer={<><button className="btn" onClick={() => setDialog(null)}>Cancel</button>
-      <button className="btn btn-danger" onClick={async () => { try { await del(`/mailing/campaigns/${id}`); toast('Campaign deleted'); navigate('/studio/mailing/campaigns'); } catch (e) { toast((e as Error).message, true); } }}>Delete</button></>}>
+      <button className="btn btn-danger" onClick={async () => { try { while (busy.current) await busy.current; await del(`/mailing/campaigns/${id}`); pending.current = null; toast('Campaign deleted'); navigate('/studio/mailing/campaigns'); } catch (e) { toast((e as Error).message, true); } }}>Delete</button></>}>
       <div className="modal-b"><p>“{c.title}” and its text in every language will be deleted.</p></div></Modal>}
   </div>;
 }

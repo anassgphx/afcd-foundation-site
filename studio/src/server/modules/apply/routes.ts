@@ -401,7 +401,7 @@ export function registerApplyMessageRoutes(api: Hono<Env>) {
   api.delete('/apply/calls/:id/views/:view', perm('apply.submission.read'), async (c) => c.json(await R.deleteView(c.var.db, actor(c), c.req.param('id'), c.req.param('view'), can(c.var.user!.role, 'apply.submission.manage'))));
   api.post('/apply/messages/compose/context', perm('apply.message'), async (c) => c.json(await MSG.composeContext(c.var.db, await body(c))));
   api.post('/apply/messages/compose/preview', perm('apply.message'), async (c) => {
-    const p = await MSG.composePreview(c.var.db, await body(c)), logo = previewLogo(c.var.cfg.siteRoot);   // the preview carries the logo itself, as above
+    const p = await MSG.composePreview(c.var.db, c.var.cfg, await body(c)), logo = previewLogo(c.var.cfg.siteRoot);   // the preview carries the logo itself, as above
     return c.json({ ...p, html: p.html?.replace(/https?:\/\/[^"]*\/assets\/brand\/afcd-logo(-white)?\.png/g, (u, w) => (w ? logo.dark : logo.uri) || u) });
   });
   api.post('/apply/messages/compose/send', perm('apply.message'), async (c) => c.json(await MSG.composeSend(c.var.db, actor(c), await body(c))));

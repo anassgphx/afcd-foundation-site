@@ -62,7 +62,7 @@ export function registerMailingPublicRoutes(app: Hono<Env>, db: DB, cfg: Config)
     return html(c, await pg(lang, { title: w.confirmedTitle, text: w.confirmedText, done: true }));
   });
 
-  // newsletter images as JPEG (only images used in a campaign); cached for a day by email clients and proxies
+  // pictures in emails as JPEG (only images used in a campaign or an application email); cached for a day by email clients and proxies
   app.get('/mail/v1/img/:file', async (c) => {
     const buf = await emailImage(db, cfg, c.req.param('file'));
     if (!buf) return c.body(null, 404);

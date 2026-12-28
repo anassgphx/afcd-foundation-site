@@ -117,7 +117,7 @@ export async function followUpView(db: DB, cfg: Config, callId: string) {
   await syncParticipants(db, c.id);
   const [forms, groups, j] = await Promise.all([loadForms(db, c.id), loadGroups(db, c.id), journeyOf(db, c.id)]);
   const people = await peopleOf(db, c.id, groups), ans = await answersOf(db, forms);
-  const by = new Map(ans.map((a) => [`${a.formId}|${a.attendeeId}`, a]));
+  const by = new Map(ans.map((a) => [`${a.formId}|${a.attendeeId}`, a])), knows = await told(db, [...new Set(people.map((p) => p.submissionId!))]);
   return {
     call: { id: c.id, reference: c.reference, title: c.title, timeZone: c.timeZone, thumb: await thumbOf(db, c) }, dates: { startDate: j.startDate, endDate: j.endDate }, mailReady: mailSettings(cfg).ready,
     groups: groups.map((g) => ({ id: g.id, name: g.name })),
@@ -129,6 +129,8 @@ export async function followUpView(db: DB, cfg: Config, callId: string) {
       return { id: f.id, kind: f.kind as Kind, title: f.title, intro: f.intro, groups: f.groups, questions: f.questions, repeated: questionsOf(f, forms).filter((q) => q.from), pairId: f.pairId && forms.some((x) => x.id === f.pairId) ? f.pairId : null,
         timing: f.timing, due: dueAt(f, j, c.timeZone), dateMissing: missingDate(f, j), auto: f.auto, status: f.status, hideNames: f.hideNames, qrOpen: f.qrOpen, roomUrl: roomUrl(cfg, f.openKey), email: f.email, rev: f.rev,
         ...part(who), invited: n((a) => !!a?.invitedAt), sending: n((a) => !!a?.mail), failed: n((a) => !!a?.mailFailed && !a.mail), noEmail: n((a, p) => !p.email && !a?.answeredAt),
+        // selected, but their "you are selected" email has not gone out: the form would be how they find out
+        early: who.filter((p) => canInvite(at(p), p) && !knows.has(p.submissionId!)).map((p) => p.id),
         toInvite: n((a, p) => canInvite(a, p)), toRemind: n((a, p) => canRemind(a, p, new Date())),
         byGroup: [...groups.map((g) => ({ id: g.id as string | null, ...part(who.filter((p) => p.groupId === g.id)), on: !f.groups || f.groups.includes(g.id) })),
           { id: null, ...part(who.filter((p) => !p.groupId)), on: !f.groups }] };
@@ -439,12 +441,12 @@ export async function runFollowUp(db: DB, cfg: Config, now = new Date()) {
 
 /** The "you are selected" email carries the button of the forms sent at that moment (messages.ts calls this for each
  *  person it writes to). Returns null when there is none; `sent()` marks them as received so they are not emailed a second time. */
-export async function inDecisionEmail(db: DB, cfg: Config, submissionId: string, memberKey: string, l: Lng) {
+export async function inDecisionEmail(db: DB, cfg: Config, submissionId: string, memberKey: string, l: Lng, already: string[] = []) {
   const [d] = await db.select({ id: applyDecisions.id }).from(applyDecisions).where(and(eq(applyDecisions.submissionId, submissionId), eq(applyDecisions.status, 'approved'), eq(applyDecisions.outcome, 'selected')));
   if (!d) return null;
   const [s] = await db.select({ callId: applySubmissions.callId }).from(applySubmissions).where(eq(applySubmissions.id, submissionId));
   if (!s) return null;
-  const forms = (await loadForms(db, s.callId)).filter((f) => f.status === 'live' && f.auto && f.timing.on === 'selected');
+  const forms = (await loadForms(db, s.callId)).filter((f) => f.status === 'live' && f.auto && f.timing.on === 'selected' && !already.includes(f.id));
   if (!forms.length) return null;
   await syncParticipants(db, s.callId);
   const me = (await peopleOf(db, s.callId, await loadGroups(db, s.callId))).find((p) => p.submissionId === submissionId && p.memberKey === memberKey);
@@ -453,6 +455,37 @@ export async function inDecisionEmail(db: DB, cfg: Config, submissionId: string,
   if (!me || !go.length) return null;
   return { text: render(IN_DECISION[l], { form: go.map((f) => inLang(f.title, l)).join(l === 'ar' ? '، ' : ', ') }), button: { label: BUTTON[l], url: formUrl(cfg, me.token, go.length === 1 ? go[0].id : undefined) },
     sent: async (at: Date) => { for (const f of go) await db.insert(R).values({ formId: f.id, attendeeId: me.id, invitedAt: at }).onConflictDoUpdate({ target: [R.formId, R.attendeeId], set: { invitedAt: at, mail: null } }); } };
+}
+
+// ---------------------------------------------------------------- a form's button in an email staff write (the composer)
+/** The call's forms, for the composer's "Form button". Only one that is on can be sent. */
+export const formChoices = async (db: DB, callId: string) => (await loadForms(db, callId)).map((f) => ({ id: f.id, title: text(f.title), on: f.status === 'live' }));
+
+/** Before queueing: every form in the text is on, and every person written to is asked to fill it in. */
+export async function checkFormButtons(db: DB, callId: string, formIds: string[], who: string[]) {
+  if (!formIds.length) return;
+  const forms = await loadForms(db, callId);
+  await syncParticipants(db, callId);
+  const people = new Map((await peopleOf(db, callId, await loadGroups(db, callId))).map((p) => [`${p.submissionId}:${p.memberKey}`, p]));
+  for (const id of formIds) {
+    const f = forms.find((x) => x.id === id);
+    if (!f) throw new AppError(409, 'A form button opens a form that is not in this call. Remove the button or choose another form.');
+    if (f.status !== 'live') throw new AppError(409, `Turn on the form “${text(f.title)}” in Follow-up first.`);
+    const out = who.filter((k) => { const p = people.get(k); return !p || !asks(f, p); }).length;
+    if (out) throw new AppError(409, `The form “${text(f.title)}” is not for ${out === who.length ? 'the people you chose' : `${plural(out, 'person', 'people')} of the ${who.length} you chose`}. Leave them out, or change who answers it in Follow-up.`);
+  }
+}
+
+/** This person's own links to those forms, made at the moment of sending (they are never kept with the message).
+ *  `sent()` marks the forms as received, so Follow-up does not send them a second time. */
+export async function ownFormLinks(db: DB, cfg: Config, callId: string, submissionId: string, memberKey: string, formIds: string[]) {
+  const forms = (await loadForms(db, callId)).filter((f) => formIds.includes(f.id));
+  await syncParticipants(db, callId);
+  const me = (await peopleOf(db, callId, await loadGroups(db, callId))).find((p) => p.submissionId === submissionId && p.memberKey === memberKey);
+  if (!me) throw new Error('Not sent: this person is no longer selected.');
+  if (forms.length !== formIds.length || forms.some((f) => f.status !== 'live' || !asks(f, me))) throw new Error('Not sent: a form in this email is off, or no longer for this person.');
+  return { url: (id: string) => formUrl(cfg, me.token, id),
+    sent: async (at: Date) => { for (const f of forms) await db.insert(R).values({ formId: f.id, attendeeId: me.id, invitedAt: at }).onConflictDoUpdate({ target: [R.formId, R.attendeeId], set: { invitedAt: sql`coalesce(${R.invitedAt}, excluded.invited_at)`, mail: sql`case when ${R.mail} = 'invite' then null else ${R.mail} end`, mailFailed: false } }); } };
 }
 
 // ---------------------------------------------------------------- answers (staff)

@@ -1,19 +1,22 @@
 // AFCD Apply communications: email to applicants through Studio's SMTP (inbox/mail.ts deliver + the branded compose),
 // always through a queue. One email per applicant (never a shared recipient list), a unique key per purpose so nothing
-// is queued twice, retries with backoff, delivery status kept on each message. Templates hold plain text with a fixed
-// list of {{variables}}; values are filled in as text and escaped by compose() when the HTML version is built.
+// is queued twice, retries with backoff, delivery status kept on each message. Texts hold the light markup of
+// settings/email-markup.ts (links, buttons, pictures) with a fixed list of {{variables}}; values are filled in as
+// text and escaped by compose() when the HTML version is built.
 import { and, desc, eq, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { DB } from '../../db/client.ts';
 import type { Config } from '../../config.ts';
-import { applyCalls, applyDecisions, applyMessageBatches, applyMessages, applyMessageTemplates, applySubmissionEvents, applySubmissions, users, type MessageVariant } from '../../db/schema.ts';
+import { applyCalls, applyDecisions, applyMessageBatches, applyMessages, applyMessageTemplates, applySubmissionEvents, applySubmissions, media, users, type MessageVariant } from '../../db/schema.ts';
 import { AppError } from '../../http.ts';
 import { audit, type Actor } from '../../audit.ts';
 import { deliver, mailSettings } from '../inbox/mail.ts';
 import { STATUS_BUTTON, statusUrl } from './status.ts';
 import { compose } from '../settings/email-layout.ts';
 import { within } from './access.ts';
-import { inDecisionEmail } from './pforms.ts';
+import { checkFormButtons, formChoices, inDecisionEmail, ownFormLinks } from './pforms.ts';
+import { literal, plain, refs } from '../settings/email-markup.ts';
+import { emailJpeg, imgUrl } from '../mailing/images.ts';
 
 type Me = NonNullable<Actor>;
 type Lang = 'en' | 'fr' | 'ar';
@@ -196,6 +199,30 @@ export function render(text: string, vars: Record<string, string>, subject = fal
   const out = text.replace(VAR, (_, k: string) => (k in vars ? vars[k] : ''));
   return subject ? out.replace(/[\r\n]+/g, ' ').trim().slice(0, 200) : out;
 }
+/** The same for a message, which has markup: the values stay plain text in it. */
+const renderBody = (text: string, vars: Record<string, string>) => render(text, Object.fromEntries(Object.entries(vars).map(([k, v]) => [k, literal(v)])));
+/** Links and buttons that open nothing, and pictures no longer in the media library, are refused before sending. Returns the forms its buttons open. */
+async function checkParts(db: DB, bodies: string[]) {
+  const all = bodies.map(refs), bad = all.flatMap((r) => r.bad)[0], ids = [...new Set(all.flatMap((r) => r.images))];
+  if (bad) throw new AppError(422, `This link does not work: ${bad.slice(0, 120)}. A link starts with https://.`);
+  if (ids.length && (await db.select({ id: media.id }).from(media).where(inArray(media.id, ids))).length !== ids.length) throw new AppError(409, 'A picture in this email is no longer in the media library. Remove it or choose another.');
+  return [...new Set(all.flatMap((r) => r.forms))];
+}
+const PIC_W = 512;   // the width of the text in the email
+/** The pictures of a body for the email itself (addresses on Studio), or inside a preview (the picture's own bytes). */
+async function pictures(db: DB, cfg: Config, body: string, inside = false) {
+  const ids = refs(body).images, out = new Map<string, { url: string; width: number }>();
+  if (ids.length) for (const m of await db.select({ id: media.id, width: media.width }).from(media).where(inArray(media.id, ids))) {
+    const jpg = inside ? await emailJpeg(db, cfg, m.id, PIC_W * 2).catch(() => null) : null;
+    if (!inside || jpg) out.set(m.id, { url: jpg ? `data:image/jpeg;base64,${jpg.toString('base64')}` : imgUrl(cfg, m.id, PIC_W * 2), width: Math.min(PIC_W, m.width || PIC_W) });
+  }
+  return (id: string) => out.get(id) ?? null;
+}
+/** Small pictures for the editor, by id, for those the texts already use. */
+async function thumbs(db: DB, bodies: string[]) {
+  const ids = [...new Set(bodies.flatMap((b) => refs(b).images))];
+  return ids.length ? Object.fromEntries((await db.select({ id: media.id, key: media.storageKey }).from(media).where(inArray(media.id, ids))).map((m) => [m.id, `/studio/media-file/${m.key}-480.webp`])) : {};
+}
 function varsOf(s: Pick<Sub, 'applicantName' | 'reference' | 'submittedAt' | 'lang'>, c: Pick<Call, 'title' | 'contactEmail' | 'timeZone'>): Record<string, string> {
   const lang = (s.lang as Lang) || 'en';
   return {
@@ -220,7 +247,8 @@ export async function effective(db: DB, callId: string | null, key: TextKey) {
 }
 export async function listTemplates(db: DB, callId: string | null) {
   if (callId && !uuid.safeParse(callId).success) throw new AppError(404, 'Call not found.');
-  return { variables: VARIABLES, templates: await Promise.all(TEXT_KEYS.map(async (k) => ({ ...(await effective(db, callId, k)), ...(linkKey(k) ? { variables: LINK_KEYS[k].variables } : {}) }))) };
+  const templates = await Promise.all(TEXT_KEYS.map(async (k) => ({ ...(await effective(db, callId, k)), ...(linkKey(k) ? { variables: LINK_KEYS[k].variables } : {}) })));
+  return { variables: VARIABLES, templates, pictures: await thumbs(db, templates.flatMap((t) => Object.values(t.variants).map((v) => v.body))) };
 }
 
 const variantSchema = z.object({ subject: z.string().trim().min(3).max(200).refine((v) => !/[\r\n]/.test(v), 'One line only.'), body: z.string().trim().min(10).max(10000) }).strict();
@@ -239,6 +267,8 @@ export async function saveTemplate(db: DB, me: Me, callId: string | null, key: s
   // the personal link opens someone's saved answers: it stays out of subjects, which show in notifications and lists
   if (lk && texts.some((v) => new RegExp(`\\{\\{\\s*${lk.link}\\s*\\}\\}`).test(`${v.subject} ${v.heading ?? ''}`))) throw new AppError(422, `Use {{${lk.link}}} in the message only, not in the subject or title.`);
   if (texts.some((v) => /\{\{/.test(v.button ?? ''))) throw new AppError(422, 'The button text can’t contain variables.');
+  // a form belongs to one call, and is chosen when the email is written: a template has no form button
+  if (!lk && (await checkParts(db, texts.map((v) => v.body))).length) throw new AppError(422, 'A template can’t hold a form button. Add it when you write the email.');
   const cur = await stored(db, callId, key);
   if ((cur?.rev ?? 0) !== b.data.rev) throw new AppError(409, 'Someone else saved this template after you opened it. Reload and try again.');
   if (cur) {
@@ -270,7 +300,7 @@ async function enqueue(db: DB, q: Q) {
   for (const p of people) {
     const vars = varsOf({ ...q.sub, applicantName: p.name }, q.call);
     const row = { callId: q.call.id, submissionId: q.sub.id, decisionId: q.decisionId ?? null, batchId: q.batchId ?? null, kind: q.kind, dedupeKey: p.key ? `${q.dedupeKey}:${p.key}` : q.dedupeKey,
-      toEmail: p.email, memberKey: p.key, lang: q.sub.lang, subject: render(q.subject, vars, true), body: render(q.body, vars), queuedBy: q.queuedBy };
+      toEmail: p.email, memberKey: p.key, lang: q.sub.lang, subject: render(q.subject, vars, true), body: renderBody(q.body, vars), queuedBy: q.queuedBy };
     const [m] = await db.insert(applyMessages).values(row).onConflictDoUpdate({ target: applyMessages.dedupeKey, setWhere: eq(applyMessages.status, 'cancelled'),
       set: { ...row, status: 'queued', attempts: 0, nextAttemptAt: now, lastError: null, updatedAt: now } }).returning();
     first ??= m ?? null;
@@ -409,6 +439,7 @@ export async function queueStage(db: DB, me: Me, raw: unknown) {
 export async function queueCustom(db: DB, me: Me, raw: unknown) {
   const b = z.object({ callId: z.string().uuid(), submissionIds: z.array(z.string().uuid()).min(1).max(2000), subject: variantSchema.shape.subject, body: variantSchema.shape.body, confirm: z.number().int() }).strict().safeParse(raw);
   if (!b.success) throw new AppError(422, b.error.issues[0]?.message ?? 'Write the subject and the message.');
+  if ((await checkParts(db, [b.data.body])).length) throw new AppError(422, 'Write to selected people from the composer to add a form button.');
   const bad = [...unknownVariables(b.data.subject), ...unknownVariables(b.data.body)];
   if (bad.length) throw new AppError(422, `Unknown variable: ${[...new Set(bad)].map((x) => `{{${x}}}`).join(', ')}.`);
   const ids = [...new Set(b.data.submissionIds)];
@@ -439,13 +470,13 @@ export async function preview(db: DB, raw: unknown) {
   const [c] = await db.select().from(applyCalls).where(eq(applyCalls.id, s.callId));
   const v = b.data.key ? pickLang((await effective(db, c.id, b.data.key)).variants, s.lang) : { subject: b.data.subject ?? '', body: b.data.body ?? '' };
   const vars = varsOf(s, c);
-  return { to: s.applicantEmail, lang: s.lang, subject: render(v.subject, vars, true), body: render(v.body, vars) };
+  return { to: s.applicantEmail, lang: s.lang, subject: render(v.subject, vars, true), body: plain(renderBody(v.body, vars)) };
 }
 
 // ---------------------------------------------------------------- The composer (Email button, one applicant or a selection)
 const DECISION_OF: Partial<Record<Key, 'selected' | 'waitlisted' | 'not_selected'>> = { decision_selected: 'selected', decision_waitlisted: 'waitlisted', decision_not_selected: 'not_selected' };
 /** Text left in square brackets for staff to fill in, such as "[List the missing documents]". */
-export const PLACEHOLDER = /\[[^\]\n]{2,120}\]/;
+export const PLACEHOLDER = /\[[^\]\n]{2,120}\](?!\()/;
 const idsSchema = z.array(z.string().uuid()).min(1).max(2000);
 const kindOf = (key: Key | null): Q['kind'] => (!key ? 'custom' : key in DECISION_OF ? 'decision' : key in STAGE_KEYS ? 'stage' : key === 'receipt' ? 'receipt' : 'custom');
 
@@ -498,16 +529,17 @@ export async function composeContext(db: DB, raw: unknown) {
   const people = peopleOf(ids, b.data.people);
   const sent = await sentHistory(db, ids, !!people);
   const one = callIds.length === 1 ? callIds[0] : null;
+  const templates = await Promise.all(KEYS.map((k) => effective(db, one, k)));
   return {
-    variables: VARIABLES, calls, sharedTemplates: !one,
-    templates: await Promise.all(KEYS.map((k) => effective(db, one, k))),
+    variables: VARIABLES, calls, sharedTemplates: !one, templates, pictures: await thumbs(db, templates.flatMap((t) => Object.values(t.variants).map((v) => v.body))),
+    forms: one && subs.every((s) => s.status === 'selected') ? await formChoices(db, one) : [],   // only selected people have a form of their own
     recipients: subs.flatMap((s) => (people ? personsOf(s, people.get(s.id)!).map((p) => ({ ...p, id: `${s.id}:${p.key}` })) : [{ id: s.id, name: s.applicantName, email: s.applicantEmail }]).map((p) => ({ id: p.id, submissionId: s.id, reference: s.reference, name: p.name, email: p.email, validEmail: EMAIL.test(p.email), lang: (['en', 'fr', 'ar'].includes(s.lang) ? s.lang : 'en') as Lang,
       status: s.status, callId: s.callId, inBin: !!s.deletedAt, decision: decided.find((d) => d.sub === s.id)?.outcome ?? null, sent: sent.get(p.id) ?? {} }))),
   };
 }
 
 /** The real branded email for one applicant, from text being edited (nothing is queued). */
-export async function composePreview(db: DB, raw: unknown) {
+export async function composePreview(db: DB, cfg: Config, raw: unknown) {
   const b = z.object({ submissionId: z.string().uuid(), member: z.string().max(12).optional(), lang: z.enum(['en', 'fr', 'ar']).optional(), subject: z.string().max(200), body: z.string().max(10000) }).strict().safeParse(raw);
   if (!b.success) throw new AppError(422, 'Choose an application.');
   const [s] = await db.select().from(applySubmissions).where(eq(applySubmissions.id, b.data.submissionId));
@@ -516,8 +548,10 @@ export async function composePreview(db: DB, raw: unknown) {
   const [who] = personsOf(s, new Set([b.data.member ?? '']));
   const vars = varsOf({ ...s, applicantName: who.name }, c);
   const lang = b.data.lang ?? ((['en', 'fr', 'ar'] as const).find((l) => l === s.lang) ?? 'en');
-  const subject = render(b.data.subject, vars, true), body = render(b.data.body, vars);
-  return { to: who.email, lang, subject, ...(await compose(db, { subject, body, lang })), unknown: [...new Set([...unknownVariables(b.data.subject), ...unknownVariables(b.data.body)])] };
+  const subject = render(b.data.subject, vars, true), body = renderBody(b.data.body, vars);
+  // the person's real form link stays out of the preview: opening it would answer in their name
+  const rich = { image: await pictures(db, cfg, body, true), form: () => `${cfg.origin}/checkin/v1/f/their-own-link` };
+  return { to: who.email, lang, subject, ...(await compose(db, { subject, body, lang, rich })), unknown: [...new Set([...unknownVariables(b.data.subject), ...unknownVariables(b.data.body)])] };
 }
 
 /** Sends the edited text to each chosen applicant, one email each, in their language when that version was written.
@@ -538,7 +572,7 @@ export async function composeSend(db: DB, me: Me, raw: unknown) {
   const ids = [...new Set(b.data.submissionIds)];
   const people = peopleOf(ids, b.data.people), count = people ? [...people.values()].reduce((n, x) => n + x.size, 0) : ids.length;
   if (b.data.confirm !== count) throw new AppError(422, `Confirm the number of ${people ? 'people' : 'applicants'} (${count}).`);
-  const key = b.data.key;
+  const key = b.data.key, forms = await checkParts(db, Object.values(vs).map((v) => v!.body));
   return db.transaction(async (tx) => {
     const t2 = tx as unknown as DB;
     const subs = await t2.select().from(applySubmissions).where(inArray(applySubmissions.id, ids));
@@ -552,6 +586,11 @@ export async function composeSend(db: DB, me: Me, raw: unknown) {
     if (outcome) {
       const missing = subs.filter((s) => !decisions.some((d) => d.submissionId === s.id));
       if (missing.length) throw new AppError(409, `“${KEY_LABEL[key!]}” only goes to applicants with that approved decision. Not for: ${missing.slice(0, 10).map((s) => s.reference).join(', ')}${missing.length > 10 ? '…' : ''}.`);
+    }
+    if (forms.length) {
+      if (new Set(subs.map((s) => s.callId)).size > 1) throw new AppError(422, 'A form belongs to one call. Write to one call at a time to add its button.');
+      const who = subs.flatMap((s) => personsOf(s, people?.get(s.id) ?? new Set(['', ...(s.team ?? []).map((m) => m.key)])).filter((p) => EMAIL.test(p.email)).map((p) => `${s.id}:${p.key}`));
+      await checkFormButtons(t2, subs[0].callId, forms, who);
     }
     const before = await sentHistory(t2, ids, !!people);
     const pick = (lang: string) => vs[lang as Lang] ?? vs.en ?? Object.values(vs)[0]!;
@@ -615,12 +654,14 @@ export async function processQueue(db: DB, cfg: Config, now = new Date(), limit 
       // the receipt carries the applicant's private status link (status.ts)
       const [slug] = m.kind === 'receipt' ? await db.select({ slug: applyCalls.slug }).from(applyCalls).where(eq(applyCalls.id, m.callId)) : [];
       // "you are selected" carries the button of the forms sent at that moment (Follow-up tab); a problem there never stops the email
-      const form = m.decisionId ? await inDecisionEmail(db, cfg, m.submissionId, m.memberKey, lang).catch((e) => { console.error('[apply] form button not added', (e as Error).message); return null; }) : null;
-      const msg = await compose(db, { subject: m.subject, body: form ? `${m.body.trimEnd()}\n\n${form.text}` : m.body, lang, ...(form ? { button: form.button } : {}), ...(slug ? { button: { label: STATUS_BUTTON[lang], url: statusUrl(cfg, slug.slug, m.submissionId) } } : {}) });
+      const own = refs(m.body).forms, links = own.length ? await ownFormLinks(db, cfg, m.callId, m.submissionId, m.memberKey, own) : null;
+      const rich = { image: await pictures(db, cfg, m.body), form: (id: string) => links?.url(id) ?? '' };
+      const form = m.decisionId ? await inDecisionEmail(db, cfg, m.submissionId, m.memberKey, lang, own).catch((e) => { console.error('[apply] form button not added', (e as Error).message); return null; }) : null;
+      const msg = await compose(db, { subject: m.subject, body: form ? `${m.body.trimEnd()}\n\n${literal(form.text)}` : m.body, lang, rich, ...(form ? { button: form.button } : {}), ...(slug ? { button: { label: STATUS_BUTTON[lang], url: statusUrl(cfg, slug.slug, m.submissionId) } } : {}) });
       const r = await deliver(cfg, { to: m.toEmail, subject: m.subject, ...msg });
       const at = new Date();
       await db.update(applyMessages).set({ status: 'sent', sentAt: at, providerMessageId: r.messageId.slice(0, 300), lastError: null, updatedAt: at }).where(eq(applyMessages.id, m.id));
-      await form?.sent(at);
+      await links?.sent(at); await form?.sent(at);
       if (m.decisionId) await db.update(applyDecisions).set({ notifiedAt: at }).where(and(eq(applyDecisions.id, m.decisionId), isNull(applyDecisions.notifiedAt)));
       await db.insert(applySubmissionEvents).values({ submissionId: m.submissionId, actorId: m.queuedBy, kind: 'email', toValue: m.kind, body: m.subject, meta: { message: m.id } });
       sent++;
@@ -684,7 +725,7 @@ export async function messageBody(db: DB, id: string) {
   if (!uuid.safeParse(id).success) throw new AppError(404, 'Message not found.');
   const [m] = await db.select().from(applyMessages).where(eq(applyMessages.id, id));
   if (!m) throw new AppError(404, 'Message not found.');
-  return { id: m.id, to: m.toEmail, subject: m.subject, body: m.body, status: m.status, lastError: m.lastError, sentAt: m.sentAt };
+  return { id: m.id, to: m.toEmail, subject: m.subject, body: plain(m.body), status: m.status, lastError: m.lastError, sentAt: m.sentAt };
 }
 
 /** For the dashboard: emails waiting, failed, and whether sending is set up. */

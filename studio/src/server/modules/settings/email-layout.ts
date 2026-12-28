@@ -8,6 +8,7 @@
 // Every message also gets a plain-text version and a preview line. All values are escaped; links must be https:// or mailto:.
 import type { DB } from '../../db/client.ts';
 import { loadRows } from './service.ts';
+import { chunks, formOf, okHref, pieces, plain } from './email-markup.ts';
 import { design as loadDesign, fillVars, DESIGN_DEFAULTS, type Design } from './templates.ts';
 
 type Lang = 'en' | 'fr' | 'ar';
@@ -28,6 +29,8 @@ export type EmailContent = {
   image?: { url: string; alt: string; width: number; caption?: string } | null;
   /** the programme's logo beside AFCD's (an address of ours; `ratio` = height / width) */
   programmeLogo?: { url: string; alt: string; ratio: number } | null;
+  /** the body is written in email-markup.ts: its pictures (null = no longer there) and each person's own form links */
+  rich?: { image: (id: string) => { url: string; width: number } | null; form: (id: string) => string } | null;
   signature?: string;                                      // already filled in; plain text
   lang?: Lang;                                             // html lang; 'ar' is laid out right to left
   unsubscribe?: { url: string; text: string; label: string } | null;   // mailing list: footer line with the person's own link
@@ -97,8 +100,18 @@ function inline(s: string, color = INK, rtl = false) {
   return out + esc(s.slice(last));
 }
 
+/** The same with **bold**, *italic* and [links](https://…). */
+function inlineRich(s: string, color: string, rtl: boolean) {
+  return pieces(s).map((p) => {
+    const t = p.href && okHref(p.href) ? `<a href="${esc(p.href)}" target="_blank" style="color:${color};text-decoration:underline">${esc(p.text)}</a>` : inline(p.text, color, rtl);
+    return `${p.bold ? '<strong>' : ''}${p.italic ? '<em>' : ''}${t}${p.italic ? '</em>' : ''}${p.bold ? '</strong>' : ''}`;
+  }).join('');
+}
+
 // ---------------------------------------------------------------- Reading the plain text
 type Part =
+  | { kind: 'heading'; text: string } | { kind: 'list'; ordered: boolean; start: number; items: string[] }
+  | { kind: 'image'; url: string; width: number; alt: string; href: string } | { kind: 'button'; label: string; url: string }
   | { kind: 'p' | 'greeting' | 'signoff'; lines: string[] }
   | { kind: 'rule' }
   | { kind: 'quote'; attribution: string; lines: string[] };
@@ -140,10 +153,22 @@ export function parseBody(text: string): Part[] {
   return parts;
 }
 
+/** A body with markup → the same parts, with its headings, lists, pictures and buttons where they were written. */
+function parseRich(body: string, rich: NonNullable<EmailContent['rich']>): Part[] {
+  const out: Part[] = [];
+  chunks(body).forEach((c, i) => {
+    if (c.kind === 'text') out.push(...parseBody(c.text).map((p) => (p.kind === 'greeting' && i > 0 ? { ...p, kind: 'p' as const } : p)));
+    else if (c.kind === 'image') { const m = rich.image(c.id); if (m) out.push({ kind: 'image', ...m, alt: c.alt, href: okHref(c.href) ? c.href : '' }); }
+    else if (c.kind === 'button') { const f = formOf(c.target), url = f ? rich.form(f) : safeUrl(c.target); if (url) out.push({ kind: 'button', label: c.label, url }); }
+    else out.push(c);
+  });
+  return out;
+}
+
 /** The inbox preview line when none is given: the first sentence(s) of the text, after the greeting. */
-function autoPreheader(parts: Part[]) {
+function autoPreheader(parts: Part[], rich: boolean) {
   const first = parts.find((p) => p.kind === 'p') as { lines: string[] } | undefined;
-  const s = (first?.lines.join(' ') ?? '').replace(/https:\/\/\S+/g, '').replace(/\s+/g, ' ').trim();
+  const s = (rich ? plain(first?.lines.join(' ') ?? '') : first?.lines.join(' ') ?? '').replace(/https:\/\/\S+/g, '').replace(/\s+/g, ' ').trim();
   if (s.length <= 140) return s;
   const cut = s.slice(0, 140);
   return `${cut.slice(0, Math.max(cut.lastIndexOf(' '), 100))}…`;
@@ -152,12 +177,19 @@ function autoPreheader(parts: Part[]) {
 // ---------------------------------------------------------------- HTML
 const P = (style: string) => `margin:0 0 18px;font-size:16px;line-height:26px;color:${TEXT};${style}`;
 
-function bodyHtml(parts: Part[], start: string, rtl: boolean) {
-  const t = (l: string, color = INK) => inline(l, color, rtl);
+const buttonHtml = (label: string, url: string, font: string, rtl: boolean) => `<table role="presentation" class="e-btnt" cellpadding="0" cellspacing="0" border="0" style="margin:10px 0 28px"><tr><td class="e-btn" align="center" bgcolor="${INK}" style="border-radius:10px;background:${INK};mso-padding-alt:14px 28px"><a href="${esc(url)}" target="_blank" style="display:inline-block;padding:14px 28px;font-family:${font};font-size:15px;font-weight:600;line-height:20px;color:#FFFFFF;text-decoration:none;border-radius:10px">${esc(label)}&nbsp;&nbsp;${rtl ? '&larr;' : '&rarr;'}</a></td></tr></table>`;
+
+function bodyHtml(parts: Part[], start: string, rtl: boolean, rich = false) {
+  const t = (l: string, color = INK) => (rich ? inlineRich(l, color, rtl) : inline(l, color, rtl)), font = rtl ? FONT_AR : FONT;
   return parts.map((p) => {
     switch (p.kind) {
       case 'greeting': return `<p class="e-ink" style="${P(`color:${INK};font-weight:600`)}">${t(p.lines[0])}</p>`;
       case 'signoff': return `<p class="e-tx" style="${P('margin-top:26px')}">${t(p.lines[0])}${p.lines.length > 1 ? `<br><span class="e-ink" style="color:${INK};font-weight:600">${p.lines.slice(1).map((l) => t(l)).join('<br>')}</span>` : ''}</p>`;
+      case 'heading': return `<h2 class="e-ink" style="margin:10px 0 12px;font-family:${font};font-size:20px;line-height:27px;font-weight:700;letter-spacing:${rtl ? '0' : '-0.01em'};color:${INK};text-align:${start}">${t(p.text)}</h2>`;
+      case 'list': { const tag = p.ordered ? 'ol' : 'ul'; return `<${tag}${p.ordered && p.start !== 1 ? ` start="${p.start}"` : ''} class="e-tx" style="${P(`padding:0;padding-${start}:26px`)}">${p.items.map((x) => `<li style="margin:0 0 8px">${x.split('\n').map((l) => t(l)).join('<br>')}</li>`).join('')}</${tag}>`; }
+      case 'image': { const img = `<img src="${esc(p.url)}" width="${p.width}" alt="${esc(p.alt)}" style="display:block;width:100%;max-width:${p.width}px;height:auto;border:0;outline:none;border-radius:12px">`;
+        return `<div style="margin:6px 0 24px">${p.href ? `<a href="${esc(p.href)}" target="_blank" style="text-decoration:none">${img}</a>` : img}</div>`; }
+      case 'button': return buttonHtml(p.label, p.url, font, rtl);
       case 'rule': return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 26px"><tr><td class="e-line" height="1" style="height:1px;line-height:1px;font-size:1px;background:${LINE}">&nbsp;</td></tr></table>`;
       case 'quote': {
         const lines = p.lines.map((l) => (l.trim() ? t(l, MUTED) : '')).join('<br>').replace(/^(<br>)+|(<br>)+$/g, '');
@@ -215,8 +247,8 @@ export function renderEmail(c: EmailContent, b: Brand, d: Design): { html: strin
   const dirAttr = rtl ? ' dir="rtl"' : '';
   const font = rtl ? FONT_AR : FONT;
   const t = (s: string, color = INK) => inline(s, color, rtl);
-  const parts = parseBody(c.body);
-  const preheader = (c.preheader?.trim() || autoPreheader(parts)).slice(0, 150);
+  const parts = c.rich ? parseRich(c.body, c.rich) : parseBody(c.body);
+  const preheader = (c.preheader?.trim() || autoPreheader(parts, !!c.rich)).slice(0, 150);
   const note = noteFor(d.footerNote, lang);
   const social = d.showSocial ? b.social.filter((s) => safeUrl(s.url)) : [];
   const offices = d.showContact ? (b.offices ?? []).filter((o) => o.text.trim()) : [];
@@ -235,7 +267,7 @@ export function renderEmail(c: EmailContent, b: Brand, d: Design): { html: strin
 
   const stripe = `<table role="presentation" dir="ltr" width="100%" cellpadding="0" cellspacing="0" border="0" style="direction:ltr;table-layout:fixed"><tr>${STRIPE.map((col) => `<td height="4" bgcolor="${col}" style="height:4px;line-height:4px;font-size:1px;background:${col}">&nbsp;</td>`).join('')}</tr></table>`;
 
-  const button = btnUrl ? `<table role="presentation" class="e-btnt" cellpadding="0" cellspacing="0" border="0" style="margin:10px 0 28px"><tr><td class="e-btn" align="center" bgcolor="${INK}" style="border-radius:10px;background:${INK};mso-padding-alt:14px 28px"><a href="${esc(btnUrl)}" target="_blank" style="display:inline-block;padding:14px 28px;font-family:${font};font-size:15px;font-weight:600;line-height:20px;color:#FFFFFF;text-decoration:none;border-radius:10px">${esc(c.button!.label)}&nbsp;&nbsp;${rtl ? '&larr;' : '&rarr;'}</a></td></tr></table>` : '';
+  const button = btnUrl ? buttonHtml(c.button!.label, btnUrl, font, rtl) : '';
 
   const imgUrl = c.image ? safeUrl(c.image.url) : '';
   const picture = imgUrl ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 28px"><tr><td align="center" style="padding:16px;background:#FFFFFF;border:1px solid ${LINE};border-radius:12px"><img src="${esc(imgUrl)}" width="${c.image!.width}" height="${c.image!.width}" alt="${esc(c.image!.alt)}" style="display:block;border:0;outline:none;width:${c.image!.width}px;height:${c.image!.width}px">${c.image!.caption ? `<p class="e-mu" style="margin:10px 0 0;font-family:${font};font-size:12px;line-height:16px;color:${MUTED};text-align:center">${esc(c.image!.caption)}</p>` : ''}</td></tr></table>` : '';
@@ -295,12 +327,12 @@ ${preheader ? `<div style="display:none;font-size:1px;line-height:1px;max-height
 <tr><td class="e-pad" align="${start}" style="padding:30px 44px 0">${logo}</td></tr>
 <tr><td class="e-pad" style="padding:34px 44px 8px;font-family:${font};text-align:${start}">
 ${c.heading?.trim() ? `<h1 class="e-ink e-h1" style="margin:0 0 20px;font-family:${font};font-size:24px;line-height:31px;font-weight:700;letter-spacing:${rtl ? '0' : '-0.02em'};color:${INK}">${esc(c.heading.trim())}</h1>` : ''}
-${bodyHtml(parts.filter((p) => p.kind !== 'quote'), start, rtl)}
+${bodyHtml(parts.filter((p) => p.kind !== 'quote'), start, rtl, !!c.rich)}
 ${button}
 ${picture}
 ${details}
 ${signature}
-${bodyHtml(parts.filter((p) => p.kind === 'quote'), start, rtl)}
+${bodyHtml(parts.filter((p) => p.kind === 'quote'), start, rtl, !!c.rich)}
 </td></tr>
 <tr><td style="height:28px;line-height:28px;font-size:1px">&nbsp;</td></tr>
 ${footPanel}
@@ -312,7 +344,7 @@ ${below}
 </td></tr></table></body></html>`;
 
   const text = [
-    c.heading ?? '', c.body.trim(),
+    c.heading ?? '', c.rich ? plain(c.body, c.rich.form) : c.body.trim(),
     btnUrl ? `${c.button!.label}: ${btnUrl}` : '',
     rows.length || c.details?.title ? [c.details?.title ?? '', ...rows.map((r) => (r.label.trim() ? `${r.label.trim()}: ${r.value}` : r.value))].filter(Boolean).join('\n') : '',
     c.signature?.trim() ?? '',
@@ -341,7 +373,7 @@ export async function compose(db: DB, c: EmailContent, vars: Record<string, stri
   const d: Design = { ...d0, footerNote: fillVars(d0.footerNote, vars) };
   const msg: EmailContent = { ...c, signature: c.signature ?? fillVars(d0.signature, vars) };
   if (!d.branded) {
-    const text = [msg.heading ?? '', msg.body.trim(), msg.button && safeUrl(msg.button.url) ? `${msg.button.label}: ${safeUrl(msg.button.url)}` : '',
+    const text = [msg.heading ?? '', msg.rich ? plain(msg.body, msg.rich.form) : msg.body.trim(), msg.button && safeUrl(msg.button.url) ? `${msg.button.label}: ${safeUrl(msg.button.url)}` : '',
       msg.details ? [msg.details.title ?? '', ...msg.details.rows.map((r) => (r.label ? `${r.label}: ${r.value}` : r.value))].filter(Boolean).join('\n') : '', msg.signature ?? '',
       msg.unsubscribe ? `--\n${msg.unsubscribe.text} ${msg.unsubscribe.label}: ${msg.unsubscribe.url}` : ''].filter((x) => x.trim()).join('\n\n');
     return { text };

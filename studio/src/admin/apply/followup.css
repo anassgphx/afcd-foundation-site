@@ -42,6 +42,7 @@
 .fo-kinds input { position: absolute; opacity: 0; } .fo-kinds svg { width: 18px; height: 18px; flex: none; color: var(--k); } .fo-kinds span { display: grid; } .fo-kinds b { font-weight: 550; } .fo-kinds small { color: var(--muted); font-size: var(--fs-sm); }
 .fo-kinds label.on { border-color: var(--k); background: color-mix(in srgb, var(--k) 5%, #fff); } .fo-kinds label:focus-within { box-shadow: var(--focus); }
 .fo-check { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; } .fo-check input { margin-top: 3px; flex: none; } .fo-check b { font-weight: 550; } .fo-check:has(:disabled) { opacity: .6; cursor: default; }
+.modal-b.stack > .seg { overflow: visible; justify-self: start; }   /* a tall email below must not squash it */
 .fo-subject { display: grid; margin: 0; } .fo-subject small { color: var(--muted); font-size: var(--fs-sm); }
 .fo-frame { width: 100%; height: 400px; margin: 0; border: 1px solid var(--line); border-radius: 10px; background: #fff; } pre.fo-frame { padding: 14px; overflow: auto; white-space: pre-wrap; font: inherit; }
 .fo-phone { height: min(620px, 64vh); }

@@ -7,7 +7,7 @@ import sharp from 'sharp';
 import { eq, sql } from 'drizzle-orm';
 import type { DB } from '../../db/client.ts';
 import type { Config } from '../../config.ts';
-import { media, newsletterCampaigns } from '../../db/schema.ts';
+import { applyMessages, media, newsletterCampaigns } from '../../db/schema.ts';
 
 export const IMG_WIDTHS = [160, 208, 320, 416, 510, 1020, 1024] as const;
 export const imgUrl = (cfg: Config, mediaId: string, width: number) => `${cfg.origin}/mail/v1/img/${mediaId}-${snap(width)}.jpg`;
@@ -18,14 +18,24 @@ export async function usedInCampaign(db: DB, mediaId: string) {
   const [r] = await db.select({ id: newsletterCampaigns.id }).from(newsletterCampaigns).where(sql`${newsletterCampaigns.content}::text like ${`%${mediaId}%`}`).limit(1);
   return !!r;
 }
+/** Or by an email to applicants or participants that was queued or sent (settings/email-markup.ts)? */
+async function usedInMessage(db: DB, mediaId: string) {
+  const [r] = await db.select({ id: applyMessages.id }).from(applyMessages).where(sql`${applyMessages.body} like ${`%](img:${mediaId}%`}`).limit(1);
+  return !!r;
+}
 
-/** The JPEG bytes for `<id>-<w>.jpg`, or null (unknown, not used in a campaign, or no file). */
+/** The JPEG bytes for `<id>-<w>.jpg`, or null (unknown, not used in any email, or no file). */
 export async function emailImage(db: DB, cfg: Config, file: string): Promise<Buffer | null> {
   const m = /^([0-9a-f-]{36})-(\d{2,4})\.jpg$/.exec(file);
   if (!m) return null;
   const [mediaId, w] = [m[1], Number(m[2])];
   if (!(IMG_WIDTHS as readonly number[]).includes(w)) return null;
-  if (!(await usedInCampaign(db, mediaId))) return null;
+  if (!(await usedInCampaign(db, mediaId)) && !(await usedInMessage(db, mediaId))) return null;
+  return emailJpeg(db, cfg, mediaId, w);
+}
+
+/** The same bytes without that check, for Studio's own previews. */
+export async function emailJpeg(db: DB, cfg: Config, mediaId: string, w: (typeof IMG_WIDTHS)[number] | number): Promise<Buffer | null> {
   const [row] = await db.select({ key: media.storageKey }).from(media).where(eq(media.id, mediaId));
   if (!row) return null;
   const dir = resolve(cfg.dataDir, 'mail-img');

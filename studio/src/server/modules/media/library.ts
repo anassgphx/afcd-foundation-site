@@ -58,6 +58,12 @@ export async function usage(db: DB, ids: string[]): Promise<Record<string, Use[]
   // photos placed inside a story's text (drafts; the published versions are covered below)
   for (const r of await db.select({ id: t.articles.id, name: t.articles.title, body: t.articles.body }).from(t.articles))
     for (const m of ids.filter((id) => r.body.includes(`media:${id}`))) add(m, { kind: 'Story', title: r.name, href: `/studio/news/${r.id}`, where: 'In the story text', live: false });
+  // pictures in emails to applicants and participants (people open them from our address for as long as they keep the email)
+  const inMail = (body: string) => ids.filter((id) => body.includes(`(img:${id}`));
+  for (const r of await db.selectDistinct({ call: t.applyMessages.callId, body: t.applyMessages.body }).from(t.applyMessages).where(like(t.applyMessages.body, '%](img:%')))
+    for (const m of inMail(r.body)) add(m, { kind: 'Email', title: 'Application email', href: `/studio/apply/calls/${r.call}/participants`, where: 'In an email that was sent', live: true });
+  for (const r of await db.select({ call: t.applyMessageTemplates.callId, v: t.applyMessageTemplates.variants }).from(t.applyMessageTemplates))
+    for (const m of inMail(JSON.stringify(r.v))) add(m, { kind: 'Email', title: 'Email template', href: r.call ? `/studio/apply/calls/${r.call}/emails` : '/studio/apply/messages', where: 'In an email template', live: false });
   // documents that refer to images by id inside JSON: page blocks and homepage fields
   const inJson = (v: unknown) => { const s = JSON.stringify(v ?? null); return ids.filter((id) => s.includes(id)); };
   for (const r of await db.select({ id: t.pages.id, title: t.pages.title, doc: t.pages.doc }).from(t.pages))

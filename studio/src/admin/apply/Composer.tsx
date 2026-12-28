@@ -7,8 +7,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api, post, ApiError } from '../api.ts';
 import { Icon, fmtDate, useToast } from '../ui.tsx';
-import { radioKeys, radioTab, useDialogFocus } from '../focus.ts';
+import { isTopDialog, radioKeys, radioTab, useDialogFocus } from '../focus.ts';
 import { StatusBadge, stageLabel } from './badges.tsx';
+import { EmailEditor, type EmailEditorHandle, type EmailForm } from './EmailEditor.tsx';
+import { chunks, okHref, formOf } from '../../server/modules/settings/email-markup.ts';
 import './composer.css';
 import { OUTCOMES } from '../../server/modules/apply/stages.ts';
 
@@ -16,7 +18,7 @@ type Lang = 'en' | 'fr' | 'ar';
 type Variant = { subject: string; body: string };
 type Tpl = { key: string; label: string; group: string; stage: string | null; variants: Record<Lang, Variant>; source: string };
 type Rcpt = { id: string; submissionId: string; reference: string; name: string; email: string; validEmail: boolean; lang: Lang; status: string; callId: string; inBin: boolean; decision: string | null; sent: Record<string, string> };
-type Ctx = { variables: Record<string, string>; calls: { id: string; reference: string; title: string }[]; sharedTemplates: boolean; templates: Tpl[]; recipients: Rcpt[] };
+type Ctx = { variables: Record<string, string>; calls: { id: string; reference: string; title: string }[]; sharedTemplates: boolean; templates: Tpl[]; recipients: Rcpt[]; pictures: Record<string, string>; forms: EmailForm[] };
 type Preview = { to: string; lang: Lang; subject: string; html?: string; text: string; unknown: string[] };
 
 const LANGS: [Lang, string][] = [['en', 'English'], ['fr', 'Français'], ['ar', 'العربية']];
@@ -38,7 +40,7 @@ const FOR_PEOPLE: [string, string, string[]][] = [
 const OUTCOME: Record<string, string> = { decision_selected: 'selected', decision_waitlisted: 'waitlisted', decision_not_selected: 'not_selected' };
 const OUTCOME_LABEL: Record<string, string> = Object.fromEntries(Object.entries(OUTCOMES).map(([k, d]) => [k, d.label]));
 const EARLY = ['submitted', 'eligibility_review', 'under_evaluation'];
-const PLACEHOLDER = /\[[^\]\n]{2,120}\]/;
+const PLACEHOLDER = /\[[^\]\n]{2,120}\](?!\()/;
 const errText = (e: unknown) => (e instanceof ApiError && e.details?.length ? `${e.message} ${e.details.map((d) => d.message).join(' ')}` : (e as Error).message);
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -68,7 +70,7 @@ export function Composer({ ids, people, initialKey, onClose, onDone }: { ids: st
   const [pv, setPv] = useState<Preview | null>(null); const [pvBusy, setPvBusy] = useState(false);
   const [confirming, setConfirming] = useState(false); const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<null | { queued: number; skippedNoEmail: number; sentBefore: number; skipped: number }>(null);
-  const search = useRef<HTMLInputElement>(null); const subjectRef = useRef<HTMLInputElement>(null); const bodyRef = useRef<HTMLTextAreaElement>(null);
+  const search = useRef<HTMLInputElement>(null); const subjectRef = useRef<HTMLInputElement>(null); const bodyRef = useRef<EmailEditorHandle>(null);
   const lastField = useRef<'subject' | 'body'>('body'); const doneBtn = useRef<HTMLButtonElement>(null); const shell = useRef<HTMLDivElement>(null); useDialogFocus(shell);
 
   // ------------------------------------------------------------ load
@@ -112,6 +114,8 @@ export function Composer({ ids, people, initialKey, onClose, onDone }: { ids: st
     const out: string[] = []; const name = LANGS.find((x) => x[0] === l)![1]; const many = !single && tabs.length > 1;
     if (v!.subject.trim().length < 3) out.push(`Write a subject${many ? ` (${name})` : ''}.`);
     if (v!.body.trim().length < 10) out.push(`Write the message${many ? ` (${name})` : ''}.`);
+    if (v!.body.length > 10000) out.push(`The message is too long${many ? ` (${name})` : ''}.`);
+    const dead = chunks(v!.body).find((c) => c.kind === 'button' && !formOf(c.target) && !okHref(c.target)); if (dead?.kind === 'button') out.push(`Add the link of the button “${dead.label}”${many ? ` (${name})` : ''}.`);
     const hole = `${v!.subject}\n${v!.body}`.match(PLACEHOLDER)?.[0]; if (hole) out.push(`Fill in or remove ${hole}${many ? ` (${name})` : ''}.`);
     return out;
   });
@@ -146,10 +150,7 @@ export function Composer({ ids, people, initialKey, onClose, onDone }: { ids: st
   // focus the message, with any "[fill this in]" text selected so staff type straight over it
   const focusBody = (blank = false) => {
     if (blank) { subjectRef.current?.focus(); return; }
-    const el = bodyRef.current; if (!el) return;
-    el.focus(); const m = el.value.match(PLACEHOLDER);
-    if (m?.index !== undefined) { el.setSelectionRange(m.index, m.index + m[0].length); const line = el.value.slice(0, m.index).split('\n').length; el.scrollTop = Math.max(0, line * 22 - el.clientHeight / 2); }
-    else el.setSelectionRange(0, 0);
+    setTimeout(() => bodyRef.current?.focus(), 0);   // once the editor shows the new text
   };
   const pick = useCallback((k: string) => {
     if (!ctx || k === key) { subjectRef.current?.focus(); return; }
@@ -163,11 +164,11 @@ export function Composer({ ids, people, initialKey, onClose, onDone }: { ids: st
   useEffect(() => { if (focusNext.current) { focusNext.current = false; focusBody(key === BLANK); } }, [key, drafts]);
   const edit = (f: keyof Variant, v: string) => { setDrafts((d) => ({ ...d, [lang]: { ...d[lang], [f]: v } })); setDirty(true); setConfirming(false); };
   const insertVar = (name: string) => {
-    const el = lastField.current === 'subject' ? subjectRef.current : bodyRef.current; const f = lastField.current;
     const token = `{{${name}}}`;
-    if (!el) return;
+    if (lastField.current === 'body') { bodyRef.current?.insert(token); return; }
+    const el = subjectRef.current; if (!el) return;
     const a = el.selectionStart ?? el.value.length, b = el.selectionEnd ?? a;
-    edit(f, el.value.slice(0, a) + token + el.value.slice(b));
+    edit('subject', el.value.slice(0, a) + token + el.value.slice(b));
     setTimeout(() => { el.focus(); el.setSelectionRange(a + token.length, a + token.length); }, 0);
   };
   const reset = () => { if (!tpl) return; setDrafts((d) => ({ ...d, [lang]: { ...tpl.variants[lang] } })); };
@@ -197,11 +198,14 @@ export function Composer({ ids, people, initialKey, onClose, onDone }: { ids: st
   useEffect(() => { setHi(0); }, [q]);
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
+      const at = e.target as HTMLElement | null;
+      if (e.key === 'Escape' && (!isTopDialog(shell.current) || at?.closest?.('.eme-pop'))) return;   // the picture picker or the link box closes first
+      if (!isTopDialog(shell.current)) return;
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (confirming) setConfirming(false); else close(); return; }
       if (done) return;
       if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); void send(); return; }
-      const typing = /INPUT|TEXTAREA|SELECT/.test((e.target as HTMLElement)?.tagName ?? '');
-      if ((e.key === '/' && !typing) || ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k')) { e.preventDefault(); search.current?.focus(); search.current?.select(); }
+      const typing = /INPUT|TEXTAREA|SELECT/.test(at?.tagName ?? '') || !!at?.isContentEditable;
+      if ((e.key === '/' && !typing) || ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k' && !at?.closest?.('.eme'))) { e.preventDefault(); search.current?.focus(); search.current?.select(); }
     };
     window.addEventListener('keydown', k, true); return () => window.removeEventListener('keydown', k, true);
   });
@@ -291,8 +295,8 @@ export function Composer({ ids, people, initialKey, onClose, onDone }: { ids: st
           {single && lang !== single.lang && <div className="ecx-note warn">{single.name || `The ${noun}`} applied in {LANGS.find((x) => x[0] === single.lang)![1]}. This email goes in {LANGS.find((x) => x[0] === lang)![1]}.</div>}
           <label className="ecx-field"><span>Subject</span>
             <input ref={subjectRef} dir={lang === 'ar' ? 'rtl' : 'ltr'} className="input" maxLength={200} value={cur.subject} onFocus={() => { lastField.current = 'subject'; }} onChange={(e) => edit('subject', e.target.value.replace(/[\r\n]/g, ' '))} placeholder="Subject" /></label>
-          <label className="ecx-field ecx-grow"><span>Message</span>
-            <textarea ref={bodyRef} dir={lang === 'ar' ? 'rtl' : 'ltr'} className="textarea" maxLength={10000} value={cur.body} onFocus={() => { lastField.current = 'body'; }} onChange={(e) => edit('body', e.target.value)} placeholder={'Dear {{applicant_name}},\n\n…'} /></label>
+          <div className="ecx-field ecx-grow"><span>Message</span>
+            <EmailEditor handle={bodyRef} name="Message" dir={lang === 'ar' ? 'rtl' : 'ltr'} lang={lang} value={cur.body} pictures={ctx.pictures} forms={ctx.forms} onFocus={() => { lastField.current = 'body'; }} onChange={(v) => edit('body', v)} /></div>
           <div className="ecx-vars" aria-label="Insert a variable"><small>Insert</small>{Object.entries(ctx.variables).map(([k, d]) => <button key={k} type="button" title={d} onMouseDown={(e) => e.preventDefault()} onClick={() => insertVar(k)}>{`{{${k}}}`}</button>)}</div>
           <div className="ecx-warns" aria-live="polite">
             {sentBefore.length > 0 && <div className="ecx-note warn"><Icon n="history" />{single ? `“${tpl!.label}” was already sent to them on ${fmtDate(single.sent[tpl!.key])}. You can send it again.` : `${plural(sentBefore.length, noun)} already received “${tpl!.label}”. They get it again.`}</div>}

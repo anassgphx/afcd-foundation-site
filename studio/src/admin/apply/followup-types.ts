@@ -8,7 +8,7 @@ export const LANGS: [Lang, string][] = [['en', 'English'], ['fr', 'Français'], 
 
 export type Part = { id: string | null; asked: number; answered: number; on: boolean };
 export type FForm = { id: string; kind: Kind; title: L10n; intro: L10n; groups: string[] | null; questions: PFQuestion[]; repeated: PFQuestion[]; pairId: string | null; timing: PFTiming; due: string | null; dateMissing: string | null;
-  auto: boolean; status: 'draft' | 'live' | 'closed'; hideNames: boolean; qrOpen: boolean; roomUrl: string; email: PFEmail; rev: number; asked: number; answered: number; invited: number; sending: number; failed: number; noEmail: number; toInvite: number; toRemind: number; byGroup: Part[] };
+  auto: boolean; status: 'draft' | 'live' | 'closed'; hideNames: boolean; qrOpen: boolean; roomUrl: string; email: PFEmail; rev: number; asked: number; answered: number; invited: number; sending: number; failed: number; noEmail: number; early: string[]; toInvite: number; toRemind: number; byGroup: Part[] };
 export type FPerson = { id: string; name: string; email: string; groupId: string | null; teamMember: boolean; reference: string | null };
 export type Thumb = { url: string; kind: 'logo' | 'image' } | null;
 export type FView = { call: { id: string; reference: string; title: string; timeZone: string; thumb: Thumb }; dates: { startDate: string | null; endDate: string | null }; mailReady: boolean; groups: { id: string; name: string }[]; people: FPerson[]; forms: FForm[] };

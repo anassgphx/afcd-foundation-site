@@ -1,6 +1,7 @@
 // AFCD Apply → Messages (every call's outbox, Studio's default templates) and each call's Emails tab: the outbox (delivery status, retries), sending (decision emails for approved decisions,
 // messages to chosen applicants), email templates with {{variables}}, and the per-call receipt switch. Every send goes
 // through the queue, one email per applicant, after a confirmed count.
+import { EmailEditor } from './EmailEditor.tsx';
 import { useCallback, useEffect, useState } from 'react';
 import { api, del, post, put, ApiError } from '../api.ts';
 import { radioKeys, radioTab } from '../focus.ts';
@@ -261,7 +262,7 @@ const UNF_FIELDS: ['subject' | 'heading' | 'body' | 'button', string, number][] 
 function Templates({ callId, defaultOnly }: { callId: string; defaultOnly?: boolean }) {
   const toast = useToast();
   const [scope, setScope] = useState<'call' | 'default'>(defaultOnly ? 'default' : 'call');
-  const [data, setData] = useState<{ variables: Record<string, string>; templates: Tpl[] } | null>(null); const [edit, setEdit] = useState<Tpl | null>(null); const [busy, setBusy] = useState(false);
+  const [data, setData] = useState<{ variables: Record<string, string>; templates: Tpl[]; pictures: Record<string, string> } | null>(null); const [edit, setEdit] = useState<Tpl | null>(null); const [busy, setBusy] = useState(false);
   const q = scope === 'call' ? `?call=${callId}` : '?call=default';
   const load = useCallback(() => api(`/apply/email-templates${q}`).then(setData), [q]);
   useEffect(() => { load().catch((e) => toast(e.message, true)); }, [load]);
@@ -283,6 +284,6 @@ function Templates({ callId, defaultOnly }: { callId: string; defaultOnly?: bool
             ? <textarea className="textarea" rows={9} maxLength={max} value={edit.variants[l].body} onChange={(e) => setEdit({ ...edit, variants: { ...edit.variants, [l]: { ...edit.variants[l], body: e.target.value } } })} aria-label={`${label} (${l})`} />
             : <input className="input" maxLength={max} value={edit.variants[l][k] ?? ''} onChange={(e) => setEdit({ ...edit, variants: { ...edit.variants, [l]: { ...edit.variants[l], [k]: e.target.value } } })} aria-label={`${label} (${l})`} />}</label>) : <>
           <input className="input" maxLength={200} value={edit.variants[l]?.subject ?? ''} onChange={(e) => setEdit({ ...edit, variants: { ...edit.variants, [l]: { ...edit.variants[l], subject: e.target.value } } })} aria-label={`Subject (${l})`} />
-          <textarea className="textarea" rows={7} maxLength={10000} value={edit.variants[l]?.body ?? ''} onChange={(e) => setEdit({ ...edit, variants: { ...edit.variants, [l]: { ...edit.variants[l], body: e.target.value } } })} aria-label={`Message (${l})`} /></>}</div>)}</div></Modal>}
+          <EmailEditor name={`Message (${l})`} dir={l === 'ar' ? 'rtl' : 'ltr'} lang={l} value={edit.variants[l]?.body ?? ''} pictures={data.pictures} onChange={(v) => setEdit((e) => e && ({ ...e, variants: { ...e.variants, [l]: { ...e.variants[l], body: v } } }))} /></>}</div>)}</div></Modal>}
   </div>;
 }

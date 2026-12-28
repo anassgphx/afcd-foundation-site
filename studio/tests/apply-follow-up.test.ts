@@ -50,6 +50,41 @@ describe('apply: participant follow-up', () => {
     return { status: r.status, text: await r.text(), csp: r.headers.get('content-security-policy'), robots: r.headers.get('x-robots-tag') }; };
   const answerAll = async (fid: string, i: number, vals: (q: any) => string) => { const f = await formOf(fid); return page(`/checkin/v1/f/${await token(i)}/${fid}`, [...f.repeated, ...f.questions].map((q: any) => [`q_${q.id}`, vals(q)] as [string, string])); };
 
+  it('an email staff write: a button with each person’s own form link, a picture, and what is refused', async () => {
+    const subs = await h!.db.select().from(applySubmissions), sub = (i: number) => subs.find((s) => s.applicantEmail === `p${i}@example.org`)!.id;
+    const [fid] = await add('session'), [pic] = await h!.db.insert(media).values({ originalName: 'p.png', storageKey: 'applymailimg', mime: 'image/png', width: 1200, height: 800, bytes: 1, alt: 'The venue' }).returning();
+    mkdirSync(h!.cfg.mediaDir, { recursive: true }); await sharp({ create: { width: 1200, height: 800, channels: 3, background: '#0a785a' } }).png().toFile(join(h!.cfg.mediaDir, 'applymailimg.orig.png'));
+    const body = `Dear {{applicant_name}},\n\n![The venue](img:${pic.id})\n\n[button: Fill in the form](form:${fid})`;
+    const write = (is: number[], text = body) => mgr.post('/apply/messages/compose/send', { key: null, submissionIds: is.map(sub), people: is.map((i) => `${sub(i)}:`), variants: { en: { subject: 'Your form', body: text } }, confirm: is.length });
+    expect((await write([1])).body.error ?? JSON.stringify((await write([1])).body)).toContain('Turn on the form');          // off
+    await on(fid); await view();
+    const ctx = (await mgr.post('/apply/messages/compose/context', { submissionIds: [sub(1)] })).body; expect(ctx.forms).toMatchObject([{ id: fid, on: true }]);
+    const img = `/mail/v1/img/${pic.id}-1024.jpg`; expect((await h!.app.request(img)).status).toBe(404);                      // not in any email yet
+    const pv = (await mgr.post('/apply/messages/compose/preview', { submissionId: sub(1), lang: 'en', subject: 'x', body })).body;
+    expect(pv.html).toContain('data:image/jpeg;base64,'); expect(pv.html).toContain('their-own-link'); expect(pv.html).not.toContain(await token(1));
+    expect((await write([1, 2])).body).toMatchObject({ queued: 2 });
+    expect(JSON.stringify(await h!.db.select().from(applyMessages))).not.toContain(await token(1));                          // the message keeps no personal link
+    await processQueue(h!.db, live()); expect(sent).toHaveLength(2);
+    for (const i of [1, 2]) { const m = sent.find((x) => x.to === `p${i}@example.org`)!; expect(m.html).toContain(`/checkin/v1/f/${await token(i)}/${fid}`); expect(m.html).not.toContain(await token(3 - i)); expect(m.html).toContain(`https://studio.example.org${img}`); expect(m.text).toContain(`Fill in the form: https://studio.example.org/checkin/v1/f/${await token(i)}/${fid}`); }
+    expect((await h!.app.request(img)).status).toBe(200);
+    expect(await formOf(fid)).toMatchObject({ invited: 2, toInvite: 1 });                                                    // Follow-up counts them, and does not send twice
+    const [msg] = await h!.db.select().from(applyMessages); expect((await mgr.get(`/apply/messages/${msg.id}`)).body.body).toContain('Fill in the form: their own form');
+    // a group that is not asked, a dead link, a picture that is gone
+    const g = (await mgr.post(`${base()}/groups`, {})).body; await save(fid, { groups: [g.id] }); expect((await write([3])).status).toBe(409);
+    expect((await write([3], 'Hello there. [Map](http://x.org)')).status).toBe(422); expect((await write([3], `Hello there.\n\n![x](img:${fid})`)).status).toBe(409);
+    expect((await mgr.put('/apply/email-templates/participant_info?call=default', { variants: { en: { subject: 'Info', body } }, rev: 0 })).status).toBe(422);
+    // the form is turned off while the email waits: it is not sent with a dead button
+    await save(fid, { groups: null }); await write([3]); await on(fid, 'closed'); await processQueue(h!.db, live()); expect(sent).toHaveLength(2);
+    expect((await h!.db.select().from(applyMessages).where(eq(applyMessages.toEmail, 'p3@example.org')))[0].lastError).toContain('a form in this email is off');
+  });
+
+  it('says who would learn they are selected from the form itself', async () => {
+    const [fid] = await add('session'); await on(fid); expect((await formOf(fid)).early).toHaveLength(3);
+    const [s] = await h!.db.select().from(applySubmissions).where(eq(applySubmissions.applicantEmail, 'p2@example.org'));
+    await h!.db.insert(applyDecisions).values({ submissionId: s.id, callId: id, outcome: 'selected', reason: 'Strong', status: 'approved', proposedBy: uid, decidedBy: uid, decidedAt: new Date(), notifiedAt: new Date() } as never);
+    expect((await formOf(fid)).early).toHaveLength(2);
+  });
+
   it('groups: add, rename, copy, split, move, delete and undo, and nobody is lost', async () => {
     const a = (await mgr.post(`${base()}/groups`, {})).body, b = (await mgr.post(`${base()}/groups`, {})).body;
     expect([a.name, b.name]).toEqual(['Group A', 'Group B']);

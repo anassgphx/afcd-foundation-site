@@ -340,12 +340,15 @@ function seoTags(file, meta) {
 }
 
 // Real last-modified dates from git history of each page source (falls back to today).
-function lastmod(file) {
-  try {
-    const d = execSync(`git log -1 --format=%cs -- "src/pages/${file}"`, { encoding: 'utf8' }).trim();
-    return d || new Date().toISOString().slice(0, 10);
-  } catch { return new Date().toISOString().slice(0, 10); }
-}
+// One git call for all pages (one each took most of the build): newest first, so the first date seen for a page counts.
+const LASTMOD = new Map();
+try {
+  let day = '';
+  for (const l of execSync('git log --format=:%cs --name-only --relative -- src/pages', { encoding: 'utf8', maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'ignore'] }).split('\n')) {
+    if (l.startsWith(':')) day = l.slice(1); else if (l && !LASTMOD.has(l)) LASTMOD.set(l, day);
+  }
+} catch { /* no git here (the server): every page gets today's date */ }
+const lastmod = (file) => LASTMOD.get(`src/pages/${file}`) ?? new Date().toISOString().slice(0, 10);
 
 const sitemap = [];
 // Studio previews render into a separate folder: PAGES_DIR (sources) and OUT_DIR (output). Defaults build the live site.
@@ -356,13 +359,19 @@ const pages = readdirSync(PAGES_DIR).filter((f) => f.endsWith('.html'));
 const WITH_LANGS = existsSync(join(OUT_DIR, 'assets', 'main.js')) && process.env.SKIP_LANGS !== '1';
 const LANGS = WITH_LANGS ? activeLangs(SRC, PRODUCTION) : [];
 const noindexFiles = new Set();
-const COMMUNITY = { open: COMMUNITY_OPEN, pillars: pillarStems('.') };
+// a community space about a programme or project page (its "about:" line): that page's invitation opens the space
+const SPACES = Object.fromEntries(pages.filter((f) => /^community-space-/.test(f)).flatMap((f) => { const { about } = parse(f).meta; return about ? [[about, f]] : []; }));
+const COMMUNITY = { open: COMMUNITY_OPEN, pillars: pillarStems('.'), spaces: SPACES };
+// ONLY_PAGES=a.html,b.html (Studio, when only community pages changed): writes these pages and leaves the others as they
+// are. The sitemap and the build stamp still cover the whole site.
+const ONLY = process.env.ONLY_PAGES === undefined ? null : new Set(process.env.ONLY_PAGES.split(',').filter(Boolean));
 for (const file of pages) {
   const { meta: meta0, body } = parse(file);
   const meta = applySeo(file, meta0);
   if (!NAV.includes(meta.active)) throw new Error(`${file}: unknown active "${meta.active}"`);
   if (meta.noindex !== 'true') sitemap.push(`  <url><loc>${pageUrl(file)}</loc><lastmod>${lastmod(file)}</lastmod></url>`);
   else noindexFiles.add(file);
+  if (ONLY && !ONLY.has(file)) continue;
   const html = [
     head.replace('{{title}}', meta.title).replace('{{description}}', escapeAttr(meta.description)).replace('</head>', seoTags(file, meta) + '\n' + (announceOn(file) ? ANNOUNCE_HEAD : '') + '</head>').trimEnd(),
     '<body class="font-sans">',
@@ -388,7 +397,7 @@ for (const file of pages) {
   console.log('built', file);
 }
 if (LANGS.length) {
-  const r = buildLanguages({ src: SRC, outDir: OUT_DIR, files: pages, site: SITE, production: PRODUCTION, lastmod, noindexFiles });
+  const r = buildLanguages({ src: SRC, outDir: OUT_DIR, files: pages, site: SITE, production: PRODUCTION, lastmod, noindexFiles, only: ONLY });
   sitemap.push(...r.sitemap);
 }
 
@@ -397,7 +406,7 @@ if (LANGS.length) {
 if (PRODUCTION && OUT_DIR === '.') {
   const pillars = pillarStems('.');
   for (const dir of ['', ...LANGS]) {
-    for (const f of readdirSync(join(OUT_DIR, dir)).filter((x) => /^[a-z0-9][a-z0-9-]*\.html$/.test(x))) {
+    for (const f of readdirSync(join(OUT_DIR, dir)).filter((x) => /^[a-z0-9][a-z0-9-]*\.html$/.test(x) && (!ONLY || ONLY.has(x)))) {
       const p = join(OUT_DIR, dir, f);
       writeFileSync(p, prettifyHtml(readFileSync(p, 'utf8'), { file: f, lang: dir, site: SITE, pillars }));
     }

@@ -5,18 +5,19 @@
 // Only hashes of tokens and codes are stored. Asking for a code always gets the same answer, so nobody can find out who
 // has an account or who is blocked. Separate from staff accounts and from the mailing list.
 import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
-import { and, count, eq, gt, gte, inArray, isNull, lt, sql } from 'drizzle-orm';
+import { and, count, eq, gt, gte, inArray, isNotNull, isNull, lt, ne, sql } from 'drizzle-orm';
+import { HTTPException } from 'hono/http-exception';
 import { z } from 'zod';
 import type { DB } from '../../db/client.ts';
 import type { Config } from '../../config.ts';
-import { communityCodes, communityMembers, communityPosts, communitySessions, communityVotes } from '../../db/schema.ts';
+import { communityCodes, communityFollows, communityMembers, communityPosts, communitySessions, communityVotes } from '../../db/schema.ts';
 import { AppError } from '../../http.ts';
 import { audit } from '../../audit.ts';
 import { hashIp, ipSalt } from '../forms/service.ts';
 import { deliver, mailSettings } from '../inbox/mail.ts';
 import { compose } from '../settings/email-layout.ts';
 import { loadRows } from '../settings/service.ts';
-import { EMAIL, accountsOn, mustBeOpen, oneLine, parse, peppered, sha } from './shared.ts';
+import { EMAIL, accountsOn, followOn, mustBeOpen, oneLine, parse, peppered, sha } from './shared.ts';
 
 const M = communityMembers, C = communityCodes, SS = communitySessions, MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 export type Member = typeof M.$inferSelect;
@@ -67,7 +68,7 @@ const joinSchema = z.object({
 }).strict();
 export async function requestCode(db: DB, cfg: Config, raw: unknown, ip: string | null, now = new Date()) {
   await mustBeOpen(db);
-  if (!await accountsUsed(db)) throw new AppError(409, 'Accounts are not needed any more. Reload the page.');
+  if (!await accountsUsed(db) && !await followOn(db)) throw new AppError(409, 'Accounts are not needed any more. Reload the page.');
   const d = parse(joinSchema, raw), ipHash = hashIp(ip, ipSalt(cfg));
   const id = crypto.randomUUID();
   if (d.website) return { id };   // a bot filled the hidden field: same answer, no email
@@ -116,17 +117,45 @@ async function takeOver(db: DB, from: Member, to: Member) {
     await tx.delete(M).where(eq(M.id, from.id));
   });
 }
-export const shown = (m: Member) => ({ name: m.name, account: !!m.email, notify: m.notify });
+export const shown = (m: Member) => ({ name: m.name, account: !!m.email, notify: m.notify, weekly: m.weekly });
 export async function signOut(db: DB, header: string | undefined) { const t = bearer(header); if (t) await db.delete(SS).where(eq(SS.tokenHash, sha(t))); return { ok: true }; }
 export async function setNotify(db: DB, m: Member, raw: unknown) {
-  const { notify } = parse(z.object({ notify: z.boolean() }).strict(), raw);
+  const d = parse(z.object({ notify: z.boolean().optional(), weekly: z.boolean().optional() }).strict(), raw), set = { notify: d.notify ?? m.notify, weekly: d.weekly ?? m.weekly };
   if (!m.email) throw new AppError(409, 'Only accounts get emails.');
-  await db.update(M).set({ notify }).where(eq(M.id, m.id)); return { ...shown(m), notify };
+  await db.update(M).set({ ...set, ...(set.weekly && !m.weekly ? { weeklyAt: new Date() } : {}) }).where(eq(M.id, m.id)); return { ...shown(m), ...set };
 }
 export async function stopEmails(db: DB, token: string) {
-  const [m] = await db.update(M).set({ notify: false }).where(eq(M.mailToken, token)).returning({ id: M.id }); return !!m;
+  const [m] = await db.update(M).set({ notify: false, weekly: false }).where(eq(M.mailToken, token)).returning({ id: M.id }); return !!m;
 }
 export const knownMailToken = async (db: DB, token: string) => !!(await db.select({ id: M.id }).from(M).where(eq(M.mailToken, token)))[0];
+
+// ---------------------------------------------------------------- Following, for people with an account
+const F = communityFollows, MOST = 200;
+export type FollowKind = 'discussion' | 'topic' | 'space';
+/** The topic "all": everything new in the community. */
+export const EVERYTHING = 'all';
+export const follows = async (db: DB, m: Member) => (await db.select({ kind: F.kind, target: F.target }).from(F).where(eq(F.memberId, m.id)).limit(MOST)).map((f) => `${f.kind}:${f.target}`);
+/** A discussion: an email when someone replies. A topic or a space: its new discussions in the weekly summary. */
+export async function follow(db: DB, m: Member, raw: unknown, there: (kind: FollowKind, target: string) => Promise<boolean>) {
+  const { kind, target, on } = parse(z.object({ kind: z.enum(['discussion', 'topic', 'space']), target: z.string().min(1).max(40), on: z.boolean() }).strict(), raw);
+  if (!m.email) throw new HTTPException(401, { message: 'Please join first.' });
+  if (!on) await db.delete(F).where(and(eq(F.memberId, m.id), eq(F.kind, kind), eq(F.target, target)));
+  else {
+    if (!await followOn(db)) throw new AppError(409, 'Following by email is not available right now.');
+    if (!await there(kind, target)) throw new AppError(404, 'This is no longer online.');
+    if ((await follows(db, m)).length >= MOST) throw new AppError(409, 'You already follow a lot. Stop following something first.');
+    await db.insert(F).values({ memberId: m.id, kind, target }).onConflictDoNothing();
+    // asking for these emails turns them on again
+    await db.update(M).set(kind === 'discussion' ? { notify: true } : m.weekly ? { weekly: true } : { weekly: true, weeklyAt: new Date() }).where(eq(M.id, m.id));
+  }
+  return { on, follows: await follows(db, m) };
+}
+/** A reply went online: the discussion's followers get an email soon (alerts.ts), not its author (who has their own email) nor who wrote it. */
+export async function tellFollowers(db: DB, d: { id: string; memberId: string | null }, by: string | null, at: Date) {
+  await db.update(F).set({ dueAt: at }).where(and(eq(F.kind, 'discussion'), eq(F.target, d.id), isNull(F.dueAt), by ? ne(F.memberId, by) : undefined, d.memberId ? ne(F.memberId, d.memberId) : undefined));
+}
+/** Is anyone trusted: do some posts appear before the team reads them? The website says so. */
+export const anyTrusted = async (db: DB) => !!(await db.select({ id: M.id }).from(M).where(and(isNotNull(M.trustedAt), isNull(M.blockedAt))).limit(1))[0];
 
 /** Forgetting someone: their name, email, votes and unpublished posts are deleted; what is online stays without the name. */
 export async function removeMember(db: DB, id: string) {

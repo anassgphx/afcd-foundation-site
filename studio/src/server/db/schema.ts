@@ -1595,6 +1595,9 @@ export const communityMembers = pgTable('community_members', {
   tokenHash: text('token_hash').unique(),                  // without an account only
   notify: boolean('notify').notNull().default(true),       // accounts only: emails about replies and their posts
   mailToken: text('mail_token').unique(),                  // accounts only: the "stop these emails" link
+  weekly: boolean('weekly').notNull().default(false),      // accounts only: the weekly summary
+  weeklyAt: timestamp('weekly_at', { withTimezone: true }),   // the last summary (or when they asked for it): what is new since then comes next
+  trustedAt: timestamp('trusted_at', { withTimezone: true }), // accounts only: chosen by the team, posts appear at once and are checked afterwards
   blockedAt: timestamp('blocked_at', { withTimezone: true }),
   consentAt: timestamp('consent_at', { withTimezone: true }),   // age and rules
   ipHash: text('ip_hash'),                                 // salted hash, for rate limiting only
@@ -1620,6 +1623,30 @@ export const communitySessions = pgTable('community_sessions', {
   createdAt: createdAt(),
 }, (t) => [index('community_sessions_member_idx').on(t.memberId)]);
 
+/** Topics of the discussions, edited by the team. "general" always stays: posts without another topic use it. */
+export const communityTopics = pgTable('community_topics', {
+  key: text('key').primaryKey(),                           // never changes: posts keep it
+  label: text('label').notNull(),
+  labelFr: text('label_fr').notNull().default(''),
+  labelAr: text('label_ar').notNull().default(''),
+  sort: integer('sort').notNull().default(0),
+  active: boolean('active').notNull().default(true),       // false: not offered for new posts, older ones keep it
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+/** A space of its own for one programme, project or event: community-<slug>.html. */
+export const communitySpaces = pgTable('community_spaces', {
+  id: id(),
+  slug: text('slug').notNull().unique(),                   // never changes
+  title: text('title').notNull(),
+  intro: text('intro').notNull().default(''),
+  link: text('link').notNull().default(''),                // the page about it on the website, such as project-x.html
+  sort: integer('sort').notNull().default(0),
+  active: boolean('active').notNull().default(true),       // false: no page; its discussions stay in the main list
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
 export type CommunityStatus = 'waiting' | 'published' | 'refused' | 'removed';
 /** A discussion (parentId null) or a reply to one. */
 export const communityPosts = pgTable('community_posts', {
@@ -1631,12 +1658,15 @@ export const communityPosts = pgTable('community_posts', {
   name: text('name').notNull().default(''),                // shown name; empty for the team and for people who removed their details
   kind: text('kind').$type<'question' | 'idea' | 'experience'>().notNull().default('question'),   // discussions only
   topic: text('topic').notNull().default('general'),       // discussions only
+  spaceId: uuid('space_id').references(() => communitySpaces.id, { onDelete: 'set null' }),   // discussions only
   title: text('title').notNull().default(''),              // discussions only
   slug: text('slug').unique(),                             // discussions only: community-<slug>.html, never changes
   body: text('body').notNull(),
   original: text('original').notNull().default(''),        // what the person wrote, when the team corrected it
   status: text('status').$type<CommunityStatus>().notNull().default('waiting'),
   spam: boolean('spam').notNull().default(false),
+  checkAfter: boolean('check_after').notNull().default(false),   // from a trusted person: online, not checked yet
+  search: text('search'),                                  // its words, folded for the search (modules/community/search.ts); null: not done yet
   hold: text('hold'),                                      // why it waits: check | links | contact_details | bot | blocked | manual
   pinned: boolean('pinned').notNull().default(false),
   closed: boolean('closed').notNull().default(false),
@@ -1652,7 +1682,17 @@ export const communityPosts = pgTable('community_posts', {
   ipHash: text('ip_hash'),                                 // salted hash, for rate limiting only
   createdAt: createdAt(),
   updatedAt: updatedAt(),
-}, (t) => [index('community_posts_status_idx').on(t.status, t.spam, t.createdAt), index('community_posts_parent_idx').on(t.parentId, t.status), index('community_posts_member_idx').on(t.memberId, t.createdAt)]);
+}, (t) => [index('community_posts_status_idx').on(t.status, t.spam, t.createdAt), index('community_posts_parent_idx').on(t.parentId, t.status), index('community_posts_member_idx').on(t.memberId, t.createdAt),
+  index('community_posts_space_idx').on(t.spaceId), index('community_posts_search_idx').using('gin', sql`array_to_tsvector(string_to_array(${t.search}, ' '))`)]);
+/** What people with an account follow: a discussion (email when someone replies), a topic or a space (in the weekly summary). */
+export const communityFollows = pgTable('community_follows', {
+  memberId: uuid('member_id').notNull().references(() => communityMembers.id, { onDelete: 'cascade' }),
+  kind: text('kind').$type<'discussion' | 'topic' | 'space'>().notNull(),
+  target: text('target').notNull(),                        // a post id, a topic key or a space id
+  dueAt: timestamp('due_at', { withTimezone: true }),      // discussions only: a reply they have not been told about, since when
+  mailedAt: timestamp('mailed_at', { withTimezone: true }),
+  createdAt: createdAt(),
+}, (t) => [primaryKey({ columns: [t.memberId, t.kind, t.target] }), index('community_follows_target_idx').on(t.kind, t.target), index('community_follows_due_idx').on(t.dueAt)]);
 /** Answers the team keeps ready for questions that come back. */
 export const communitySavedReplies = pgTable('community_saved_replies', {
   id: id(),

@@ -7,6 +7,7 @@
 .cy-btns { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .cy-bar { flex-wrap: wrap; margin-bottom: 14px; }
 .cy-bar .search { flex: 1 1 200px; min-width: 0; max-width: 320px; }
+.cy-bar .search .input { width: 100%; }
 .cy-tabs { max-width: 100%; overflow-x: auto; }
 .cy-tabs button { flex: none; white-space: nowrap; }
 .cy-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
@@ -71,4 +72,11 @@
 .cy-saved li { display: grid; gap: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; }
 .cy-saved p { margin: 4px 0 0; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .cy-account { min-width: 0; max-width: 100%; }
-@media (max-width: 640px) { .cy-bulk .cy-pick { flex: 1 0 100%; } .cy-whose { width: 100%; } .cy-bar .search .input { width: 100%; } }
+@media (max-width: 640px) { .cy-bulk .cy-pick { flex: 1 0 100%; } .cy-whose { width: 100%; } }
+.pill.cy-ok { background: var(--ok-bg); color: var(--ok); }
+.cy-more { display: flex; align-items: center; justify-content: center; gap: 14px; margin-top: 14px; }
+.cy-places li { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.cy-places p { display: block; }
+.cy-form h3 { margin: 0; font-size: 15px; font-weight: 600; }
+.cy-form section + section { margin-top: 14px; padding-top: 18px; border-top: 1px solid var(--line); }
+@media (max-width: 640px) { .cy-places li { grid-template-columns: minmax(0, 1fr); } }

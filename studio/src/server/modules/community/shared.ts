@@ -9,9 +9,6 @@ import { formSettings } from '../../db/schema.ts';
 import { AppError } from '../../http.ts';
 import { ipSalt } from '../forms/service.ts';
 
-export const TOPIC_KEYS = ['programmes', 'volunteering', 'ideas', 'civic', 'general'] as const;
-export type Topic = (typeof TOPIC_KEYS)[number];
-export const TOPIC_LABEL: Record<Topic, string> = { programmes: 'Programmes', volunteering: 'Volunteering', ideas: 'Ideas', civic: 'Civil society', general: 'General' };
 export const KIND_KEYS = ['question', 'idea', 'experience'] as const;
 export type Kind = (typeof KIND_KEYS)[number];
 export const KIND_LABEL: Record<Kind, string> = { question: 'Question', idea: 'Idea', experience: 'Experience' };
@@ -25,7 +22,7 @@ export const text = (min: number, max: number, short: string, long: string) => z
 export const oneLine = (min: number, max: number, short: string, long: string) => z.string().transform((v) => strip(v).replace(/\s+/g, ' ').trim()).pipe(z.string().min(min, short).max(max, long));
 export const EMAIL = /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[a-z]{2,}$/i;
 export const fields = {
-  kind: z.enum(KIND_KEYS, { message: 'Choose what it is.' }), topic: z.enum(TOPIC_KEYS, { message: 'Choose a topic.' }),
+  kind: z.enum(KIND_KEYS, { message: 'Choose what it is.' }), topic: z.string().regex(/^[a-z0-9-]{1,40}$/, 'Choose a topic.'), space: z.string().uuid('Choose a space.').nullable().optional().default(null),
   title: oneLine(12, 140, 'Write a title of at least 12 characters.', 'Keep the title under 140 characters.'),
   body: text(10, 2000, 'Write a little more, so others can understand you.', 'Keep it under 2,000 characters.'),
   reply: text(2, 2000, 'Write a reply first.', 'Keep it under 2,000 characters.'),
@@ -54,4 +51,9 @@ export async function mustBeOpen(db: DB) {
 export const ACCOUNTS_KEY = 'community_accounts';
 export async function accountsOn(db: DB) {
   const [s] = await db.select({ on: formSettings.enabled }).from(formSettings).where(eq(formSettings.key, ACCOUNTS_KEY)); return !!s?.on;
+}
+/** Can people follow by email (discussions, topics, spaces, the weekly summary)? Off until the team turns it on. */
+export const FOLLOW_KEY = 'community_follow';
+export async function followOn(db: DB) {
+  const [s] = await db.select({ on: formSettings.enabled }).from(formSettings).where(eq(formSettings.key, FOLLOW_KEY)); return !!s?.on;
 }

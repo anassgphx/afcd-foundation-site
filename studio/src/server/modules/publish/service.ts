@@ -56,7 +56,7 @@ import * as TR from '../translations/service.ts';
 import * as MENU from '../menus/service.ts';
 import * as SET from '../settings/service.ts';
 import { applyPagesStale, writeApplyPages } from '../apply/publish.ts';
-import { communityPagesStale, writeCommunityPages } from '../community/render.ts';
+import { staleCommunity, writeCommunityPages } from '../community/render.ts';
 import { teamMembers, teamMemberRevisions, teamLayoutRevisions } from '../../db/schema.ts';
 import { liveMembers, teamEntries, type TeamOverride } from '../team/render.ts';
 import { addLayoutRevision, liveLayout, workingLayout, type LayoutSnapshot, type MemberSnapshot } from '../team/service.ts';
@@ -64,11 +64,12 @@ import { addLayoutRevision, liveLayout, workingLayout, type LayoutSnapshot, type
 const run = promisify(execFile);
 const MEDIA_FILE = /^[0-9a-f]{24}-\d+\.webp$/;
 
-export type BuildRunner = (cfg: Config, mode: { kind: 'live' } | { kind: 'preview'; dataFile: string; pagesDir: string; outDir: string; only?: 'pages'; newsFile?: string; partnersFile?: string; eventsFile?: string; fieldsFile?: string; pillarsFile?: string; aboutFile?: string; teamFile?: string }) => Promise<string>;
+export type BuildRunner = (cfg: Config, mode: { kind: 'live'; /** only these pages (community*.html); the others stay as built */ files?: string[] } | { kind: 'preview'; dataFile: string; pagesDir: string; outDir: string; only?: 'pages'; newsFile?: string; partnersFile?: string; eventsFile?: string; fieldsFile?: string; pillarsFile?: string; aboutFile?: string; teamFile?: string }) => Promise<string>;
 
 /** Default runner: the real generator and build. Tests inject a fake. */
 export const realRunner: BuildRunner = async (cfg, mode) => {
   const opts = { cwd: cfg.siteRoot, timeout: 180_000, maxBuffer: 10 * 1024 * 1024 };
+  if (mode.kind === 'live' && mode.files) return (await run('node', ['build.mjs'], { ...opts, env: { ...process.env, ONLY_PAGES: mode.files.join(',') } })).stdout;
   if (mode.kind === 'live') {
     const a = await run('python3', ['-I', 'src/content.py'], { ...opts, env: { ...process.env } });
     const b = await run('npm', ['run', 'build'], { ...opts, env: { ...process.env } });
@@ -479,7 +480,7 @@ export class Publisher {
     this.copyDocuments(pub.docs, resolve(this.cfg.siteRoot, PUBLIC_DOC_DIR), true);
     // AFCD Apply call pages (modules/apply/publish.ts); like publications, removed pages also leave fr/ and ar/
     const applyMedia = await writeApplyPages(this.db, this.cfg, resolve(this.cfg.siteRoot, 'src/pages'), [this.cfg.siteRoot, ...TR.LANGS.map((l) => resolve(this.cfg.siteRoot, l))]);
-    await writeCommunityPages(this.db, this.cfg, resolve(this.cfg.siteRoot, 'src/pages'), [this.cfg.siteRoot, resolve(this.cfg.siteRoot, 'fr'), resolve(this.cfg.siteRoot, 'ar')]);   // community*.html (modules/community)
+    await this.writeCommunity();
     const newsMedia = await this.writeNews(this.newsFile, resolve(this.cfg.siteRoot, 'src/pages'), await this.liveArticles(o.article), o.project);
     const live = await this.livePages(o.page);
     const ctx = await buildCtx(this.db, live.map((x) => x.snap.doc), { projectOverride: o.project, pending });
@@ -493,6 +494,9 @@ export class Publisher {
     await this.copyMedia([...entries.flatMap((e) => e.media ?? []), ...live.flatMap((x) => docMediaIds(x.snap.doc)), ...newsMedia, ...partnerMedia, ...pillarMedia, ...aboutMedia, ...teamMedia, ...eventMedia, ...oppMedia, ...applyMedia, ...pub.mediaIds, ...seoMedia, ...homeMedia, ...settingsMedia], resolve(this.cfg.siteRoot, 'assets/media'), true);
     return { entries, live };
   }
+
+  /** community*.html (modules/community); pages that should be gone also leave fr/ and ar/ */
+  private writeCommunity() { return writeCommunityPages(this.db, this.cfg, resolve(this.cfg.siteRoot, 'src/pages'), [this.cfg.siteRoot, ...TR.LANGS.map((l) => resolve(this.cfg.siteRoot, l))]); }
 
   private async copyMedia(mediaIds: string[], destDir: string, prune: boolean) {
     const ids = [...new Set(mediaIds)];
@@ -1380,11 +1384,17 @@ export class Publisher {
   }
 
   // ---------------------------------------------------------------- AFCD Community (modules/community)
-  /** Rebuilds the site when a community page is missing, out of date or should be gone. Called after the team's changes
-   *  and every minute; cheap when nothing changed. */
+  /** Builds the community pages that are missing, out of date or should be gone; the whole site only when other pages
+   *  change with them (the community opens or leaves). Called after the team's changes and every minute; cheap when
+   *  nothing changed. */
   async refreshCommunityPages() {
-    if (!(await communityPagesStale(this.db, this.cfg))) return false;
-    await this.locked(async () => { const log: string[] = []; await this.rebuildFromDb(log); });
+    if (!(await staleCommunity(this.db, this.cfg))) return false;
+    const built = await this.locked(async () => {
+      const s = await staleCommunity(this.db, this.cfg); if (!s) return false;   // another build in the meantime did it
+      if (!s.whole) try { await this.writeCommunity(); await this.runner(this.cfg, { kind: 'live', files: s.files }); return true; } catch (e) { console.error('[community] building the changed pages failed, building the whole site', (e as Error)?.message ?? e); }
+      await this.rebuildFromDb([]); return true;
+    });
+    if (!built) return false;
     await audit(this.db, null, 'community.pages_refresh', { type: 'community' }, 'Rebuilt the website: the AFCD Community changed');
     return true;
   }

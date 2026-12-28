@@ -5,3 +5,4 @@ export const CALL_PAGE_STRINGS: Record<'fr' | 'ar', Record<string, string>>;
 export const TOPBAR_STRINGS: Record<'fr' | 'ar', Record<string, string>>;
 export const COMMUNITY_LINK_STRINGS: Record<'fr' | 'ar', Record<string, string>>;
 export const COMMUNITY_STRINGS: Record<'fr' | 'ar', Record<string, string>>;
+export function ownWords(html: string, lang: 'fr' | 'ar'): string;

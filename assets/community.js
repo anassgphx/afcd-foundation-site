@@ -12,43 +12,9 @@
   var token = null; try { token = localStorage.getItem(KEY); } catch (e) { /* private browsing: remembered for this page only */ }
   var keep = function (t) { token = t; try { if (t) localStorage.setItem(KEY, t); else localStorage.removeItem(KEY); } catch (e) { /* same */ } };
 
-  // ---- search, topics, dates
-  var fold = function (s) { return s.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f\u064b-\u065f]/g, '').replace(/\u2019/g, "'"); };
-  var tools = $('[data-cm-tools]');
-  if (tools) {
-    var items = $$('[data-cm-item]'), box = $('input', tools), chips = $$('button', tools), none = $('[data-cm-none] p'), topic = '';
-    var texts = items.map(function (li) { return fold(li.textContent); });
-    var apply = function () {
-      var words = fold(box.value).split(/\s+/).filter(Boolean), n = 0;
-      items.forEach(function (li, i) { var on = (!topic || li.dataset.topic === topic) && words.every(function (w) { return texts[i].indexOf(w) >= 0; }); li.hidden = !on; if (on) n++; });
-      none.hidden = n > 0;
-    };
-    box.addEventListener('input', apply);
-    chips.forEach(function (b) { b.addEventListener('click', function () { topic = b.dataset.t; chips.forEach(function (x) { x.setAttribute('aria-pressed', String(x === b)); }); apply(); }); });
-    tools.hidden = false;
-  }
+  // ---- dates
   var dates = function (r) { $$('time', r).forEach(function (t) { try { t.textContent = new Date(t.dateTime).toLocaleDateString(lang === 'ar' ? 'ar-MA' : lang === 'fr' ? 'fr-FR' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric' }); } catch (e) { /* keeps the plain date */ } }); };
   dates(root);
-
-  // ---- while someone types a title: discussions here that look alike (compared in the browser, nothing is sent)
-  var like = $('[data-cm-like]'), titleBox = $('#cm-title');
-  if (like && titleBox) (function () {
-    var SMALL = ' the and for are can you your how what when where who why with about from this that have has does did will there would could les des une est sont que qui quoi dans pour avec sur comment quand pourquoi est-ce vous votre vos mon mes peut puis ' + 'من في على عن هل كيف متى أين ما ماذا لماذا هذا هذه التي الذي أن إلى مع ';
-    var parts = function (s) { return fold(s).split(/[^0-9a-z\u0600-\u06ff-]+/).map(function (w) { return w.replace(/^ال(?=.{3})/, ''); }).filter(function (w, i, all) { return w.length > 2 && fold(SMALL).indexOf(' ' + w + ' ') < 0 && all.indexOf(w) === i; }); };
-    // the same word in another form: they start alike (volunteer, volunteering)
-    var same = function (a, b) { if (a === b) return true; var n = Math.min(a.length, b.length); return n > 3 && a.slice(0, Math.max(4, n - 2)) === b.slice(0, Math.max(4, n - 2)); };
-    var all = $$('[data-cm-item]').map(function (li) { var a = $('h3 a', li), cut = $('.cm-cut', li); return { a: a, title: parts(a.textContent), body: parts(cut ? cut.textContent : '') }; }), shown = '';
-    titleBox.addEventListener('input', function () {
-      var typed = parts(titleBox.value), found = typed.length < 2 ? [] : all.map(function (x) {
-        var score = 0, hits = 0; typed.forEach(function (w) { var t = x.title.some(function (y) { return same(w, y); }); if (t || x.body.some(function (y) { return same(w, y); })) { hits++; score += t ? 2 : 1; } });
-        return { a: x.a, score: hits >= Math.max(2, Math.ceil(typed.length / 3)) && score > 2 ? score : 0 };
-      }).filter(function (x) { return x.score; }).sort(function (x, y) { return y.score - x.score; }).slice(0, 3);
-      var now = found.map(function (x) { return x.a.href; }).join(' '); if (now === shown) return; shown = now;
-      var ul = $('ul', like); ul.textContent = ''; like.hidden = !found.length;
-      found.forEach(function (x) { var li = document.createElement('li'), a = document.createElement('a'); a.href = x.a.href; a.target = '_blank'; a.rel = 'noopener'; a.dir = 'auto'; a.textContent = x.a.textContent; li.appendChild(a); ul.appendChild(li); });   // a new tab: what they typed stays here
-    });
-    if ($('#cm-new')) $('#cm-new').addEventListener('reset', function () { like.hidden = true; shown = ''; });
-  })();
 
   // ---- sharing a discussion
   var sharing = $('[data-cm-share]');
@@ -71,6 +37,49 @@
       return r.json().catch(function () { return {}; }).then(function (d) { if (r.ok) return d; var e = new Error('refused'); e.status = r.status; e.paths = (d.details || []).map(function (x) { return x.path; }); throw e; });
     });
   }
+  // links Studio sends are file names; the live website has short addresses
+  var shorten = function (href) { return /\.html$/.test(location.pathname) ? href : href.replace(/\.html$/, ''); };
+
+  // ---- the list: search, order, topics and pages. Studio searches and sends 20 cards at a time
+  var tools = $('[data-cm-tools]');
+  if (tools && base) (function () {
+    var box = $('input', tools), order = $('select', tools), chips = $$('button', tools), list = $('[data-cm-results]'), pager = $('[data-cm-pager]'), none = $('[data-cm-none] p'), found = $('[data-cm-found] span'), top = $('[data-cm-top]');
+    var still = { html: list.innerHTML, pager: pager.innerHTML }, topic = '', page = 1, turn = 0, wait = 0;
+    function draw(html, pages, n, asked) { list.innerHTML = html; pager.innerHTML = pages; dates(list); none.hidden = n !== 0; found.hidden = !asked || !n; $('b', found).textContent = n; list.removeAttribute('aria-busy'); var old = $('.cm-flash', tools); if (old) old.remove(); }
+    function show(then) {
+      clearTimeout(wait); var now = ++turn, q = box.value.trim(), asked = !!(q || topic || order.value !== 'latest'); then = then || function () {};
+      if (!asked && page === 1) { draw(still.html, still.pager, null, false); then(); return; }   // the page as it was built
+      list.setAttribute('aria-busy', 'true');
+      api('GET', '/discussions?lang=' + lang + '&sort=' + order.value + '&topic=' + encodeURIComponent(topic) + '&space=' + (tools.dataset.space || '') + '&page=' + page + '&q=' + encodeURIComponent(q)).then(function (r) {
+        if (now !== turn) return;   // an older answer
+        draw(r.html, r.pager, r.total, asked); $$('h3 a', list).forEach(function (a) { a.setAttribute('href', shorten(a.getAttribute('href'))); }); then();
+      }, function (x) { if (now === turn) { list.removeAttribute('aria-busy'); note(tools, x.status === 429 ? 'many' : 'fail'); } });
+    }
+    box.addEventListener('input', function () { clearTimeout(wait); wait = setTimeout(function () { page = 1; show(); }, 300); });
+    box.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); page = 1; show(); } });
+    order.addEventListener('change', function () { page = 1; show(); });
+    chips.forEach(function (b) { b.addEventListener('click', function () { topic = b.dataset.t; page = 1; chips.forEach(function (x) { x.setAttribute('aria-pressed', String(x === b)); }); show(); }); });
+    pager.addEventListener('click', function (e) { var b = e.target.closest('[data-cm-page]'); if (!b) return; page = Number(b.dataset.cmPage); show(function () { top.focus({ preventScroll: true }); tools.scrollIntoView({ block: 'center' }); }); });
+    tools.hidden = false; pager.hidden = false;
+  })();
+
+  // ---- while someone types a title: discussions here that look alike
+  var like = $('[data-cm-like]'), titleBox = $('#cm-title');
+  if (like && titleBox && base) (function () {
+    var wait = 0, turn = 0, last = '';
+    function clear() { like.hidden = true; $('ul', like).textContent = ''; }
+    titleBox.addEventListener('input', function () {
+      clearTimeout(wait); wait = setTimeout(function () {
+        var t = titleBox.value.trim(); if (t === last) return; last = t; var now = ++turn; if (t.length < 6) { clear(); return; }
+        api('GET', '/similar?title=' + encodeURIComponent(t)).then(function (r) {
+          if (now !== turn) return; clear(); like.hidden = !r.found.length;
+          r.found.forEach(function (x) { var li = document.createElement('li'), a = document.createElement('a'); a.href = shorten(x.file); a.target = '_blank'; a.rel = 'noopener'; a.dir = 'auto'; a.textContent = x.title; li.appendChild(a); $('ul', like).appendChild(li); });   // a new tab: what they typed stays here
+        }, function () { /* only a hint */ });
+      }, 500);
+    });
+    if ($('#cm-new')) $('#cm-new').addEventListener('reset', function () { clearTimeout(wait); turn++; last = ''; clear(); });
+  })();
+
   var sayIn = function (form, k, bad) { var p = $('[data-cm-say]', form); p.classList.toggle('is-bad', !!bad); p.textContent = k ? word(k) : ''; if (k && p.hasAttribute('tabindex')) p.focus(); };
   var mark = function (form, k, bad, w) { var e = $('#cm-e-' + k, form), f = form.elements[k]; if (!e || !f) return bad; e.textContent = bad ? word(w || k) : ''; if (bad) f.setAttribute('aria-invalid', 'true'); else f.removeAttribute('aria-invalid'); return bad; };
   var busy = function (form, on) { var b = $('button[type="submit"]', form); if (on) b.setAttribute('aria-busy', 'true'); else b.removeAttribute('aria-busy'); };
@@ -81,7 +90,7 @@
   // ---- dialogs (the browser's own, so they are always on top)
   $$('dialog').forEach(function (d) { d.addEventListener('click', function (e) { if (e.target === d) d.close(); }); $$('[data-cm-close]', d).forEach(function (b) { b.addEventListener('click', function () { d.close(); }); }); });
   // ---- what this browser did before: name, votes, own and waiting posts
-  var accountBox = $('[data-cm-me]'), form = $('#cm-new') || $('#cm-reply'), known = '', account = false, votes = {}, own = {};
+  var accountBox = $('[data-cm-me]'), form = $('#cm-new') || $('#cm-reply'), known = '', account = false, votes = {}, own = {}, follows = [];
   function sign(name, has) {
     known = name; account = has;
     $$('[data-cm-if]').forEach(function (x) { x.hidden = (x.dataset.cmIf === 'account') !== has; });
@@ -91,6 +100,8 @@
     $('[data-cm-consent]', form).hidden = !!name;
   }
   function paint() {
+    $$('[data-cm-follow]').forEach(function (b) { b.hidden = !base; b.setAttribute('aria-pressed', String(follows.indexOf(b.dataset.cmFollow) >= 0)); });
+    if ($('[data-cm-news]')) $('[data-cm-news]').hidden = !base; if ($('[data-cm-hint]')) $('[data-cm-hint]').hidden = !follows.length || follows.indexOf('discussion:' + discussion) < 0;
     $$('[data-cm-vote]').forEach(function (b) { b.setAttribute('aria-pressed', String(!!votes[b.dataset.cmVote])); });
     $$('[data-cm-post]').forEach(function (p) {
       var acts = $('.cm-acts', p), id = p.dataset.cmPost, had = $('[data-cm-del]', p);
@@ -99,9 +110,9 @@
   }
   function delButton(id) { var b = document.createElement('button'); b.type = 'button'; b.className = 'cm-link is-bad'; b.dataset.cmDel = id; b.textContent = word('del'); return b; }
   function me() {
-    if (!token || !base) { sign('', false); votes = {}; own = {}; waiting([]); paint(); return Promise.resolve(); }
+    if (!token || !base) { sign('', false); votes = {}; own = {}; follows = []; waiting([]); paint(); return Promise.resolve(); }
     return api('GET', '/me' + (discussion ? '?discussion=' + discussion : '')).then(function (r) {
-      sign(r.name, r.account); $('[data-cm-notify]').checked = r.notify;
+      sign(r.name, r.account); $('[data-cm-notify]').checked = r.notify; if ($('[data-cm-weekly]')) $('[data-cm-weekly]').checked = r.weekly; follows = r.follows || [];
       votes = {}; r.votes.forEach(function (i) { votes[i] = true; }); own = {}; r.own.concat(r.waiting.map(function (p) { return p.id; })).forEach(function (i) { own[i] = true; }); waiting(r.waiting); paint();
     }, function (x) { if (x.status === 401) { keep(null); return me(); } });
   }
@@ -117,7 +128,16 @@
   var leaveBox = $('#cm-leave'), leaveForm = $('[data-cm-leaving]');
   $$('[data-cm-leave]').forEach(function (b) { b.addEventListener('click', function () { sayIn(leaveForm, ''); leaveBox.showModal(); }); });
   $('[data-cm-out]').addEventListener('click', function () { api('POST', '/signout', {}).catch(function () {}).then(function () { keep(null); me(); }); });
-  $('[data-cm-notify]').addEventListener('change', function (e) { var on = e.target.checked; api('PUT', '/me', { notify: on }).catch(function () { e.target.checked = !on; }); });
+  ['notify', 'weekly'].forEach(function (k) { var b = $('[data-cm-' + k + ']'); if (b) b.addEventListener('change', function () { var on = b.checked, d = {}; d[k] = on; api('PUT', '/me', d).catch(function () { b.checked = !on; }); }); });
+  // following needs an account, also where posting doesn't: emails go to a checked address
+  function follow(what, on) {
+    if (!account) { join(function () { follow(what, true); }); return; }
+    var at = what.indexOf(':'), b = $('[data-cm-follow="' + what + '"]');
+    api('PUT', '/follow', { kind: what.slice(0, at), target: what.slice(at + 1), on: on }).then(function () { return me(); }, function (x) {
+      if (x.status === 401) { join(function () { follow(what, true); }); return; }
+      note(b.parentNode, x.status === 404 ? 'gone' : x.status === 503 ? 'paused' : x.status === 409 ? 'nofollow' : x.status === 429 ? 'many' : 'fail');
+    });
+  }
   leaveForm.addEventListener('submit', function (e) { e.preventDefault(); if (isBusy(leaveForm)) return; busy(leaveForm, true); api('DELETE', '/me').then(function () { keep(null); if (form && form.elements.name) form.elements.name.value = ''; leaveBox.close(); me(); fresh(); }, function () { sayIn(leaveForm, 'fail', true); }).then(function () { busy(leaveForm, false); }); });
 
   // ---- replies as they are now
@@ -173,7 +193,7 @@
       var d = read(F), name = known; d.website = F.website.value;
       if (!needed && !account) { name = d.name = F.name.value.trim(); d.consent = true; }
       busy(form, true); sayIn(form, '');
-      api('POST', path, d).then(function (r) { if (r.token) keep(r.token); form.reset(); if (F.name) F.name.value = name; sayIn(form, 'waiting'); me(); }, function (x) {
+      api('POST', path, d).then(function (r) { if (r.token) keep(r.token); form.reset(); if (F.name) F.name.value = name; sayIn(form, r.status === 'published' ? 'online' : 'waiting'); me(); if (r.status === 'published') fresh(); }, function (x) {
         if (x.status === 401 && joinBox) { join(send); return; }
         if (x.status === 422 && F.name && x.paths.indexOf('name') >= 0) { mark(form, 'name', true, 'nameteam'); F.name.focus(); return; }
         sayIn(form, x.status === 401 || x.status === 422 ? 'reload' : x.status === 429 ? 'many' : x.status === 503 ? 'paused' : x.status === 404 ? 'gone' : x.status === 409 ? 'same' : 'fail', true);
@@ -188,7 +208,7 @@
     });
   }
   var size = function (f) { return f.value.replace(/\s+/g, ' ').trim().length; };
-  posting($('#cm-new'), '/discussions', function (F) { return { kind: F.kind.value, topic: F.topic.value, title: F.title.value, body: F.body.value }; },
+  posting($('#cm-new'), '/discussions', function (F) { var d = { kind: F.kind.value, topic: F.topic.value, title: F.title.value, body: F.body.value }; if (F.space) d.space = F.space.value || null; return d; },
     function (f) { return [mark(f, 'title', size(f.elements.title) < 12) && 'title', mark(f, 'body', size(f.elements.body) < 10) && 'body']; });
   posting($('#cm-reply'), '/discussions/' + discussion + '/replies', function (F) { return { body: F.body.value }; },
     function (f) { return [mark(f, 'body', size(f.elements.body) < 2, 'reply') && 'body']; });
@@ -207,6 +227,7 @@
   root.addEventListener('click', function (e) {
     var b = e.target.closest('button'); if (!b || !root.contains(b)) return;
     if (b.dataset.cmVote) vote(b.dataset.cmVote);
+    else if (b.dataset.cmFollow) follow(b.dataset.cmFollow, b.getAttribute('aria-pressed') !== 'true');
     else if (b.dataset.cmReport) { reporting = b.dataset.cmReport; reportForm.reset(); sayIn(reportForm, ''); $('button[type="submit"]', reportForm).hidden = false; reportBox.showModal(); }
     else if (b.dataset.cmDel) {
       if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = word('sure'); setTimeout(function () { b.dataset.sure = ''; b.textContent = word('del'); }, 5000); return; }

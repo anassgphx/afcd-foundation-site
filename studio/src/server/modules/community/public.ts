@@ -10,7 +10,8 @@ import { AppError, clientIp, type Env } from '../../http.ts';
 import { page } from '../mailing/public.ts';
 import * as A from './members.ts';
 import * as S from './service.ts';
-import { liveDiscussion } from './render.ts';
+import { liveDiscussion, liveList, similar } from './render.ts';
+import { SORTS } from './search.ts';
 import { stateOf } from './shared.ts';
 
 export function registerCommunityPublicRoutes(app: Hono<Env>, db: DB, cfg: Config) {
@@ -43,8 +44,20 @@ export function registerCommunityPublicRoutes(app: Hono<Env>, db: DB, cfg: Confi
   app.post(`${V}/verify`, small, async (c) => c.json(await A.verifyCode(db, cfg, await json(c), c.req.header('authorization'))));
   app.post(`${V}/signout`, small, async (c) => c.json(await A.signOut(db, c.req.header('authorization'))));
   app.put(`${V}/me`, small, async (c) => c.json(await A.setNotify(db, await member(c), await json(c))));
-  app.get(`${V}/me`, async (c) => { const m = await member(c), d = c.req.query('discussion'); return c.json({ ...A.shown(m), ...(await S.mine(db, m, d ? uuid(d) : null)) }); });
+  app.get(`${V}/me`, async (c) => { const m = await member(c), d = c.req.query('discussion'); return c.json({ ...A.shown(m), ...(await S.mine(db, m, d ? uuid(d) : null)), follows: m.email ? await A.follows(db, m) : [] }); });
+  app.put(`${V}/follow`, small, async (c) => c.json(await S.follow(db, await member(c), await json(c))));
   app.delete(`${V}/me`, async (c) => c.json(await A.leave(db, await member(c))));
+  // reading: the list (search, topic, order, 20 at a time) and look-alikes of a title. The search runs in the database, so each connection has a limit
+  const asked = new Map<string, number>(); let since = 0;
+  const often = (c: Context<Env>) => {
+    const now = Date.now(), ip = clientIp(c) ?? ''; if (now - since > 60_000) { asked.clear(); since = now; }
+    const n = (asked.get(ip) ?? 0) + 1; asked.set(ip, n); if (n > 240) throw new AppError(429, 'Too many searches. Please wait a minute.');
+  };
+  app.get(`${V}/discussions`, async (c) => {
+    often(c); const q = (k: string) => c.req.query(k) ?? '', sort = SORTS.find((s) => s === q('sort')) ?? 'latest', space = q('space');
+    return c.json(await liveList(db, { sort, topic: /^[a-z0-9-]{1,40}$/.test(q('topic')) ? q('topic') : '', space: space ? uuid(space) : '', q: q('q').trim().slice(0, 100), page: Math.min(5000, Math.max(1, Math.trunc(Number(q('page'))) || 1)) }, q('lang')));
+  });
+  app.get(`${V}/similar`, async (c) => { often(c); return c.json({ found: await similar(db, (c.req.query('title') ?? '').slice(0, 140)) }); });
   app.get(`${V}/discussions/:id`, async (c) => {
     const d = await liveDiscussion(db, id(c), c.req.query('lang') ?? 'en');
     if (!d) throw new AppError(404, 'This discussion is no longer online.');
@@ -59,7 +72,7 @@ export function registerCommunityPublicRoutes(app: Hono<Env>, db: DB, cfg: Confi
   // "Stop these emails": the link opens a page with a button, so a mail scanner that opens links changes nothing
   const gone = { title: 'This link no longer works', text: 'The account may have been deleted. You will not get more community emails.' };
   app.get(`${mailPath}:token`, async (c) => (await A.knownMailToken(db, c.req.param('token')))
-    ? c.html(page(cfg, 'en', { title: 'Stop community emails?', text: 'You will no longer get emails about replies and your posts. Your account stays.', button: { label: 'Stop these emails', action: c.req.path } }))
+    ? c.html(page(cfg, 'en', { title: 'Stop community emails?', text: 'You will no longer get emails about replies, your posts and what is new. Your account stays.', button: { label: 'Stop these emails', action: c.req.path } }))
     : c.html(page(cfg, 'en', gone), 404));
   app.post(`${mailPath}:token`, small, async (c) => (await A.stopEmails(db, c.req.param('token')))
     ? c.html(page(cfg, 'en', { title: 'Done', text: 'You will not get more community emails. You can turn them on again on the community page.', done: true }))

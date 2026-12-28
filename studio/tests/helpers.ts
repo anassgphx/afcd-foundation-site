@@ -30,6 +30,8 @@ export const STRATEGY = {
 export function fakeRunner(opts: { fail?: () => boolean } = {}): BuildRunner {
   return async (cfg, mode) => {
     if (opts.fail?.()) throw new Error('build exploded');
+    // Stand-in for build.mjs with ONLY_PAGES: these pages only
+    if (mode.kind === 'live' && mode.files) { for (const f of mode.files) writeFileSync(join(cfg.siteRoot, f), readFileSync(join(cfg.siteRoot, 'src/pages', f), 'utf8').replace(/^---[\s\S]*?---\n/, '')); return 'fake partial build ok'; }
     const dataFile = mode.kind === 'live' ? resolve(cfg.siteRoot, 'src/data/projects.json') : mode.dataFile;
     const out = mode.kind === 'live' ? cfg.siteRoot : mode.outDir;
     const data = JSON.parse(readFileSync(dataFile, 'utf8')) as { projects: any[] };

@@ -19,15 +19,15 @@ export function todayTasks(d: Counts & { myPending?: number | null; toApprove?: 
   return all.filter(Boolean) as Task[];
 }
 
-/** The stage tiles: everything not withdrawn, grouped the way the team works through it. */
-export function stageTiles(s: Record<string, number>) {
+/** The stage tiles: everything not withdrawn, grouped the way the team works through it. They count applications; with teams, the selected people are named too. */
+export function stageTiles(s: Record<string, number>, selectedPeople = 0) {
   const n = (...ks: string[]) => ks.reduce((x, k) => x + (s[k] ?? 0), 0);
   const tiles = [
     { key: 'new', label: 'New', n: n('submitted'), hint: 'Not looked at yet', tone: 'info' as Tone },
     { key: 'eligibility', label: 'Eligibility', n: n('eligibility_review'), hint: 'Being screened', tone: 'warn' as Tone },
     { key: 'review', label: 'In review', n: n('under_evaluation'), hint: 'With reviewers', tone: 'violet' as Tone },
     { key: 'shortlist', label: 'Shortlist', n: n('shortlisted', 'interview'), hint: n('interview') ? `${n('interview')} at interview` : 'Including interviews', tone: 'ok' as Tone },
-    { key: 'decision', label: 'Decision', n: n('selected', 'waitlisted', 'not_selected'), hint: n('selected') ? `${n('selected')} selected` : 'Decided and approved', tone: 'neutral' as Tone },
+    { key: 'decision', label: 'Decision', n: n('selected', 'waitlisted', 'not_selected'), hint: n('selected') ? `${n('selected')} selected${selectedPeople > n('selected') ? ` · ${selectedPeople} people` : ''}` : 'Decided and approved', tone: 'neutral' as Tone },
   ];
   const total = Math.max(1, tiles.reduce((x, t) => x + t.n, 0));
   return { tiles: tiles.map((t) => ({ ...t, pct: Math.round((t.n / total) * 100) })), progress: tiles.slice(0, 4).reduce((x, t) => x + t.n, 0), decided: tiles[4].n };

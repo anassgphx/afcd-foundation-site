@@ -207,6 +207,9 @@ describe('apply: teams', () => {
     expect(v.people.filter((p) => p.status !== 'not_selected').map((p) => [p.name, p.reference, !!p.teamMember]).sort())
       .toEqual([['Applicant 1', dup.reference, false], ['Member Two', dup.reference, true]]);
     expect((await h!.db.select().from(applyAttendees)).length).toBe(2);   // the old row moved, nothing duplicated
+    // the overview: one selected application, two people; the deleted one is in neither number
+    const { applications: o } = (await mgr.get('/apply/overview')).body as { applications: { status: Record<string, number>; selectedPeople: number } };
+    expect([o.status.selected, o.selectedPeople]).toEqual([1, 2]);
   });
 
   it('lets the lead add only the missing emails through a private link', async () => {

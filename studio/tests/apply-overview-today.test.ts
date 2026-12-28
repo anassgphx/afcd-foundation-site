@@ -32,6 +32,10 @@ describe('stage tiles', () => {
     expect([s.progress, s.decided]).toEqual([8, 3]);
     expect(s.tiles.reduce((n, x) => n + x.pct, 0)).toBeGreaterThanOrEqual(99);
   });
+  it('names the selected people only when teams make them more than the applications', () => {
+    const hint = (people?: number) => stageTiles({ selected: 31, not_selected: 81 }, people).tiles.at(-1)!.hint;
+    expect([hint(40), hint(31), hint()]).toEqual(['31 selected · 40 people', '31 selected', '31 selected']);
+  });
 });
 
 describe('overview: results waiting for approval', () => {

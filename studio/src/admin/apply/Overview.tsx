@@ -16,7 +16,7 @@ type Mini = { id: string; reference: string; title: string; status: string; open
 export type Data = {
   kpis: { open: number; paused: number; scheduled: number; inReview: number; closingThisWeek: number; underEvaluation: number; drafts: number; total: number };
   deadlines: Mini[]; openings: Mini[]; waiting: Mini[]; serverTime: string;
-  applications: { total: number; drafts: number; status: Record<string, number>; eligibility: Record<string, number> };
+  applications: { total: number; drafts: number; selectedPeople?: number; status: Record<string, number>; eligibility: Record<string, number> };
   trends: { days: { day: string; n: number }[]; last30: number; prev30: number; timeZone: string;
     byCall: { id: string; reference: string; title: string; status: string; project: string | null; total: number; selected: number; pending: number }[] };
   outbox: null | { queued: number; failed: number; sent: number; ready: boolean };
@@ -44,7 +44,7 @@ export function ApplyOverview() {
   const k = d.kpis; const a = d.applications;
   const APPS = '/studio/apply/applicants';
   const tasks = todayTasks(d, can);
-  const { tiles, progress, decided } = stageTiles(a.status);
+  const { tiles, progress, decided } = stageTiles(a.status, a.selectedPeople);
   const calls = (intake ?? []).filter((c) => c.status !== 'scheduled' || c.opensAt);
   const ob = d.outbox;
   const what = (x: Data['activity'][number]) => x.kind === 'form_published' ? 'form version published' : x.kind === 'extend' ? 'deadline extended' : x.kind === 'reopen' ? 'reopened' : x.kind === 'edit' ? 'edited while released' : x.kind === 'duplicate' ? 'created as a copy'

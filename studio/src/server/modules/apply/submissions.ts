@@ -89,9 +89,10 @@ export async function submissionCounts(db: DB, callId?: string, calls: string[] 
   const w = and(isNull(applySubmissions.deletedAt), callId ? eq(applySubmissions.callId, callId) : undefined, within(applySubmissions.callId, calls));
   const [{ deleted }] = await db.select({ deleted: count() }).from(applySubmissions).where(and(isNotNull(applySubmissions.deletedAt), callId ? eq(applySubmissions.callId, callId) : undefined, within(applySubmissions.callId, calls)));
   const byStatus = await db.select({ k: applySubmissions.status, n: count() }).from(applySubmissions).where(w).groupBy(applySubmissions.status);
+  const [{ people: selectedPeople }] = await db.select({ people: PEOPLE_SQL }).from(applySubmissions).where(and(w, eq(applySubmissions.status, 'selected')));   // team members included, as in the Participants tab
   const byElig = await db.select({ k: applySubmissions.eligibility, n: count() }).from(applySubmissions).where(w).groupBy(applySubmissions.eligibility);
   const [{ drafts }] = await db.select({ drafts: count() }).from(applyDrafts).where(and(startedDraft(), callId ? eq(applyDrafts.callId, callId) : undefined, within(applyDrafts.callId, calls)));
-  return { status: Object.fromEntries(byStatus.map((r) => [r.k, r.n])), eligibility: Object.fromEntries(byElig.map((r) => [r.k, r.n])), drafts, deleted, total: byStatus.reduce((s, r) => s + r.n, 0) };
+  return { status: Object.fromEntries(byStatus.map((r) => [r.k, r.n])), eligibility: Object.fromEntries(byElig.map((r) => [r.k, r.n])), drafts, deleted, selectedPeople, total: byStatus.reduce((s, r) => s + r.n, 0) };
 }
 
 /** Applications per call and status, and drafts in progress per call: the Applicants table. Counts only, no personal data. */

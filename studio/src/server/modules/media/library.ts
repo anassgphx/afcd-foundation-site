@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import sharp, { type Metadata } from 'sharp';
-import { eq, inArray, isNotNull, like } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, like } from 'drizzle-orm';
 import { z } from 'zod';
 import type { DB } from '../../db/client.ts';
 import type { Config } from '../../config.ts';
@@ -62,6 +62,8 @@ export async function usage(db: DB, ids: string[]): Promise<Record<string, Use[]
   const inMail = (body: string) => ids.filter((id) => body.includes(`(img:${id}`));
   for (const r of await db.selectDistinct({ call: t.applyMessages.callId, body: t.applyMessages.body }).from(t.applyMessages).where(like(t.applyMessages.body, '%](img:%')))
     for (const m of inMail(r.body)) add(m, { kind: 'Email', title: 'Application email', href: `/studio/apply/calls/${r.call}/participants`, where: 'In an email that was sent', live: true });
+  for (const r of await db.selectDistinct({ sub: t.submissionEvents.submissionId, body: t.submissionEvents.body }).from(t.submissionEvents).where(and(eq(t.submissionEvents.kind, 'email_sent'), like(t.submissionEvents.body, '%](img:%'))))
+    for (const m of inMail(r.body)) add(m, { kind: 'Email', title: 'Inbox reply', href: `/studio/inbox?m=${r.sub}`, where: 'In a reply that was sent', live: true });
   for (const r of await db.select({ call: t.applyMessageTemplates.callId, v: t.applyMessageTemplates.variants }).from(t.applyMessageTemplates))
     for (const m of inMail(JSON.stringify(r.v))) add(m, { kind: 'Email', title: 'Email template', href: r.call ? `/studio/apply/calls/${r.call}/emails` : '/studio/apply/messages', where: 'In an email template', live: false });
   // documents that refer to images by id inside JSON: page blocks and homepage fields

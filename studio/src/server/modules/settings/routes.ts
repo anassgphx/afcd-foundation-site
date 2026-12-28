@@ -172,7 +172,7 @@ export function registerSettingsRoutes(api: Hono<Env>) {
     const rendered = L.renderEmail({ ...p, body: p.body || ' ', signature: T.fillVars(d.signature, ex) }, brand, { ...d, footerNote: T.fillVars(d.footerNote, ex) });
     return c.json({ ...p, html: rendered.html, text: rendered.text });
   });
-  api.post('/inbox/messages/:id/template/:tid', perm('forms.manage'), async (c) => c.json(await T.renderFor(c.var.db, { ...me(c), name: c.var.user!.name }, c.req.param('tid'), c.req.param('id'))));
+  api.post('/inbox/messages/:id/template/:tid', perm('forms.manage'), async (c) => c.json(await T.renderFor(c.var.db, { ...me(c), name: c.var.user!.name }, c.req.param('tid'), c.req.param('id'), c.req.query('rich') === '1')));
 
   // ---------------------------------------------------------------- Notifications
   api.get('/settings/notifications', perm('settings.admin'), async (c) => c.json(await N.view(c.var.db, c.var.cfg)));

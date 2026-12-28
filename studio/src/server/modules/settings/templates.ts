@@ -11,6 +11,7 @@ import { formSubmissions, seoSettings } from '../../db/schema.ts';
 import { AppError } from '../../http.ts';
 import { audit, type Actor } from '../../audit.ts';
 import { addRevision, changedKeys, loadRows } from './service.ts';
+import { literal } from './email-markup.ts';
 
 type Me = NonNullable<Actor>;
 const KEY = 'settings:templates';
@@ -106,7 +107,7 @@ export const fillVars = fill;
 const today = () => new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Africa/Casablanca' });
 
 /** A template filled in for one contact message (used by the Inbox reply composer). */
-export async function renderFor(db: DB, me: Me & { name: string }, templateId: string, messageId: string) {
+export async function renderFor(db: DB, me: Me & { name: string }, templateId: string, messageId: string, rich = false) {
   const t = (await list(db)).find((x) => x.id === templateId);
   if (!t) throw new AppError(404, 'Template not found.');
   if (!z.string().uuid().safeParse(messageId).success) throw new AppError(404, 'Message not found.');
@@ -114,7 +115,9 @@ export async function renderFor(db: DB, me: Me & { name: string }, templateId: s
   if (!m) throw new AppError(404, 'Message not found.');
   const org = (await loadRows(db)).general.draft.siteName;
   const vars = { contact_name: m.name, contact_first_name: m.name.trim().split(/\s+/)[0] ?? '', topic: m.topic, sender_name: me.name, organization: org, today: today() };
-  return { ...filled(t, vars), subject: fill(t.subject, vars).replace(/[\r\n]+/g, ' ').slice(0, 200) };
+  // for the reply editor the body is markup: a name or topic typed by a stranger stays text (no link, bold or picture)
+  const body = rich ? fill(t.body, Object.fromEntries(Object.entries(vars).map(([k, v]) => [k, literal(v)]))) : undefined;
+  return { ...filled(t, vars), ...(body !== undefined ? { body } : {}), subject: fill(t.subject, vars).replace(/[\r\n]+/g, ' ').slice(0, 200) };
 }
 
 /** A template's parts with the variables filled in (what the Inbox composer and the layout receive). */

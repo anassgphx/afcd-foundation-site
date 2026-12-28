@@ -9,6 +9,8 @@ import { Icon, Link, Modal, ago, fmtDate, initials, useCan, useMe, useToast } fr
 import { DataTable, EmptyState, ListToolbar, useUrlState, type Column } from '../DataTable.tsx';
 import { Field } from '../Editor.tsx';
 import { Loading } from './Dashboard.tsx';
+import { EmailEditor, type EmailEditorHandle } from '../apply/EmailEditor.tsx';
+import { literal, plain, refs } from '../../server/modules/settings/email-markup.ts';
 
 type Status = 'new' | 'in_progress' | 'replied' | 'closed';
 type View = 'all' | 'unread' | 'mine' | 'starred' | 'spam' | 'archived' | 'newsletter';
@@ -513,26 +515,34 @@ function Reader({ id, people, onBack, onChanged, onDelete, onGone, onOpened, mai
   const settingsAdmin = can('settings.admin');
   const openReply = (tpl = '') => { setTemplate(tpl); setComposing(true); setNudge(false); };
 
-  return <article className="ix-read-b ix-r2">
+  const top = <>
     <div className="ix-read-top">
-      <button className="btn btn-ghost btn-sm ix-back" onClick={onBack} aria-label="Back to messages"><Glyph n="back" /><span className="ix-tl">Messages</span></button>
-      <div className="ix-nav" role="group" aria-label="Move through messages">
-        <button className="btn btn-ghost icon-btn" onClick={() => onStep(-1)} disabled={pos.i <= 0} aria-label="Previous message" title="Previous (k)"><Glyph n="prev" /></button>
-        <button className="btn btn-ghost icon-btn" onClick={() => onStep(1)} disabled={pos.i < 0 || pos.i >= pos.n - 1} aria-label="Next message" title="Next (j)"><Glyph n="next" /></button>
-        {pos.i >= 0 && <small className="muted">{pos.i + 1} of {pos.n}</small>}
+        <button className="btn btn-ghost btn-sm ix-back" onClick={onBack} aria-label="Back to messages"><Glyph n="back" /><span className="ix-tl">Messages</span></button>
+        <div className="ix-nav" role="group" aria-label="Move through messages">
+          <button className="btn btn-ghost icon-btn" onClick={() => onStep(-1)} disabled={pos.i <= 0} aria-label="Previous message" title="Previous (k)"><Glyph n="prev" /></button>
+          <button className="btn btn-ghost icon-btn" onClick={() => onStep(1)} disabled={pos.i < 0 || pos.i >= pos.n - 1} aria-label="Next message" title="Next (j)"><Glyph n="next" /></button>
+          {pos.i >= 0 && <small className="muted">{pos.i + 1} of {pos.n}</small>}
+        </div>
+        <div className="ix-read-actions" role="toolbar" aria-label="Message actions">
+          {canReply && !composing && <button className="btn btn-sm btn-primary ix-top-reply" onClick={() => openReply()} title="Reply (r)" aria-label="Reply"><Glyph n="reply" /><span className="ix-tl">Reply</span></button>}
+          <button className={`btn btn-ghost icon-btn ix-star${m.starred ? ' on' : ''}`} aria-pressed={m.starred} title={m.starred ? 'Unstar (s)' : 'Star (s)'} aria-label={m.starred ? 'Unstar' : 'Star'}
+            onClick={() => run('star', () => post(`/inbox/messages/${m.id}/star`, { starred: !m.starred }), undefined, { starred: !m.starred })}><Glyph n="star" solid={m.starred} /></button>
+          {manage && <>
+            <button className="btn btn-ghost icon-btn" title="Mark unread (u)" aria-label="Mark unread" onClick={() => run('unread', () => post('/inbox/flag', { ids: [m.id], flag: 'unread' }), 'Marked unread', { unread: true }).then(onBack)}><Glyph n="dot" /></button>
+            {!m.spam && <button className="btn btn-ghost icon-btn" title={m.archived ? 'Move to inbox (e)' : 'Archive (e)'} aria-label={m.archived ? 'Move to inbox' : 'Archive'} disabled={!!busy} onClick={() => flag(m.archived ? 'unarchive' : 'archive', m.archived ? 'Moved to the inbox' : 'Archived')}><Icon n={m.archived ? 'undo' : 'archive'} /></button>}
+            <button className="btn btn-ghost icon-btn" title={m.spam ? 'Not spam' : 'Mark as spam'} aria-label={m.spam ? 'Not spam' : 'Mark as spam'} disabled={!!busy} onClick={() => flag(m.spam ? 'not_spam' : 'spam', m.spam ? 'Moved to the inbox' : 'Moved to spam')}><Glyph n="shield" /></button>
+            <button className="btn btn-ghost icon-btn btn-danger" title="Delete permanently" aria-label="Delete permanently" onClick={onDelete}><Icon n="x" /></button>
+          </>}
+        </div>
       </div>
-      <div className="ix-read-actions" role="toolbar" aria-label="Message actions">
-        {canReply && !composing && <button className="btn btn-sm btn-primary ix-top-reply" onClick={() => openReply()} title="Reply (r)" aria-label="Reply"><Glyph n="reply" /><span className="ix-tl">Reply</span></button>}
-        <button className={`btn btn-ghost icon-btn ix-star${m.starred ? ' on' : ''}`} aria-pressed={m.starred} title={m.starred ? 'Unstar (s)' : 'Star (s)'} aria-label={m.starred ? 'Unstar' : 'Star'}
-          onClick={() => run('star', () => post(`/inbox/messages/${m.id}/star`, { starred: !m.starred }), undefined, { starred: !m.starred })}><Glyph n="star" solid={m.starred} /></button>
-        {manage && <>
-          <button className="btn btn-ghost icon-btn" title="Mark unread (u)" aria-label="Mark unread" onClick={() => run('unread', () => post('/inbox/flag', { ids: [m.id], flag: 'unread' }), 'Marked unread', { unread: true }).then(onBack)}><Glyph n="dot" /></button>
-          {!m.spam && <button className="btn btn-ghost icon-btn" title={m.archived ? 'Move to inbox (e)' : 'Archive (e)'} aria-label={m.archived ? 'Move to inbox' : 'Archive'} disabled={!!busy} onClick={() => flag(m.archived ? 'unarchive' : 'archive', m.archived ? 'Moved to the inbox' : 'Archived')}><Icon n={m.archived ? 'undo' : 'archive'} /></button>}
-          <button className="btn btn-ghost icon-btn" title={m.spam ? 'Not spam' : 'Mark as spam'} aria-label={m.spam ? 'Not spam' : 'Mark as spam'} disabled={!!busy} onClick={() => flag(m.spam ? 'not_spam' : 'spam', m.spam ? 'Moved to the inbox' : 'Moved to spam')}><Glyph n="shield" /></button>
-          <button className="btn btn-ghost icon-btn btn-danger" title="Delete permanently" aria-label="Delete permanently" onClick={onDelete}><Icon n="x" /></button>
-        </>}
-      </div>
-    </div>
+  </>;
+  // replying: the writing sheet takes the whole pane (their message stays beside it)
+  if (composing) return <article className="ix-read-b ix-r2 ix-writing">{top}
+    <Composer m={m} mail={mail} template={template} onCancel={() => setComposing(false)} onSent={async (marked) => { setComposing(false); await load(); await onChanged(marked && m.status !== 'closed' ? { status: 'replied' } : undefined); toast(`Reply sent to ${m.email}`); }} />
+  </article>;
+
+  return <article className="ix-read-b ix-r2">
+    {top}
 
     {m.spam && <div className="notice n-warn"><div><b>In spam.</b> {SPAM_WHY[m.spamReason ?? ''] ?? ''} {manage && <button className="btn btn-sm" style={{ marginLeft: 6 }} onClick={() => flag('not_spam', 'Moved to the inbox')}>Not spam</button>}</div></div>}
     {m.archived && !m.spam && <div className="notice n-info"><div>Archived {m.archivedAt ? ago(m.archivedAt) : ''}. It stays searchable and is deleted with the retention rules.</div></div>}
@@ -556,7 +566,7 @@ function Reader({ id, people, onBack, onChanged, onDelete, onGone, onOpened, mai
                 <span className="ix-msg-who"><b>{e.actorId === me.user.id ? 'You' : e.actorName ?? 'Former teammate'} replied</b><small className="muted">From {String(e.meta?.from ?? '')} to {String(e.meta?.to ?? '')}</small></span>
                 <time className="muted" dateTime={e.at} title={fmtDate(e.at)}>{ago(e.at)}</time></div>
               <div className="ix-msg-s">{String(e.meta?.subject ?? '')}</div>
-              <div className="ix-msg-b">{e.body}</div>
+              <div className="ix-msg-b" dir="auto">{e.meta?.rich ? plain(e.body) : e.body}</div>
             </li>
             : e.kind === 'ack_sent' ? <li key={e.id} className="ix-msg out ix-ack">
               <div className="ix-msg-h"><span className="ix-av ix-av-me" aria-hidden="true"><Glyph n="send" /></span>
@@ -574,8 +584,7 @@ function Reader({ id, people, onBack, onChanged, onDelete, onGone, onOpened, mai
             : <li key={e.id} className="ix-sys"><span className="ix-ev-dot" aria-hidden="true" /><span><b>{e.actorName ?? (e.actorId ? 'Former teammate' : 'Studio')}</b> {describe(e)} <time className="muted" title={fmtDate(e.at)}>· {ago(e.at)}</time></span></li>)}
         </ol>
 
-        {composing ? <Composer m={m} mail={mail} template={template} onCancel={() => setComposing(false)} onSent={async (marked) => { setComposing(false); await load(); await onChanged(marked && m.status !== 'closed' ? { status: 'replied' } : undefined); toast(`Reply sent to ${m.email}`); }} />
-          : canReply ? <div className="ix-quick">
+        {canReply ? <div className="ix-quick">
             <button type="button" className="ix-quick-box" onClick={() => openReply()}><span className="ix-av ix-av-me" aria-hidden="true">{initials(me.user.name)}</span><span>Reply to {firstName(m.name) || m.email}…</span><kbd>r</kbd></button>
             {tpls.length > 0 && <div className="ix-quick-t" aria-label="Start from a template"><span className="muted">Start from:</span>{tpls.slice(0, 6).map((t) => <button key={t.id} type="button" className="ix-tchip" onClick={() => openReply(t.id)}>{t.name}</button>)}</div>}
             <small className="muted">Sent from {mail.fromEmail}. The reply stays in this conversation. <a href={mailto(m)} className="ix-link" onClick={() => { post(`/inbox/messages/${m.id}/reply`).then(load).catch(() => undefined); if (m.status !== 'replied' && m.status !== 'closed') setNudge(true); }}>Use your email app instead</a></small>
@@ -630,31 +639,77 @@ function describe(e: Ev) {
 }
 
 // ================================================================ Reply composer (sends through the saved SMTP server)
+// A writing sheet over the reading pane: the editor (bold, links, lists, pictures, buttons: admin/apply/EmailEditor.tsx)
+// takes the room, their message stays readable beside it (above it on a narrow pane). The body is the light markup of
+// settings/email-markup.ts and holds only what staff wrote; the sender's message is quoted under it by the server, as
+// plain text, so a stranger's words can never become a link, button or picture.
 type Extra = { heading?: string; preheader?: string; button: { label: string; url: string } | null; details: { title?: string; rows: { label: string; value: string }[] } | null };
+type Lang = 'en' | 'fr' | 'ar';
+type Draft = { v: 2; subject: string; body: string; quote: boolean; lang: Lang };
+const HOLE = '[Your answer]';
+const GREET: Record<Lang, (n: string) => string> = {
+  en: (n) => `Hello ${n},\n\nThank you for contacting AFCD Foundation.\n\n${HOLE}\n\nBest regards,\nAFCD Foundation`,
+  fr: (n) => `Bonjour ${n},\n\nMerci d’avoir contacté la Fondation AFCD.\n\n${HOLE}\n\nBien cordialement,\nFondation AFCD`,
+  ar: (n) => `مرحبًا ${n}،\n\nشكرًا لتواصلك مع مؤسسة AFCD.\n\n${HOLE}\n\nمع أطيب التحيات،\nمؤسسة AFCD`,
+};
+/** The language a message was written in, roughly: Arabic script → Arabic, common French words → French. */
+function langOf(text: string): Lang {
+  const s = text.slice(0, 600), ar = (s.match(/[\u0600-\u06FF]/g) ?? []).length, letters = (s.match(/\p{L}/gu) ?? []).length || 1;
+  if (ar / letters > .3) return 'ar';
+  return (s.match(/\b(bonjour|merci|je|nous|vous|est|une|pour|avec|madame|monsieur)\b/gi) ?? []).length >= 3 ? 'fr' : 'en';
+}
+function loadDraft(key: string, initial: Draft): Draft {
+  try {
+    const x = localStorage.getItem(key); if (!x) return initial;
+    const j = JSON.parse(x);
+    if (j?.v === 2) return { ...initial, ...j };
+    // a draft from before the editor: plain text with their message quoted at the end. Its text stays text.
+    const body = String(j?.body ?? ''), at = body.lastIndexOf('\n---\nOn ');
+    return { ...initial, subject: String(j?.subject || initial.subject), body: literal(at > 0 ? body.slice(0, at).trimEnd() : body), quote: at > 0 || initial.quote };
+  } catch { return initial; }
+}
+const LANGS: [Lang, string][] = [['en', 'English'], ['fr', 'Français'], ['ar', 'العربية']];
+
 function Composer({ m, mail, template, onCancel, onSent }: { m: Msg; mail: MailInfo; template?: string; onCancel: () => void; onSent: (markedReplied: boolean) => Promise<void> }) {
   const toast = useToast();
   const draftKey = `studio.reply.${m.id}`;
-  const initial = { subject: replySubject(m), body: replyBody(m, 4000) };
-  const [d, setD] = useState<{ subject: string; body: string }>(() => { try { const x = localStorage.getItem(draftKey); if (x) return JSON.parse(x); } catch { /* private mode */ } return initial; });
+  const initial = useMemo<Draft>(() => { const lang = langOf(m.message); return { v: 2, subject: replySubject(m), body: GREET[lang](literal(firstName(m.name))), quote: true, lang }; }, [m.id]);
+  const [d, setD] = useState<Draft>(() => loadDraft(draftKey, initial));
   const [mark, setMark] = useState(m.status !== 'closed');
   const [busy, setBusy] = useState(false); const [err, setErr] = useState('');
-  const bodyRef = useRef<HTMLTextAreaElement>(null);
-  const dirty = d.subject !== initial.subject || d.body !== initial.body;
+  const ed = useRef<EmailEditorHandle>(null), form = useRef<HTMLFormElement>(null);
+  const dirty = d.subject !== initial.subject || d.body !== initial.body || d.quote !== initial.quote || d.lang !== initial.lang;
+  const rtl = d.lang === 'ar';
   // keep an unsent draft in this browser, so a reload or a misclick doesn't lose it
   useEffect(() => { try { if (dirty) localStorage.setItem(draftKey, JSON.stringify(d)); else localStorage.removeItem(draftKey); } catch { /* private mode */ } }, [d]);
-  useEffect(() => { const t = bodyRef.current; if (!t) return; t.focus(); const i = t.value.indexOf('\n\n\n'); if (i > 0) t.setSelectionRange(i + 2, i + 2); }, []);
   const clear = () => { try { localStorage.removeItem(draftKey); } catch { /* private mode */ } };
+  // start writing at once, over the [Your answer] blank
+  useEffect(() => { const t = setTimeout(() => ed.current?.focus(), 80); return () => clearTimeout(t); }, []);
+  // pictures already in a reopened draft
+  const [pics, setPics] = useState<Record<string, string>>({});
+  useEffect(() => { const ids = refs(d.body).images; if (ids.length) api<Record<string, string>>(`/inbox/thumbs?ids=${ids.join(',')}`).then(setPics).catch(() => {}); }, []);
+  // more room: the folder rail and the message list step aside while writing. '' decides from the room there is (a
+  // narrow reading pane on a laptop), '1' / '0' is what the person chose last.
+  const [wideP, setWide] = usePref('wide', '');
+  const [narrow] = useState(() => { const w = document.querySelector('.ix-read')?.clientWidth ?? 0; return w > 0 && w < 900 && window.innerWidth > 760; });
+  const wide = wideP === '1' || (wideP === '' && narrow);
+  useEffect(() => { const app = form.current?.closest('.ix-app'); app?.classList.toggle('ix-wide', wide); return () => app?.classList.remove('ix-wide'); }, [wide]);
+  // their message beside the editor when the sheet is wide enough, otherwise on request (above it)
+  const [origP, setOrig] = usePref('orig', '');
+  const [sheetW, setSheetW] = useState(0);
+  useEffect(() => { const f = form.current; if (!f) return; const ro = new ResizeObserver(([e]) => setSheetW(e.contentRect.width)); ro.observe(f); return () => ro.disconnect(); }, []);
+  const orig = origP === '1' || (origP === '' && sheetW >= 900);
   // reply templates (Settings → Email templates), filled in on the server with this message's name and topic
   const [tpls, setTpls] = useState<{ id: string; name: string }[]>([]);
   useEffect(() => { api<{ templates: { id: string; name: string }[] }>('/settings/templates').then((r) => setTpls(r.templates)).catch(() => {}); }, []);
   useEffect(() => { if (template) applyTemplate(template, true); }, [template]);
   async function applyTemplate(id: string, quiet = false) {
     if (!id || (!quiet && dirty && !confirm('Replace your text with this template?'))) return;
-    try { const r = await post<{ subject: string; body: string } & Extra>(`/inbox/messages/${m.id}/template/${id}`);
+    try { const r = await post<{ subject: string; body: string } & Extra>(`/inbox/messages/${m.id}/template/${id}?rich=1`);
       // the template's layout parts (heading, button, details card) travel with the reply; the text stays editable
       const x: Extra = { heading: r.heading || undefined, preheader: r.preheader || undefined, button: r.button ?? null, details: r.details ?? null };
       setExtra(x.heading || x.button || x.details ? x : null);
-      setD({ subject: r.subject, body: `${r.body}\n\n---\nOn ${fmtDate(m.createdAt)}, ${m.name} wrote:\n${m.message.slice(0, 4000).split('\n').map((l) => `> ${l}`).join('\n')}` }); bodyRef.current?.focus(); }
+      setD((v) => ({ ...v, subject: r.subject, body: r.body })); setTab('write'); setTimeout(() => ed.current?.focus(), 60); }
     catch (e) { toast((e as Error).message, true); }
   }
   const [extra, setExtra] = useState<Extra | null>(null);
@@ -662,43 +717,79 @@ function Composer({ m, mail, template, onCancel, onSent }: { m: Msg; mail: MailI
   const [tab, setTab] = useState<'write' | 'preview'>('write');
   const [pv, setPv] = useState<{ html?: string; text: string } | null>(null);
   const [pvView, setPvView] = useState<'desktop' | 'phone'>('desktop');
+  const payload = () => ({ subject: d.subject, body: d.body, rich: true as const, quote: d.quote, lang: d.lang, ...(extra ?? {}) });
   useEffect(() => {
     if (tab !== 'preview') return;
     setPv(null);
-    post<{ html?: string; text: string }>(`/inbox/messages/${m.id}/preview`, { subject: d.subject || ' ', body: d.body || ' ', ...(extra ?? {}) }).then(setPv).catch((e) => { setPv({ text: '' }); toast((e as Error).message, true); });
+    post<{ html?: string; text: string }>(`/inbox/messages/${m.id}/preview`, { ...payload(), subject: d.subject || ' ', body: d.body || ' ' }).then(setPv).catch((e) => { setPv({ text: '' }); toast((e as Error).message, true); });
   }, [tab]);
+  const unfilled = d.body.includes(literal(HOLE)) || d.body.includes(HOLE);
   async function send() {
+    if (busy) return;
+    if (unfilled) { setErr(`Write your answer in place of ${HOLE}.`); setTab('write'); setTimeout(() => ed.current?.focus(), 60); return; }
     setErr(''); setBusy(true);
-    try { await post(`/inbox/messages/${m.id}/send`, { subject: d.subject, body: d.body, markReplied: mark, ...(extra ?? {}) }); clear(); await onSent(mark); }
+    try { await post(`/inbox/messages/${m.id}/send`, { ...payload(), markReplied: mark }); clear(); await onSent(mark); }
     catch (e) { setErr((e as Error).message); toast((e as Error).message, true); } finally { setBusy(false); }
   }
-  return <form className="ix-compose" aria-label="Reply" onSubmit={(e) => { e.preventDefault(); if (!busy) send(); }}>
-    <div className="ix-compose-row"><span>From</span><b>{mail.fromName ? `${mail.fromName} <${mail.fromEmail}>` : mail.fromEmail}</b></div>
-    <div className="ix-compose-row"><span>To</span><b>{m.name} &lt;{m.email}&gt;</b></div>
-    {tpls.length > 0 && <label className="ix-compose-row"><span>Template</span><select className="select" value="" onChange={(e) => applyTemplate(e.target.value)} aria-label="Use a reply template"><option value="">Use a template…</option>{tpls.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>}
-    {extra && <div className="ix-compose-row ix-extra"><span>Includes</span><span className="ix-extra-l">
-      {extra.heading && <i>Heading: “{extra.heading}”</i>}{extra.button && <i>Button: {extra.button.label}</i>}{extra.details && <i>Details card{extra.details.title ? `: ${extra.details.title}` : ''}</i>}
-      <button type="button" className="btn btn-ghost btn-sm" onClick={() => setExtra(null)}>Send text only</button></span></div>}
-    <label className="ix-compose-row"><span>Subject</span><input className="input" value={d.subject} maxLength={200} onChange={(e) => setD({ ...d, subject: e.target.value })} required /></label>
-    <div className="ix-compose-tabs">
+  const close = () => { if (!dirty || confirm('Discard this reply?')) { clear(); onCancel(); } };
+  const earlier = m.events.filter((e) => e.kind === 'email_sent').sort((a, b) => a.at.localeCompare(b.at));
+
+  return <form ref={form} className={`ix-w${orig ? ' with-orig' : ''}`} aria-label={`Reply to ${m.name || m.email}`} onSubmit={(e) => { e.preventDefault(); send(); }}
+    onKeyDown={(e) => {
+      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send(); }
+      // Escape in the text closes an untouched reply; in the link box or the picture picker it only closes those
+      if (e.key === 'Escape' && !dirty && (e.target as Element).closest?.('.eme-doc')) onCancel();
+    }}>
+    <div className="ix-w-h">
+      <Glyph n="reply" />
+      <h3>Reply to {m.name || m.email}</h3>
       <span className="seg" role="tablist" aria-label="Reply view">
         <button type="button" role="tab" aria-selected={tab === 'write'} className={tab === 'write' ? 'on' : ''} onClick={() => setTab('write')}>Write</button>
         <button type="button" role="tab" aria-selected={tab === 'preview'} className={tab === 'preview' ? 'on' : ''} onClick={() => setTab('preview')}>Preview</button>
       </span>
-      {tab === 'preview' && <span className="seg" role="group" aria-label="Preview size">{(['desktop', 'phone'] as const).map((v) => <button key={v} type="button" className={pvView === v ? 'on' : ''} aria-pressed={pvView === v} onClick={() => setPvView(v)}>{v === 'desktop' ? 'Desktop' : 'Phone'}</button>)}</span>}
+      <button type="button" className={`btn btn-ghost btn-sm ix-w-tog${orig ? ' on' : ''}`} aria-pressed={orig} onClick={() => setOrig(orig ? '0' : '1')} title="Show their message beside your reply"><Glyph n="note" /><span className="ix-tl">Their message</span></button>
+      <button type="button" className={`btn btn-ghost icon-btn ix-w-wide${wide ? ' on' : ''}`} aria-pressed={wide} onClick={() => setWide(wide ? '0' : '1')} title={wide ? 'Show the folders and the message list again' : 'More room: hide the folders and the message list'} aria-label="More room"><Glyph n="rail" /></button>
+      <button type="button" className="btn btn-ghost icon-btn" onClick={close} title={dirty ? 'Discard' : 'Close'} aria-label={dirty ? 'Discard the reply' : 'Close the reply'}><Icon n="x" /></button>
     </div>
-    {tab === 'write' ? <textarea ref={bodyRef} className="textarea ix-compose-body" value={d.body} maxLength={20000} onChange={(e) => setD({ ...d, body: e.target.value })} aria-label="Reply text" required
-      onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); if (!busy) send(); } if (e.key === 'Escape' && !dirty) onCancel(); }} />
-      : <div className={`ix-compose-pv is-${pvView}`}>{!pv ? <div className="skeleton" style={{ height: 300 }} /> : pv.html ? <iframe title="How the reply will look" sandbox="" srcDoc={pv.html} /> : <pre>{pv.text}</pre>}</div>}
-    {err && <div className="notice n-warn" role="alert"><div>{err}</div></div>}
-    <div className="ix-compose-f">
+
+    <div className="ix-w-fields">
+      <div className="ix-compose-row ix-w-to"><span>To</span><b>{m.name} &lt;{m.email}&gt;</b><small className="muted" title={mail.fromName ? `${mail.fromName} <${mail.fromEmail}>` : mail.fromEmail}>from {mail.fromEmail}</small></div>
+      <label className="ix-compose-row"><span>Subject</span><input className="input" value={d.subject} maxLength={200} onChange={(e) => setD({ ...d, subject: e.target.value })} required /></label>
+      <div className="ix-compose-row ix-w-opts"><span>Options</span><span className="ix-w-optl">
+        {tpls.length > 0 && <select className="select" value="" onChange={(e) => applyTemplate(e.target.value)} aria-label="Use a reply template"><option value="">Use a template…</option>{tpls.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>}
+        <span className="seg ix-w-lang" role="group" aria-label="Language of the reply">{LANGS.map(([k, l]) => <button key={k} type="button" className={d.lang === k ? 'on' : ''} aria-pressed={d.lang === k} lang={k} onClick={() => { if (d.lang === k) return; setD({ ...d, lang: k, ...(d.body === GREET[d.lang](literal(firstName(m.name))) ? { body: GREET[k](literal(firstName(m.name))) } : {}) }); }}>{l}</button>)}</span>
+      </span></div>
+      {extra && <div className="ix-compose-row ix-extra"><span>Includes</span><span className="ix-extra-l">
+        {extra.heading && <i>Heading: “{extra.heading}”</i>}{extra.button && <i>Button: {extra.button.label}</i>}{extra.details && <i>Details card{extra.details.title ? `: ${extra.details.title}` : ''}</i>}
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => setExtra(null)}>Send text only</button></span></div>}
+    </div>
+
+    <div className="ix-w-main">
+      <div className="ix-w-ed">
+        {tab === 'write'
+          ? <EmailEditor handle={ed} value={d.body} onChange={(body) => setD((v) => ({ ...v, body }))} dir={rtl ? 'rtl' : 'ltr'} lang={d.lang} name="Reply text" pictures={pics} max={20000} />
+          : <div className={`ix-compose-pv ix-w-pv is-${pvView}`}>
+            <span className="seg" role="group" aria-label="Preview size">{(['desktop', 'phone'] as const).map((v) => <button key={v} type="button" className={pvView === v ? 'on' : ''} aria-pressed={pvView === v} onClick={() => setPvView(v)}>{v === 'desktop' ? 'Desktop' : 'Phone'}</button>)}</span>
+            {!pv ? <div className="skeleton" style={{ height: 300 }} /> : pv.html ? <iframe title="How the reply will look" sandbox="" srcDoc={pv.html} /> : <pre>{pv.text}</pre>}</div>}
+        <label className="check ix-w-quote"><input type="checkbox" checked={d.quote} onChange={(e) => setD({ ...d, quote: e.target.checked })} /><span>Quote their message under your reply</span></label>
+      </div>
+      {orig && <aside className="ix-w-orig" aria-label="Their message">
+        <div className="ix-w-orig-h"><b>{m.name || m.email}</b><time className="muted" dateTime={m.createdAt}>{fmtDate(m.createdAt)}</time></div>
+        {m.topic && <small className="muted">{m.topic}</small>}
+        <div className="ix-w-orig-b" dir="auto">{m.message}</div>
+        {earlier.map((e) => <details key={e.id} className="ix-w-prev"><summary>{e.actorName ?? 'A teammate'} replied · {ago(e.at)}</summary><div dir="auto">{e.meta?.rich ? plain(e.body) : e.body}</div></details>)}
+      </aside>}
+    </div>
+
+    {err && <div className="notice n-warn ix-w-err" role="alert"><div>{err}</div></div>}
+    <div className="ix-w-f">
       <label className="check"><input type="checkbox" checked={mark} onChange={(e) => setMark(e.target.checked)} /><span>Mark as replied</span></label>
+      <small className="muted ix-w-hint">⌘/Ctrl + Enter to send · ⌘/Ctrl + K for a link · kept in this conversation</small>
       <span className="ix-compose-btns">
-        <button type="button" className="btn btn-ghost" onClick={() => { if (!dirty || confirm('Discard this reply?')) { clear(); onCancel(); } }}>{dirty ? 'Discard' : 'Cancel'}</button>
+        <button type="button" className="btn btn-ghost" onClick={close}>{dirty ? 'Discard' : 'Cancel'}</button>
         <button className="btn btn-primary" disabled={busy || !d.subject.trim() || !d.body.trim()}><Icon n="send" />{busy ? 'Sending…' : 'Send'}</button>
       </span>
     </div>
-    <small className="muted">⌘/Ctrl + Enter to send. Sent in the email design from Settings → Email templates. The reply and its text are kept in this message’s history.</small>
   </form>;
 }
 

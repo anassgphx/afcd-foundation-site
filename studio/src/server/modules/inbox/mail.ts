@@ -18,6 +18,8 @@ import { audit, type Actor } from '../../audit.ts';
 import { decrypt, encrypt, storedKey } from '../google/crypto.ts';
 import { compose } from '../settings/email-layout.ts';
 import { senderVars } from '../settings/templates.ts';
+import { literal } from '../settings/email-markup.ts';
+import { checkParts, pictures } from '../settings/email-pictures.ts';
 
 type Me = NonNullable<Actor>;
 export type Security = 'starttls' | 'tls' | 'none';
@@ -124,8 +126,31 @@ const replySchema = z.object({
   preheader: z.string().trim().max(150).optional(),
   button: z.object({ label: z.string().trim().min(1).max(40), url: z.string().trim().max(500).regex(/^(https:\/\/|mailto:)[^\s"'<>]+$/i, 'The button link must be https:// or mailto:.') }).strict().nullable().optional(),
   details: z.object({ title: z.string().trim().max(60).optional(), rows: z.array(z.object({ label: z.string().trim().max(40), value: z.string().trim().max(160) }).strict()).max(8) }).strict().nullable().optional(),
+  // the editor (rich: true): the body is the light markup of settings/email-markup.ts (bold, links, lists, pictures,
+  // buttons) and holds only what staff wrote; with quote, the server adds the sender's message under it, as plain text
+  rich: z.literal(true).optional(),
+  quote: z.boolean().optional(),
+  lang: z.enum(['en', 'fr', 'ar']).optional(),                // the email's language; Arabic is laid out right to left
 }).strict();
 const HOURLY_LIMIT = 60;
+
+const when = (d: Date, lang = 'en') => d.toLocaleString(lang === 'ar' ? 'ar-MA' : lang === 'fr' ? 'fr-FR' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Casablanca' });
+/** The sender's message quoted under a reply. It is a stranger's text: escaped, so it can never become a link, button or picture. */
+export function quoteOf(m: { createdAt: Date; name: string; email: string; message: string }, lang = 'en') {
+  const who = literal((m.name || m.email).replace(/\s+/g, ' ').trim());
+  const lines = m.message.slice(0, 4000).replace(/\r\n?/g, '\n').split('\n').map((l) => `> ${literal(l)}`.trimEnd());
+  const head = lang === 'ar' ? `في ${when(m.createdAt, lang)}، كتب ${who}:` : lang === 'fr' ? `Le ${when(m.createdAt, lang)}, ${who} a écrit :` : `On ${when(m.createdAt)}, ${who} wrote:`;
+  return `---\n${head}\n${lines.join('\n')}`;
+}
+type Reply = z.infer<typeof replySchema>;
+type Contact = { createdAt: Date; name: string; email: string; data: Record<string, string> };
+/** What is composed and kept: the text as written, or (editor) the markup with the quote added, and how to draw it. */
+async function content(db: DB, cfg: Config, d: Reply, m: Contact, inside: boolean) {
+  if (!d.rich) return { body: d.body, rich: null };
+  await checkParts(db, d.body);
+  const body = d.quote ? `${d.body.trimEnd()}\n\n${quoteOf({ ...m, message: m.data.message ?? '' }, d.lang)}` : d.body;
+  return { body, rich: { image: await pictures(db, cfg, body, inside), form: () => '' } };
+}
 
 /** Sends a reply to the sender of a contact message, records it in the history and (by default) marks it Replied. */
 export async function sendReply(db: DB, cfg: Config, me: Me, id: string, raw: unknown) {
@@ -140,10 +165,12 @@ export async function sendReply(db: DB, cfg: Config, me: Me, id: string, raw: un
   if (n >= HOURLY_LIMIT) throw new AppError(429, `You’ve sent ${HOURLY_LIMIT} replies in the last hour. Wait a little before sending more.`);
 
   const [u] = await db.select({ name: users.name }).from(users).where(eq(users.id, me.id));
-  const msg = await compose(db, { subject: r.data.subject, body: r.data.body, heading: r.data.heading, preheader: r.data.preheader, button: r.data.button ?? null, details: r.data.details ?? null },
+  const c = await content(db, cfg, r.data, m, false);
+  const msg = await compose(db, { subject: r.data.subject, body: c.body, rich: c.rich, lang: r.data.lang, heading: r.data.heading, preheader: r.data.preheader, button: r.data.button ?? null, details: r.data.details ?? null },
     await senderVars(db, { name: u?.name ?? '' }));
   const sent = await deliver(cfg, { to: m.email, subject: r.data.subject, ...msg });
-  await db.insert(submissionEvents).values({ submissionId: id, actorId: me.id, kind: 'email_sent', body: r.data.body, meta: { subject: r.data.subject, to: m.email, from: sent.from, messageId: sent.messageId } });
+  // rich: the history shows it as plain text, and mailing/images.ts serves its pictures to the person who got it
+  await db.insert(submissionEvents).values({ submissionId: id, actorId: me.id, kind: 'email_sent', body: c.body, meta: { subject: r.data.subject, to: m.email, from: sent.from, messageId: sent.messageId, ...(c.rich ? { rich: true } : {}) } });
   const now = new Date();
   if (r.data.markReplied && m.status !== 'replied' && m.status !== 'closed') {
     await db.update(formSubmissions).set({ status: 'replied', closedAt: null, readAt: m.readAt ?? now, updatedAt: now }).where(eq(formSubmissions.id, id));
@@ -156,14 +183,15 @@ export async function sendReply(db: DB, cfg: Config, me: Me, id: string, raw: un
 }
 
 /** The reply as it will be sent (subject, branded HTML and text), for the composer's preview. Sends and records nothing. */
-export async function previewReply(db: DB, me: Me, id: string, raw: unknown) {
+export async function previewReply(db: DB, cfg: Config, me: Me, id: string, raw: unknown) {
   const r = replySchema.safeParse(raw);
   if (!r.success) throw new AppError(422, r.error.issues[0]?.message ?? 'Check the reply.');
   if (!z.string().uuid().safeParse(id).success) throw new AppError(404, 'Message not found.');
-  const [m] = await db.select({ id: formSubmissions.id }).from(formSubmissions).where(and(eq(formSubmissions.id, id), eq(formSubmissions.formKey, 'contact')));
+  const [m] = await db.select({ createdAt: formSubmissions.createdAt, name: formSubmissions.name, email: formSubmissions.email, data: formSubmissions.data }).from(formSubmissions).where(and(eq(formSubmissions.id, id), eq(formSubmissions.formKey, 'contact')));
   if (!m) throw new AppError(404, 'Message not found.');
   const [u] = await db.select({ name: users.name }).from(users).where(eq(users.id, me.id));
-  const msg = await compose(db, { subject: r.data.subject, body: r.data.body, heading: r.data.heading, preheader: r.data.preheader, button: r.data.button ?? null, details: r.data.details ?? null },
+  const c = await content(db, cfg, r.data, m, true);
+  const msg = await compose(db, { subject: r.data.subject, body: c.body, rich: c.rich, lang: r.data.lang, heading: r.data.heading, preheader: r.data.preheader, button: r.data.button ?? null, details: r.data.details ?? null },
     await senderVars(db, { name: u?.name ?? '' }));
   return { subject: r.data.subject, ...msg };
 }

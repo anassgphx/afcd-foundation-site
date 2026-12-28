@@ -6,7 +6,7 @@ import { and, desc, eq, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { DB } from '../../db/client.ts';
 import type { Config } from '../../config.ts';
-import { applyCalls, applyDecisions, applyMessageBatches, applyMessages, applyMessageTemplates, applySubmissionEvents, applySubmissions, type MessageVariant } from '../../db/schema.ts';
+import { applyCalls, applyDecisions, applyMessageBatches, applyMessages, applyMessageTemplates, applySubmissionEvents, applySubmissions, users, type MessageVariant } from '../../db/schema.ts';
 import { AppError } from '../../http.ts';
 import { audit, type Actor } from '../../audit.ts';
 import { deliver, mailSettings } from '../inbox/mail.ts';
@@ -25,7 +25,7 @@ export const VARIABLES: Record<string, string> = {
   applicant_name: 'The applicant’s name', call_title: 'The call’s title', reference: 'The application reference', contact_email: 'The call’s contact email', submitted_date: 'The date the application was submitted',
 };
 export const KEYS = ['receipt', 'stage_eligibility_review', 'missing_documents', 'stage_under_evaluation', 'stage_shortlisted', 'stage_interview', 'reminder', 'stage_withdrawn',
-  'decision_selected', 'decision_waitlisted', 'decision_not_selected'] as const;
+  'decision_selected', 'decision_waitlisted', 'decision_not_selected', 'participant_info', 'participant_change', 'participant_reminder', 'participant_thanks'] as const;
 export type Key = (typeof KEYS)[number];
 /** The follow-up to people who started and did not submit (followups.ts). Its text is edited with the others, but it is
  *  not one of KEYS: those are for applications, and this one needs a personal link only followups.ts can make. */
@@ -64,12 +64,14 @@ export const KEY_LABEL: Record<TextKey, string> = {
   receipt: 'Application received', stage_eligibility_review: 'Eligibility check started', missing_documents: 'Missing documents or information', stage_under_evaluation: 'Application in review', stage_shortlisted: 'Shortlisted',
   stage_interview: 'Invitation to interview', reminder: 'Reminder', stage_withdrawn: 'Withdrawal confirmed',
   decision_selected: 'Decision: selected', decision_waitlisted: 'Decision: waitlisted', decision_not_selected: 'Decision: not selected',
+  participant_info: 'Practical information', participant_change: 'Change of date, time or place', participant_reminder: 'Reminder to participants', participant_thanks: 'Thank you for taking part',
 };
 /** Where each template belongs in the applicant's journey (the editor groups them this way). */
-export const KEY_GROUP: Record<TextKey, 'unfinished' | 'received' | 'review' | 'decision' | 'event'> = {
+export const KEY_GROUP: Record<TextKey, 'unfinished' | 'received' | 'review' | 'decision' | 'participants' | 'event'> = {
   unfinished: 'unfinished', checkin_invite: 'event', checkin_reminder: 'event', team_emails: 'received',
   receipt: 'received', stage_eligibility_review: 'review', missing_documents: 'review', stage_under_evaluation: 'review', stage_shortlisted: 'review', stage_interview: 'review', reminder: 'review', stage_withdrawn: 'review',
   decision_selected: 'decision', decision_waitlisted: 'decision', decision_not_selected: 'decision',
+  participant_info: 'participants', participant_change: 'participants', participant_reminder: 'participants', participant_thanks: 'participants',
 };
 /** Stage emails: the application status each one is written for. It can only be sent to applications at that stage. */
 export const STAGE_KEYS = { stage_eligibility_review: 'eligibility_review', stage_under_evaluation: 'under_evaluation', stage_shortlisted: 'shortlisted', stage_interview: 'interview', stage_withdrawn: 'withdrawn' } as const;
@@ -164,6 +166,26 @@ export const BUILT_IN: Record<TextKey, Record<Lang, MessageVariant>> = {
     fr: V('Votre candidature à {{call_title}}', 'Bonjour {{applicant_name}},\n\nMerci de votre intérêt pour « {{call_title}} » et du temps consacré à votre candidature (référence {{reference}}). Après un examen attentif, nous ne pouvons pas vous proposer de place cette fois-ci.\n\nNous espérons vous revoir lors de prochains appels. Pour toute question, écrivez à {{contact_email}}.'),
     ar: V('طلبك في {{call_title}}', 'مرحبًا {{applicant_name}}،\n\nشكرًا لاهتمامك بـ«{{call_title}}» وللوقت الذي خصصته لطلبك (المرجع {{reference}}). بعد دراسة متأنية، لا يمكننا أن نقترح عليك مكانًا هذه المرة.\n\nنأمل أن نراك في دعوات قادمة. لأي سؤال، راسلنا على {{contact_email}}.'),
   },
+  participant_info: {
+    en: V('Practical information: {{call_title}}', 'Dear {{applicant_name}},\n\nHere is what you need to know before “{{call_title}}”.\n\nDate and time: [Date and time]\nPlace: [Place and address]\nWhat to bring: [What to bring]\n\nIf you can no longer come or have a question, write to {{contact_email}}.\n\nWe look forward to seeing you.'),
+    fr: V('Informations pratiques : {{call_title}}', 'Bonjour {{applicant_name}},\n\nVoici ce qu’il faut savoir avant « {{call_title}} ».\n\nDate et heure : [Date et heure]\nLieu : [Lieu et adresse]\nÀ apporter : [Ce qu’il faut apporter]\n\nSi vous ne pouvez plus venir ou pour toute question, écrivez à {{contact_email}}.\n\nAu plaisir de vous retrouver.'),
+    ar: V('معلومات عملية: {{call_title}}', 'مرحبًا {{applicant_name}}،\n\nإليك ما تحتاج إلى معرفته قبل «{{call_title}}».\n\nالتاريخ والوقت: [التاريخ والوقت]\nالمكان: [المكان والعنوان]\nما يجب إحضاره: [ما يجب إحضاره]\n\nإذا تعذر عليك الحضور أو كان لديك سؤال، راسلنا على {{contact_email}}.\n\nنتطلع إلى لقائك.'),
+  },
+  participant_change: {
+    en: V('Change of plan: {{call_title}}', 'Dear {{applicant_name}},\n\nSomething has changed for “{{call_title}}”:\n\n[What changes: the new date, time or place]\n\nEverything else stays the same. If this is a problem for you, write to {{contact_email}} as soon as possible.'),
+    fr: V('Changement de programme : {{call_title}}', 'Bonjour {{applicant_name}},\n\nIl y a un changement pour « {{call_title}} » :\n\n[Ce qui change : la nouvelle date, l’heure ou le lieu]\n\nLe reste ne change pas. Si cela vous pose un problème, écrivez au plus vite à {{contact_email}}.'),
+    ar: V('تغيير في البرنامج: {{call_title}}', 'مرحبًا {{applicant_name}}،\n\nهناك تغيير بخصوص «{{call_title}}»:\n\n[ما الذي تغير: التاريخ أو الوقت أو المكان الجديد]\n\nيبقى كل شيء آخر كما هو. إذا كان هذا يطرح لك مشكلة، راسلنا في أقرب وقت على {{contact_email}}.'),
+  },
+  participant_reminder: {
+    en: V('Reminder: {{call_title}}', 'Dear {{applicant_name}},\n\nA short reminder about “{{call_title}}”:\n\n[What the reminder is about]\n\nIf you can no longer come or have a question, write to {{contact_email}}.'),
+    fr: V('Rappel : {{call_title}}', 'Bonjour {{applicant_name}},\n\nUn petit rappel concernant « {{call_title}} » :\n\n[L’objet du rappel]\n\nSi vous ne pouvez plus venir ou pour toute question, écrivez à {{contact_email}}.'),
+    ar: V('تذكير: {{call_title}}', 'مرحبًا {{applicant_name}}،\n\nتذكير قصير بخصوص «{{call_title}}»:\n\n[موضوع التذكير]\n\nإذا تعذر عليك الحضور أو كان لديك سؤال، راسلنا على {{contact_email}}.'),
+  },
+  participant_thanks: {
+    en: V('Thank you for taking part in {{call_title}}', 'Dear {{applicant_name}},\n\nThank you for taking part in “{{call_title}}”. We were glad to have you with us.\n\nIf you have a question or would like to share a thought, write to {{contact_email}}.'),
+    fr: V('Merci pour votre participation à {{call_title}}', 'Bonjour {{applicant_name}},\n\nMerci d’avoir participé à « {{call_title}} ». Nous avons été heureux de vous avoir parmi nous.\n\nPour toute question ou pour partager une remarque, écrivez à {{contact_email}}.'),
+    ar: V('شكرًا على مشاركتك في {{call_title}}', 'مرحبًا {{applicant_name}}،\n\nشكرًا على مشاركتك في «{{call_title}}». سعدنا بوجودك معنا.\n\nلأي سؤال أو ملاحظة، راسلنا على {{contact_email}}.'),
+  },
 };
 
 // ---------------------------------------------------------------- Rendering
@@ -235,14 +257,14 @@ export async function resetTemplate(db: DB, me: Me, callId: string, key: string)
 
 // ---------------------------------------------------------------- Queueing
 const EMAIL = /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[a-z]{2,}$/i;
-type Q = { call: Call; sub: Sub; kind: 'receipt' | 'decision' | 'stage' | 'custom'; dedupeKey: string; subject: string; body: string; decisionId?: string; batchId?: string; queuedBy: string | null };
+type Q = { call: Call; sub: Sub; kind: 'receipt' | 'decision' | 'stage' | 'custom'; dedupeKey: string; subject: string; body: string; decisionId?: string; batchId?: string; queuedBy: string | null; only?: Set<string> };
 /** Queues one email (or nothing when the same purpose was already queued for this application). One that was cancelled
  *  never went out, so it does not count: it is queued again, with the text as it is now. Everything but the receipt also
  *  goes to each team member who has an email, greeted by their own name (one row each, so each is sent and retried on
- *  its own). Returns the applicant's own email, else the first team member's. */
+ *  its own); `only` keeps some of them ('' = the applicant). Returns the applicant's own email, else the first team member's. */
 async function enqueue(db: DB, q: Q) {
   const people = [{ key: '', name: q.sub.applicantName, email: q.sub.applicantEmail },
-    ...(q.kind === 'receipt' ? [] : (q.sub.team ?? []).map((m) => ({ key: m.key, name: m.name, email: m.email })))].filter((p) => EMAIL.test(p.email));
+    ...(q.kind === 'receipt' ? [] : (q.sub.team ?? []).map((m) => ({ key: m.key, name: m.name, email: m.email })))].filter((p) => EMAIL.test(p.email) && (!q.only || q.only.has(p.key)));
   const now = new Date();
   let first = null;
   for (const p of people) {
@@ -427,9 +449,28 @@ export const PLACEHOLDER = /\[[^\]\n]{2,120}\]/;
 const idsSchema = z.array(z.string().uuid()).min(1).max(2000);
 const kindOf = (key: Key | null): Q['kind'] => (!key ? 'custom' : key in DECISION_OF ? 'decision' : key in STAGE_KEYS ? 'stage' : key === 'receipt' ? 'receipt' : 'custom');
 
-/** Which templates each application already got (queued, sending, sent or failed; not cancelled), latest first. */
-async function sentHistory(db: DB, ids: string[]) {
-  const rows = await db.select({ sub: applyMessages.submissionId, key: applyMessages.dedupeKey, at: applyMessages.createdAt, outcome: applyDecisions.outcome })
+/** The Participants tab writes to people, not applications: "<application>:<team member key>" (nothing after the colon =
+ *  the applicant). The application ids travel beside it, because access is checked on those (access.ts). */
+const peopleSchema = z.array(z.string().regex(/^[0-9a-f-]{36}:[a-z0-9]{0,12}$/i)).min(1).max(5000).optional();
+function peopleOf(ids: string[], people: string[] | undefined) {
+  if (!people) return null;
+  const m = new Map<string, Set<string>>();
+  for (const p of people) { const [id, key] = p.split(':'); m.set(id, (m.get(id) ?? new Set()).add(key)); }
+  if (m.size !== ids.length || ids.some((id) => !m.has(id))) throw new AppError(422, 'The chosen people do not match the chosen applications.');
+  return m;
+}
+/** The chosen people of one application, with their own name and email; someone no longer on its team is refused. */
+function personsOf(s: Sub, keys: Set<string>) {
+  const all = [{ key: '', name: s.applicantName, email: s.applicantEmail }, ...(s.team ?? []).map((m) => ({ key: m.key, name: m.name, email: m.email }))];
+  const got = all.filter((p) => keys.has(p.key));
+  if (got.length !== keys.size) throw new AppError(409, `The team of ${s.reference} has changed. Reload and choose the people again.`);
+  return got;
+}
+const TAKING_PART = ['selected', 'waitlisted'];
+
+/** Which templates each application (or each person) already got (queued, sending, sent or failed; not cancelled), latest first. */
+async function sentHistory(db: DB, ids: string[], perPerson = false) {
+  const rows = await db.select({ sub: applyMessages.submissionId, member: applyMessages.memberKey, key: applyMessages.dedupeKey, at: applyMessages.createdAt, outcome: applyDecisions.outcome })
     .from(applyMessages).leftJoin(applyDecisions, eq(applyDecisions.id, applyMessages.decisionId))
     .where(and(inArray(applyMessages.submissionId, ids), sql`${applyMessages.status} <> 'cancelled'`)).orderBy(desc(applyMessages.createdAt));
   const out = new Map<string, Record<string, string>>();
@@ -437,7 +478,8 @@ async function sentHistory(db: DB, ids: string[]) {
     const [p, k] = r.key.split(':');
     const key = p === 'receipt' ? 'receipt' : p === 'stage' || p === 'tpl' ? k : p === 'decision' && r.outcome ? `decision_${r.outcome}` : null;
     if (!key || key === 'blank') continue;
-    const m = out.get(r.sub) ?? {}; m[key] ??= r.at.toISOString(); out.set(r.sub, m);
+    const who = perPerson ? `${r.sub}:${r.member}` : r.sub;
+    const m = out.get(who) ?? {}; m[key] ??= r.at.toISOString(); out.set(who, m);
   }
   return out;
 }
@@ -445,7 +487,7 @@ async function sentHistory(db: DB, ids: string[]) {
 /** Everything the composer shows for the chosen applications: every template in effect (the call's own when they all
  *  belong to one call, else the Studio defaults), and per applicant its stage, approved decision and emails already sent. */
 export async function composeContext(db: DB, raw: unknown) {
-  const b = z.object({ submissionIds: idsSchema }).strict().safeParse(raw);
+  const b = z.object({ submissionIds: idsSchema, people: peopleSchema }).strict().safeParse(raw);
   if (!b.success) throw new AppError(422, 'Choose the applications.');
   const ids = [...new Set(b.data.submissionIds)];
   const subs = await db.select().from(applySubmissions).where(inArray(applySubmissions.id, ids));
@@ -453,35 +495,38 @@ export async function composeContext(db: DB, raw: unknown) {
   const callIds = [...new Set(subs.map((s) => s.callId))];
   const calls = await db.select({ id: applyCalls.id, reference: applyCalls.reference, title: applyCalls.title }).from(applyCalls).where(inArray(applyCalls.id, callIds));
   const decided = await db.select({ sub: applyDecisions.submissionId, outcome: applyDecisions.outcome }).from(applyDecisions).where(and(inArray(applyDecisions.submissionId, ids), eq(applyDecisions.status, 'approved')));
-  const sent = await sentHistory(db, ids);
+  const people = peopleOf(ids, b.data.people);
+  const sent = await sentHistory(db, ids, !!people);
   const one = callIds.length === 1 ? callIds[0] : null;
   return {
     variables: VARIABLES, calls, sharedTemplates: !one,
     templates: await Promise.all(KEYS.map((k) => effective(db, one, k))),
-    recipients: subs.map((s) => ({ id: s.id, reference: s.reference, name: s.applicantName, email: s.applicantEmail, validEmail: EMAIL.test(s.applicantEmail), lang: (['en', 'fr', 'ar'].includes(s.lang) ? s.lang : 'en') as Lang,
-      status: s.status, callId: s.callId, inBin: !!s.deletedAt, decision: decided.find((d) => d.sub === s.id)?.outcome ?? null, sent: sent.get(s.id) ?? {} })),
+    recipients: subs.flatMap((s) => (people ? personsOf(s, people.get(s.id)!).map((p) => ({ ...p, id: `${s.id}:${p.key}` })) : [{ id: s.id, name: s.applicantName, email: s.applicantEmail }]).map((p) => ({ id: p.id, submissionId: s.id, reference: s.reference, name: p.name, email: p.email, validEmail: EMAIL.test(p.email), lang: (['en', 'fr', 'ar'].includes(s.lang) ? s.lang : 'en') as Lang,
+      status: s.status, callId: s.callId, inBin: !!s.deletedAt, decision: decided.find((d) => d.sub === s.id)?.outcome ?? null, sent: sent.get(p.id) ?? {} }))),
   };
 }
 
 /** The real branded email for one applicant, from text being edited (nothing is queued). */
 export async function composePreview(db: DB, raw: unknown) {
-  const b = z.object({ submissionId: z.string().uuid(), lang: z.enum(['en', 'fr', 'ar']).optional(), subject: z.string().max(200), body: z.string().max(10000) }).strict().safeParse(raw);
+  const b = z.object({ submissionId: z.string().uuid(), member: z.string().max(12).optional(), lang: z.enum(['en', 'fr', 'ar']).optional(), subject: z.string().max(200), body: z.string().max(10000) }).strict().safeParse(raw);
   if (!b.success) throw new AppError(422, 'Choose an application.');
   const [s] = await db.select().from(applySubmissions).where(eq(applySubmissions.id, b.data.submissionId));
   if (!s) throw new AppError(404, 'Application not found.');
   const [c] = await db.select().from(applyCalls).where(eq(applyCalls.id, s.callId));
-  const vars = varsOf(s, c);
+  const [who] = personsOf(s, new Set([b.data.member ?? '']));
+  const vars = varsOf({ ...s, applicantName: who.name }, c);
   const lang = b.data.lang ?? ((['en', 'fr', 'ar'] as const).find((l) => l === s.lang) ?? 'en');
   const subject = render(b.data.subject, vars, true), body = render(b.data.body, vars);
-  return { to: s.applicantEmail, lang, subject, ...(await compose(db, { subject, body, lang })), unknown: [...new Set([...unknownVariables(b.data.subject), ...unknownVariables(b.data.body)])] };
+  return { to: who.email, lang, subject, ...(await compose(db, { subject, body, lang })), unknown: [...new Set([...unknownVariables(b.data.subject), ...unknownVariables(b.data.body)])] };
 }
 
 /** Sends the edited text to each chosen applicant, one email each, in their language when that version was written.
  *  A decision email only goes to an applicant whose approved decision matches it (and is linked to that decision).
- *  Sending the same template again is allowed: the composer warns, the server does not block it. */
+ *  Sending the same template again is allowed: the composer warns, the server does not block it.
+ *  With `people` it goes to exactly those people, who must still be selected (or on the waiting list). */
 export async function composeSend(db: DB, me: Me, raw: unknown) {
   const variant = variantSchema.optional();
-  const b = z.object({ key: z.enum(KEYS).nullable(), submissionIds: idsSchema, variants: z.object({ en: variant, fr: variant, ar: variant }).strict(), confirm: z.number().int() }).strict().safeParse(raw);
+  const b = z.object({ key: z.enum(KEYS).nullable(), submissionIds: idsSchema, people: peopleSchema, variants: z.object({ en: variant, fr: variant, ar: variant }).strict(), confirm: z.number().int() }).strict().safeParse(raw);
   if (!b.success) throw new AppError(422, b.error.issues[0]?.message ?? 'Write the subject and the message.', b.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })));
   const vs = Object.fromEntries(Object.entries(b.data.variants).filter(([, v]) => v)) as Partial<Record<Lang, MessageVariant>>;
   if (!Object.keys(vs).length) throw new AppError(422, 'Write the subject and the message.');
@@ -491,7 +536,8 @@ export async function composeSend(db: DB, me: Me, raw: unknown) {
   const hole = texts.map((x) => x.match(PLACEHOLDER)?.[0]).find(Boolean);
   if (hole) throw new AppError(422, `Fill in or remove ${hole} before sending.`);
   const ids = [...new Set(b.data.submissionIds)];
-  if (b.data.confirm !== ids.length) throw new AppError(422, `Confirm the number of applicants (${ids.length}).`);
+  const people = peopleOf(ids, b.data.people), count = people ? [...people.values()].reduce((n, x) => n + x.size, 0) : ids.length;
+  if (b.data.confirm !== count) throw new AppError(422, `Confirm the number of ${people ? 'people' : 'applicants'} (${count}).`);
   const key = b.data.key;
   return db.transaction(async (tx) => {
     const t2 = tx as unknown as DB;
@@ -499,13 +545,15 @@ export async function composeSend(db: DB, me: Me, raw: unknown) {
     if (subs.length !== ids.length) throw new AppError(404, 'Some applications were not found.');
     const binned = subs.filter((s) => s.deletedAt);
     if (binned.length) throw new AppError(409, `In the bin: ${binned.map((s) => s.reference).join(', ')}. Restore first.`);
+    const gone = people ? subs.filter((s) => !TAKING_PART.includes(s.status)) : [];
+    if (gone.length) throw new AppError(409, `No longer selected: ${gone.slice(0, 10).map((s) => s.reference).join(', ')}${gone.length > 10 ? '…' : ''}. Reload and choose the people again.`);
     const outcome = key ? DECISION_OF[key] : undefined;
     const decisions = outcome ? await t2.select().from(applyDecisions).where(and(inArray(applyDecisions.submissionId, ids), eq(applyDecisions.status, 'approved'), eq(applyDecisions.outcome, outcome))) : [];
     if (outcome) {
       const missing = subs.filter((s) => !decisions.some((d) => d.submissionId === s.id));
       if (missing.length) throw new AppError(409, `“${KEY_LABEL[key!]}” only goes to applicants with that approved decision. Not for: ${missing.slice(0, 10).map((s) => s.reference).join(', ')}${missing.length > 10 ? '…' : ''}.`);
     }
-    const before = await sentHistory(t2, ids);
+    const before = await sentHistory(t2, ids, !!people);
     const pick = (lang: string) => vs[lang as Lang] ?? vs.en ?? Object.values(vs)[0]!;
     let queued = 0, noEmail = 0, again = 0;
     const byCall = new Map<string, Sub[]>(); for (const s of subs) byCall.set(s.callId, [...(byCall.get(s.callId) ?? []), s]);
@@ -514,12 +562,13 @@ export async function composeSend(db: DB, me: Me, raw: unknown) {
       const [batch] = await t2.insert(applyMessageBatches).values({ callId, kind: kindOf(key), count: list.length, subject: key ? KEY_LABEL[key] : pick('en').subject, queuedBy: me.id }).returning();
       let n = 0;
       for (const s of list) {
-        if (!EMAIL.test(s.applicantEmail)) { noEmail++; continue; }
-        if (key && before.get(s.id)?.[key]) again++;
+        const chosen = people ? personsOf(s, people.get(s.id)!) : null, ok = chosen?.filter((p) => EMAIL.test(p.email)) ?? [];
+        if (chosen) { noEmail += chosen.length - ok.length; if (!ok.length) continue; if (key) again += ok.filter((p) => before.get(`${s.id}:${p.key}`)?.[key]).length; }
+        else { if (!EMAIL.test(s.applicantEmail)) { noEmail++; continue; } if (key && before.get(s.id)?.[key]) again++; }
         const v = pick(s.lang);
         const m = await enqueue(t2, { call, sub: s, kind: kindOf(key), dedupeKey: `tpl:${key ?? 'blank'}:${batch.id}:${s.id}`, subject: v.subject, body: v.body,
-          decisionId: decisions.find((d) => d.submissionId === s.id)?.id, batchId: batch.id, queuedBy: me.id });
-        if (m) { queued++; n++; }
+          decisionId: decisions.find((d) => d.submissionId === s.id)?.id, batchId: batch.id, queuedBy: me.id, ...(chosen ? { only: new Set(ok.map((p) => p.key)) } : {}) });
+        if (m) { queued += chosen ? ok.length : 1; n += chosen ? ok.length : 1; }
       }
       await t2.update(applyMessageBatches).set({ count: n }).where(eq(applyMessageBatches.id, batch.id));
       await audit(tx, me, 'apply.messages.compose', { type: 'apply_call', id: callId }, `Queued ${n} “${key ? KEY_LABEL[key] : 'Message'}” email(s) for ${call.reference}`, { batch: batch.id, template: key, sentBefore: again });
@@ -606,6 +655,29 @@ export async function listMessages(db: DB, q: { call?: string; status?: string; 
   return db.select({ id: applyMessages.id, kind: applyMessages.kind, toEmail: applyMessages.toEmail, subject: applyMessages.subject, status: applyMessages.status, attempts: applyMessages.attempts,
     lastError: applyMessages.lastError, sentAt: applyMessages.sentAt, createdAt: applyMessages.createdAt, nextAttemptAt: applyMessages.nextAttemptAt, reference: applySubmissions.reference, submissionId: applyMessages.submissionId, decisionId: applyMessages.decisionId })
     .from(applyMessages).innerJoin(applySubmissions, eq(applySubmissions.id, applyMessages.submissionId)).where(w.length ? and(...(w as never[])) : undefined).orderBy(desc(applyMessages.createdAt)).limit(500);
+}
+
+/** For the Participants tab: who among the selected (and the waiting list) got which email last, who was told the
+ *  decision, and every sending with how it went. Automatic emails (receipts, stages) and other modules' are not listed. */
+export async function participantEmails(db: DB, callId: string) {
+  if (!uuid.safeParse(callId).success) throw new AppError(404, 'Call not found.');
+  const rows = await db.select({ id: applyMessages.id, sub: applyMessages.submissionId, member: applyMessages.memberKey, batch: applyMessages.batchId, decision: applyMessages.decisionId, subject: applyMessages.subject, to: applyMessages.toEmail,
+    status: applyMessages.status, error: applyMessages.lastError, sentAt: applyMessages.sentAt, at: applyMessages.createdAt, by: users.name })
+    .from(applyMessages).innerJoin(applySubmissions, eq(applySubmissions.id, applyMessages.submissionId)).leftJoin(users, eq(users.id, applyMessages.queuedBy))
+    .where(and(eq(applyMessages.callId, callId), inArray(applySubmissions.status, ['selected', 'waitlisted']), isNull(applySubmissions.deletedAt), inArray(applyMessages.kind, ['decision', 'custom'])))
+    .orderBy(desc(applyMessages.createdAt));
+  const last: Record<string, { id: string; subject: string; status: string; at: string }> = {}, told = new Set<string>();
+  type Batch = { id: string; message: string; subject: string; at: string; by: string | null; total: number; sent: number; waiting: number; failed: number; cancelled: number; problems: { id: string; to: string; error: string | null }[] };
+  const batches = new Map<string, Batch>();
+  for (const r of rows) {
+    const who = `${r.sub}:${r.member}`;
+    if (r.status !== 'cancelled') { last[who] ??= { id: r.id, subject: r.subject, status: r.status, at: (r.sentAt ?? r.at).toISOString() }; if (r.decision) told.add(who); }
+    const k = r.batch ?? r.id, b = batches.get(k) ?? { id: k, message: r.id, subject: r.subject, at: r.at.toISOString(), by: r.by, total: 0, sent: 0, waiting: 0, failed: 0, cancelled: 0, problems: [] };
+    b.total++; b[r.status === 'sent' ? 'sent' : r.status === 'failed' ? 'failed' : r.status === 'cancelled' ? 'cancelled' : 'waiting']++;
+    if (r.status === 'failed') b.problems.push({ id: r.id, to: r.to, error: r.error });
+    batches.set(k, b);
+  }
+  return { last, told: [...told], batches: [...batches.values()].slice(0, 100) };
 }
 
 export async function messageBody(db: DB, id: string) {

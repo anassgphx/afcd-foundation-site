@@ -380,6 +380,8 @@ export function registerApplyMessageRoutes(api: Hono<Env>) {
   });
   // participants: the selected applicants (and the waiting list), to export or print; printing is recorded like an export
   api.get('/apply/calls/:id/participants', perm('apply.submission.read'), async (c) => c.json(await P.participants(c.var.db, c.req.param('id'))));
+  // who was written to and how it went; writing itself goes through the composer (messages/compose, with `people`)
+  api.get('/apply/calls/:id/participants/emails', perm('apply.submission.read'), perm('apply.message'), async (c) => c.json(await MSG.participantEmails(c.var.db, c.req.param('id'))));
   api.post('/apply/calls/:id/participants/printed', perm('apply.submission.read'), perm('apply.export'), async (c) => c.json(await P.recordPrint(c.var.db, actor(c), c.req.param('id'), await body(c))));
   // alumni: the selected participants joining the mailing list (only those who agreed in the form); needs the mailing list rights too
   api.post('/apply/calls/:id/participants/mailing', perm('apply.submission.read'), perm('mailing.manage'), async (c) => c.json(await AL.participantsToMailing(c.var.db, actor(c), c.req.param('id'), await body(c))));
@@ -398,7 +400,10 @@ export function registerApplyMessageRoutes(api: Hono<Env>) {
   api.put('/apply/calls/:id/views/:view', perm('apply.submission.read'), async (c) => c.json(await R.saveView(c.var.db, actor(c), c.req.param('id'), await body(c), can(c.var.user!.role, 'apply.submission.manage'), c.req.param('view'))));
   api.delete('/apply/calls/:id/views/:view', perm('apply.submission.read'), async (c) => c.json(await R.deleteView(c.var.db, actor(c), c.req.param('id'), c.req.param('view'), can(c.var.user!.role, 'apply.submission.manage'))));
   api.post('/apply/messages/compose/context', perm('apply.message'), async (c) => c.json(await MSG.composeContext(c.var.db, await body(c))));
-  api.post('/apply/messages/compose/preview', perm('apply.message'), async (c) => c.json(await MSG.composePreview(c.var.db, await body(c))));
+  api.post('/apply/messages/compose/preview', perm('apply.message'), async (c) => {
+    const p = await MSG.composePreview(c.var.db, await body(c)), logo = previewLogo(c.var.cfg.siteRoot);   // the preview carries the logo itself, as above
+    return c.json({ ...p, html: p.html?.replace(/https?:\/\/[^"]*\/assets\/brand\/afcd-logo(-white)?\.png/g, (u, w) => (w ? logo.dark : logo.uri) || u) });
+  });
   api.post('/apply/messages/compose/send', perm('apply.message'), async (c) => c.json(await MSG.composeSend(c.var.db, actor(c), await body(c))));
   api.post('/apply/messages/custom', perm('apply.message'), async (c) => c.json(await MSG.queueCustom(c.var.db, actor(c), await body(c))));
   api.get('/apply/messages', perm('apply.message'), async (c) => c.json(await MSG.listMessages(c.var.db, { call: c.req.query('call'), status: c.req.query('status'), submission: c.req.query('submission') }, scopeOf(c))));

@@ -9,17 +9,19 @@ import { Loading } from '../pages/Dashboard.tsx';
 import { StatusBadge } from './badges.tsx';
 import { STAGES, stageCount } from './Applicants.tsx';
 import { STAGES as STAGE_DEF } from '../../server/modules/apply/stages.ts';
+import { Composer } from './Composer.tsx';
+import { EmailHistory, EmailPeople, LastEmail, useParticipantEmails, type Reach } from './ParticipantEmails.tsx';
 import './participants.css';
 
 type Col = { key: string; label: string; type?: string; page?: string; removed: boolean };
 type Person = { id: string; reference: string; name: string; email: string; status: 'selected' | 'waitlisted'; lang: string; values: Record<string, string>; scoreBp?: number | null; scoreReviews?: number; decisionEmailAt?: string | null;
-  team?: { name: string; email: string; phone: string; age: string }[]; role?: 'Lead' | 'Member' | 'Individual'; key?: string };
+  team?: { key: string; name: string; email: string; phone: string; age: string }[]; role?: 'Lead' | 'Member' | 'Individual'; key?: string; who?: string };
 /** One line per person: each applicant, then the team members they named (name, email and phone are theirs: the
  *  member's phone and email fill the phone and email columns, other answers belong to the lead). */
-const expand = (list: Person[], phoneKeys: string[], emailKeys: string[] = []): Person[] => list.flatMap((p) => [{ ...p, key: p.id, role: p.team?.length ? 'Lead' as const : 'Individual' as const },
-  ...(p.team ?? []).map((m, i) => ({ ...p, key: `${p.id}:${i}`, role: 'Member' as const, name: m.name, email: m.email,
+const expand = (list: Person[], phoneKeys: string[], emailKeys: string[] = []): Person[] => list.flatMap((p) => [{ ...p, key: p.id, who: `${p.id}:`, role: p.team?.length ? 'Lead' as const : 'Individual' as const },
+  ...(p.team ?? []).map((m, i) => ({ ...p, key: `${p.id}:${i}`, who: `${p.id}:${m.key}`, role: 'Member' as const, name: m.name, email: m.email,
     values: Object.fromEntries([...phoneKeys.map((k) => [k, m.phone]), ...emailKeys.map((k) => [k, m.email])]) }))]);
-type Data = { call: { id: string; reference: string; title: string; timeZone: string; places: number | null; location: string };
+type Data = { groups: { id: string; name: string }[]; groupOf: Record<string, string>; call: { id: string; reference: string; title: string; timeZone: string; places: number | null; location: string };
   program?: { name: string | null; logo: { url: string; w: number; h: number } | null }; phoneKey: string | null; columns: Col[]; selected: Person[]; waitlisted: Person[] };
 const errText = (e: unknown) => (e instanceof ApiError ? e.message : (e as Error).message);
 const KEY = (id: string) => `afcd-participants:${id}`;
@@ -44,6 +46,8 @@ export function CallParticipants({ callId }: { callId: string }) {
   const [by, setBy] = useState<'name' | 'score'>('name');
   const [mail, setMail] = useState(false);
   const [undo, setUndo] = useState<Person | null>(null);
+  const mayMail = can('apply.message'), mails = useParticipantEmails(callId, mayMail);
+  const [ticked, setTicked] = useState<Set<string>>(new Set()); const [writing, setWriting] = useState<string[] | null>(null);
   const reload = () => api<Data>(`/apply/calls/${callId}/participants`).then(setD).catch((e) => setErr(errText(e)));
   useEffect(() => { void reload(); }, [callId]);   // eslint-disable-line react-hooks/exhaustive-deps
   // the chosen columns are remembered in this browser for this call; by default the phone number(s)
@@ -70,6 +74,10 @@ export function CallParticipants({ callId }: { callId: string }) {
   const places = d.call.places;
   // a team takes one place per person: the lead and each member
   const nPeople = d.selected.reduce((x, p) => x + 1 + (p.team?.length ?? 0), 0), nTeams = d.selected.filter((p) => p.team?.length).length;
+
+  const reach: Reach[] = people.map((p) => ({ who: p.who!, name: p.name, email: p.email, selected: p.status === 'selected', group: d.groupOf[p.who!] ?? null, told: !!mails.data?.told.includes(p.who!) }));
+  const chosen = reach.filter((p) => ticked.has(p.who));   // only people on screen: the waiting list leaves with its tick box
+  const tick = (who: string) => setTicked((t) => { const n = new Set(t); if (!n.delete(who)) n.add(who); return n; });
 
   async function exportAs(format: 'csv' | 'xlsx') {
     setBusy(format);
@@ -121,21 +129,26 @@ export function CallParticipants({ callId }: { callId: string }) {
         <label className="ap-check"><input type="checkbox" checked={sheet.program} onChange={(e) => setSheet({ ...sheet, program: e.target.checked })} />The program’s logo and name</label></div>}
     </section>}
 
+    {mayMail && people.length > 0 && <EmailPeople people={reach} groups={d.groups} chosen={chosen} onChoose={(w) => setTicked(new Set(w))} onWrite={() => setWriting(chosen.map((p) => p.who))} />}
+    {mayMail && <EmailHistory mails={mails} tz={d.call.timeZone} />}
+
     {people.length === 0 ? <ParticipantsEmpty callId={callId} places={places} />
       : <section className="card pt-list"><div className="pt-scroll"><table className="pt-t">
-        <thead><tr><th className="pt-n">#</th><th>Name</th>{teams && <th>Role</th>}{hasScore && <th>Score</th>}<th>Reference</th><th>Email</th>{wait && <th>List</th>}{shownCols.map((c) => <th key={c.key}>{c.label}</th>)}{mayUndo && <th className="pt-act"><span className="sr-only">Actions</span></th>}</tr></thead>
+        <thead><tr>{mayMail && <th className="pt-ck"><input type="checkbox" aria-label="Choose everyone in this list" checked={chosen.length === reach.length} ref={(el) => { if (el) el.indeterminate = chosen.length > 0 && chosen.length < reach.length; }} onChange={() => setTicked(new Set(chosen.length === reach.length ? [] : reach.map((p) => p.who)))} /></th>}<th className="pt-n">#</th><th>Name</th>{teams && <th>Role</th>}{hasScore && <th>Score</th>}<th>Reference</th><th>Email</th>{wait && <th>List</th>}{shownCols.map((c) => <th key={c.key}>{c.label}</th>)}{mayUndo && <th className="pt-act"><span className="sr-only">Actions</span></th>}</tr></thead>
         <tbody>{(() => { let g = -1, last = ''; return people.map((p, i) => { if (p.id !== last) { g++; last = p.id; } const s = score(p.scoreBp); const size = 1 + (p.team?.length ?? 0);
-          return <tr key={p.key} className={`${g % 2 ? 'pt-g1' : ''}${p.role === 'Lead' ? ' pt-lead' : ''}`}><td className="pt-n">{i + 1}</td>
+          return <tr key={p.key} className={`${g % 2 ? 'pt-g1' : ''}${p.role === 'Lead' ? ' pt-lead' : ''}${mayMail && ticked.has(p.who!) ? ' pt-on' : ''}`}>{mayMail && <td className="pt-ck"><input type="checkbox" aria-label={`Choose ${p.name || p.reference}`} checked={ticked.has(p.who!)} onChange={() => tick(p.who!)} /></td>}<td className="pt-n">{i + 1}</td>
           <td>{p.role === 'Member' ? <span className="pt-member">{p.name || '—'}</span> : <Link to={`/studio/apply/calls/${callId}/applicants?view=pipeline&app=${p.id}`}><b>{p.name || '—'}</b></Link>}</td>
           {teams && <td><span className={`pt-role is-${(p.role ?? 'Individual').toLowerCase()}`}>{p.role}</span>{p.role === 'Lead' && <small className="pt-size">team of {size}</small>}</td>}
           {hasScore && <td>{p.role === 'Member' ? <span className="pt-same" title="The team shares the lead’s score">team</span>
             : s === null ? <span className="muted">—</span>
             : <span className={`pt-score is-${band(s)}`} title={`${p.scoreReviews ?? 0} final review${p.scoreReviews === 1 ? '' : 's'}`}><b>{s.toFixed(1)}</b><span className="pt-bar" aria-hidden="true"><i style={{ width: `${Math.min(100, s)}%` }} /></span></span>}</td>}
-          <td className="mono">{p.reference}</td><td>{p.email || <span className="apo-pill apo-t-warn">No email</span>}</td>
+          <td className="mono">{p.reference}</td><td>{!p.email ? <span className="apo-pill apo-t-warn">No email</span> : mayMail ? <button type="button" className="pt-to" title={`Write to ${p.name || p.email}`} onClick={() => setWriting([p.who!])}>{p.email}</button> : p.email}{mayMail && <LastEmail m={mails.data?.last[p.who!]} tz={d.call.timeZone} />}</td>
           {wait && <td><StatusBadge category="stage" status={p.status} size="sm" /></td>}
           {shownCols.map((c) => <td key={c.key}>{p.values[c.key] || <span className="muted">—</span>}</td>)}
           {mayUndo && <td className="pt-act">{p.role !== 'Member' && <button type="button" className="btn btn-ghost btn-sm" onClick={() => setUndo(p)} title="Take this decision back: the application returns to the stage it was in before"><Icon n="undo" />Undo decision</button>}</td>}</tr>; }); })()}</tbody></table></div>
         <p className="pt-foot muted">{by === 'score' ? 'Best score first' : 'Sorted by name'}, each team kept together.{hidden.length ? ` Not shown (empty, or the same as the name or email): ${hidden.map((c) => c.label).join(', ')}.` : ''} This list holds personal data: exports and prints are recorded in the activity log.</p></section>}
+    {writing && <Composer ids={[...new Set(writing.map((w) => w.split(':')[0]))]} people={writing} initialKey={writing.length > 1 && writing.every((w) => reach.some((p) => p.who === w && p.selected && !p.told)) ? 'decision_selected' : undefined}
+      onClose={() => setWriting(null)} onDone={() => { setTicked(new Set()); void mails.load(); }} />}
     {mail && <MailingDialog callId={callId} reference={d.call.reference} onClose={() => setMail(false)} />}
     {undo && <UndoDialog p={undo} tz={d.call.timeZone} onClose={() => setUndo(null)} onDone={(msg, warn) => { setUndo(null); toast(msg, warn); void reload(); }} />}
   </div>;

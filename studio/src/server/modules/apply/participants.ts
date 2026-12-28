@@ -6,7 +6,7 @@ import { z } from 'zod';
 import type { DB } from '../../db/client.ts';
 import type { Actor } from '../../audit.ts';
 import { audit } from '../../audit.ts';
-import { applyCalls, applyDecisions, applyFormVersions, applySubmissions } from '../../db/schema.ts';
+import { applyAttendees, applyCalls, applyDecisions, applyFormVersions, applyGroups, applySubmissions } from '../../db/schema.ts';
 import { AppError } from '../../http.ts';
 import { applicantField, type Field, type FormDef } from './engine.ts';
 import { answer } from './export.ts';
@@ -41,11 +41,14 @@ export async function participants(db: DB, callId: string) {
     }
     return { id: s.id, reference: s.reference, name: s.applicantName, email: s.applicantEmail, status: s.status as 'selected' | 'waitlisted', lang: s.lang, values,
       scoreBp: s.scoreBp, scoreReviews: s.scoreReviews, decisionEmailAt: mailed.get(s.id) ?? null,   // the evaluation score (0–10000 = 0–100), from final reviews
-      team: (s.team ?? []).map((m) => ({ name: m.name, email: m.email, phone: m.phone, age: m.age })) };
+      team: (s.team ?? []).map((m) => ({ key: m.key, name: m.name, email: m.email, phone: m.phone, age: m.age })) };
   });
   const [latest] = await db.select({ definition: applyFormVersions.definition }).from(applyFormVersions).where(eq(applyFormVersions.callId, callId)).orderBy(desc(applyFormVersions.number)).limit(1);
   const phone = latest ? applicantField(latest.definition as FormDef, 'phone') : undefined;
-  return { call: callOut, program, phoneKey: phone && columns.some((c) => c.key === phone.id) ? phone.id : null, columns: columns.map(({ key, label, type, page, removed }) => ({ key, label, type, page, removed: !!removed })),
+  // the Follow-up groups, to write to one of them: "<application>:<team member key>" → its group
+  const groups = await db.select({ id: applyGroups.id, name: applyGroups.name }).from(applyGroups).where(and(eq(applyGroups.callId, callId), isNull(applyGroups.deletedAt))).orderBy(asc(applyGroups.position));
+  const placed = groups.length ? await db.select({ sub: applyAttendees.submissionId, member: applyAttendees.memberKey, group: applyAttendees.groupId }).from(applyAttendees).where(and(eq(applyAttendees.callId, callId), inArray(applyAttendees.groupId, groups.map((g) => g.id)))) : [];
+  return { groups, groupOf: Object.fromEntries(placed.filter((x) => x.sub).map((x) => [`${x.sub}:${x.member}`, x.group!])), call: callOut, program, phoneKey: phone && columns.some((c) => c.key === phone.id) ? phone.id : null, columns: columns.map(({ key, label, type, page, removed }) => ({ key, label, type, page, removed: !!removed })),
     selected: out.filter((r) => r.status === 'selected'), waitlisted: out.filter((r) => r.status === 'waitlisted') };
 }
 

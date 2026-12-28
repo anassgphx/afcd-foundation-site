@@ -75,3 +75,28 @@
 .pt-undo { display: grid; gap: 10px; } .pt-undo p { margin: 0; }
 .pt-undo-warn { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 10px; background: #FFFBEB; border: 1px solid #FDE68A; color: #92400E; }
 .pt-undo-warn svg { width: 18px; height: 18px; flex: none; margin-top: 1px; }
+
+/* writing to participants (ParticipantEmails.tsx) */
+.pt-reach { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 12px 16px; position: sticky; top: 72px; z-index: 5; }
+.pt-reach small { flex: 1; min-width: 180px; font-size: var(--fs-sm); }
+.pt-picks { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px; }
+.pt-picks button { display: inline-flex; align-items: center; gap: 7px; min-height: 34px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface); font: inherit; font-size: var(--fs-sm); color: var(--ink); cursor: pointer; }
+.pt-picks button b { font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
+.pt-picks button:hover { background: var(--hover); }
+.pt-picks button.on { background: var(--accent); border-color: var(--accent); color: #fff; } .pt-picks button.on b { color: inherit; }
+.pt-ck { width: 36px; } .pt-ck input { width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--accent); cursor: pointer; }
+.pt-t tr.pt-on td { background: #EFF6FF; }
+.pt-to { padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; } .pt-to:hover { text-decoration: underline; }
+.pt-t .mono { white-space: nowrap; }
+.pt-last { display: block; max-width: 220px; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-xs); color: var(--muted); }
+.pt-last b { font-weight: 600; } .pt-last.is-ok b, .pt-hist-n .is-ok { color: #15803D; } .pt-last.is-bad b, .pt-hist-n .is-bad { color: #B91C1C; } .pt-last.is-wait b, .pt-hist-n .is-wait { color: #B45309; }
+.pt-hist { padding: 0; }
+.pt-hist-h { display: flex; align-items: center; gap: 9px; width: 100%; padding: 12px 16px; border: 0; background: none; font: inherit; color: var(--ink); text-align: left; cursor: pointer; }
+.pt-hist-h svg { width: 16px; height: 16px; color: var(--muted); } .pt-hist-h svg:last-child { margin-left: auto; } .pt-hist-h[aria-expanded="true"] svg:last-child { transform: rotate(90deg); }
+.pt-hist ul { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+.pt-hist li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding: 10px 16px; font-size: var(--fs-sm); } .pt-hist li + li { border-top: 1px solid var(--line); }
+.pt-hist li > div:first-child { flex: 1; min-width: 200px; display: grid; justify-items: start; gap: 2px; }
+.pt-hist-n { display: flex; gap: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.pt-hist-bad { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; color: var(--muted); overflow-wrap: anywhere; }
+.pt-read { margin: 0; white-space: pre-wrap; line-height: 1.55; overflow-wrap: anywhere; }
+@media (max-width: 640px) { .pt-reach { position: static; } .pt-reach .btn { width: 100%; justify-content: center; } }

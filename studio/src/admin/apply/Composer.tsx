@@ -15,7 +15,7 @@ import { OUTCOMES } from '../../server/modules/apply/stages.ts';
 type Lang = 'en' | 'fr' | 'ar';
 type Variant = { subject: string; body: string };
 type Tpl = { key: string; label: string; group: string; stage: string | null; variants: Record<Lang, Variant>; source: string };
-type Rcpt = { id: string; reference: string; name: string; email: string; validEmail: boolean; lang: Lang; status: string; callId: string; inBin: boolean; decision: string | null; sent: Record<string, string> };
+type Rcpt = { id: string; submissionId: string; reference: string; name: string; email: string; validEmail: boolean; lang: Lang; status: string; callId: string; inBin: boolean; decision: string | null; sent: Record<string, string> };
 type Ctx = { variables: Record<string, string>; calls: { id: string; reference: string; title: string }[]; sharedTemplates: boolean; templates: Tpl[]; recipients: Rcpt[] };
 type Preview = { to: string; lang: Lang; subject: string; html?: string; text: string; unknown: string[] };
 
@@ -29,6 +29,11 @@ const PICKER: [string, string, string[]][] = [
   ['reminder', 'Reminder', ['reminder']],
   ['decision', 'Decision', ['decision_selected', 'decision_waitlisted', 'decision_not_selected']],
   ['withdrawn', 'Withdrawn', ['stage_withdrawn']],
+];
+/** From the Participants tab: only the texts that make sense for people who were selected. */
+const FOR_PEOPLE: [string, string, string[]][] = [
+  ['participants', 'Participants', ['participant_info', 'participant_change', 'participant_reminder', 'participant_thanks']],
+  ['decision', 'Decision', ['decision_selected', 'decision_waitlisted']],
 ];
 const OUTCOME: Record<string, string> = { decision_selected: 'selected', decision_waitlisted: 'waitlisted', decision_not_selected: 'not_selected' };
 const OUTCOME_LABEL: Record<string, string> = Object.fromEntries(Object.entries(OUTCOMES).map(([k, d]) => [k, d.label]));
@@ -48,7 +53,8 @@ function fit(t: { key: string; stage: string | null }, r: Rcpt): 'ok' | 'fits' |
   return 'ok';
 }
 
-export function Composer({ ids, initialKey, onClose, onDone }: { ids: string[]; initialKey?: string; onClose: () => void; onDone: (msg: string) => void }) {
+/** `people` (Participants tab) writes to exactly these people, "<application>:<team member key>", instead of whole applications. */
+export function Composer({ ids, people, initialKey, onClose, onDone }: { ids: string[]; people?: string[]; initialKey?: string; onClose: () => void; onDone: (msg: string) => void }) {
   const toast = useToast();
   const [ctx, setCtx] = useState<Ctx | null>(null); const [err, setErr] = useState('');
   const [ready, setReady] = useState<boolean | null>(null);
@@ -68,7 +74,9 @@ export function Composer({ ids, initialKey, onClose, onDone }: { ids: string[]; 
   // ------------------------------------------------------------ load
   useEffect(() => {
     api('/apply/overview').then((o) => setReady(o.outbox?.ready ?? null)).catch(() => {});
-    post<Ctx>('/apply/messages/compose/context', { submissionIds: ids }).then((c) => {
+    post<Ctx>('/apply/messages/compose/context', { submissionIds: ids, ...(people ? { people } : {}) }).then((c) => {
+      if (!people) c.templates = c.templates.filter((t) => t.group !== 'participants' || c.recipients.every((r) => r.status === 'selected'));
+      else { const keep = FOR_PEOPLE.flatMap((g) => g[2]); c.templates = c.templates.filter((t) => keep.includes(t.key)); }
       setCtx(c);
       const live = c.recipients.filter((r) => !r.inBin);
       const counts = LANGS.map(([l]) => [l, live.filter((r) => r.lang === l).length] as const).sort((a, b) => b[1] - a[1]);
@@ -80,9 +88,10 @@ export function Composer({ ids, initialKey, onClose, onDone }: { ids: string[]; 
       const t = suggested ? c.templates.find((x) => x.key === suggested) : undefined;
       if (t) { setKey(t.key); setDrafts(structuredClone(t.variants)); }
     }).catch((e) => setErr(errText(e)));
-  }, [ids.join(',')]);
+  }, [ids.join(','), people?.join(',')]);
   useEffect(() => { if (ctx) { if (key === BLANK) search.current?.focus(); else focusBody(); } }, [!!ctx]);
 
+  const noun = people ? 'participant' : 'applicant';
   const rcpts = ctx?.recipients ?? [];
   const live = rcpts.filter((r) => !r.inBin);
   const single = rcpts.length === 1 ? rcpts[0] : null;
@@ -108,7 +117,7 @@ export function Composer({ ids, initialKey, onClose, onDone }: { ids: string[]; 
   });
   if (!Object.keys(sending).length) problems.push('Write the subject and the message.');
   if (pv?.unknown.length) problems.push(`Unknown variable: ${pv.unknown.map((x) => `{{${x}}}`).join(', ')}.`);
-  if (!withEmail.length && ctx) problems.push(single ? 'This applicant has no valid email address.' : 'None of them has a valid email address.');
+  if (!withEmail.length && ctx) problems.push(single ? `This ${noun} has no valid email address.` : 'None of them has a valid email address.');
   const sentBefore = tpl ? targets.filter((r) => r.sent[tpl.key]) : [];
   const offStage = tpl?.stage ? targets.filter((r) => r.status !== tpl.stage) : [];
   const canSend = !!ctx && !busy && !problems.length;
@@ -119,7 +128,7 @@ export function Composer({ ids, initialKey, onClose, onDone }: { ids: string[]; 
     if (!ctx || !pvFor) return;
     const n = ++seq.current; setPvBusy(true);
     const tm = setTimeout(() => {
-      post<Preview>('/apply/messages/compose/preview', { submissionId: pvFor, lang, subject: cur.subject, body: cur.body })
+      post<Preview>('/apply/messages/compose/preview', { submissionId: pvFor.split(':')[0], ...(people ? { member: pvFor.split(':')[1] ?? '' } : {}), lang, subject: cur.subject, body: cur.body })
         .then((r) => { if (n === seq.current) { setPv(r); setPvBusy(false); } }).catch(() => { if (n === seq.current) setPvBusy(false); });
     }, 280);
     return () => clearTimeout(tm);
@@ -167,7 +176,7 @@ export function Composer({ ids, initialKey, onClose, onDone }: { ids: string[]; 
     if (!single && !confirming) { setConfirming(true); return; }
     setBusy(true);
     try {
-      const r = await post<{ queued: number; skippedNoEmail: number; sentBefore: number }>('/apply/messages/compose/send', { key: key === BLANK ? null : key, submissionIds: targets.map((x) => x.id), variants: sending, confirm: targets.length });
+      const r = await post<{ queued: number; skippedNoEmail: number; sentBefore: number }>('/apply/messages/compose/send', { key: key === BLANK ? null : key, submissionIds: [...new Set(targets.map((x) => x.submissionId))], ...(people ? { people: targets.map((x) => x.id) } : {}), variants: sending, confirm: targets.length });
       setDone({ ...r, skipped: blocked + (rcpts.length - live.length) });
       onDone(r.queued ? `${plural(r.queued, 'email')} sent to the outbox.` : 'Nothing was queued.');
     } catch (e) { toast(errText(e), true); setConfirming(false); } finally { setBusy(false); }
@@ -178,9 +187,9 @@ export function Composer({ ids, initialKey, onClose, onDone }: { ids: string[]; 
   // ------------------------------------------------------------ templates list and keyboard
   const items = useMemo(() => {
     if (!ctx) return [] as { key: string; label: string; group: string; subject: string }[];
-    const known = new Set(PICKER.flatMap((g) => g[2]));
+    const picker = people ? FOR_PEOPLE : [...PICKER, FOR_PEOPLE[0]], known = new Set(picker.flatMap((g) => g[2]));
     const all = [{ key: BLANK, label: 'Blank email', group: 'Start', subject: 'Write your own message' },
-      ...PICKER.flatMap(([, g, ks]) => ks.map((k) => ctx.templates.find((t) => t.key === k)).filter(Boolean).map((t) => ({ key: t!.key, label: t!.label, group: g, subject: t!.variants[lang]?.subject ?? t!.variants.en.subject }))),
+      ...picker.flatMap(([, g, ks]) => ks.map((k) => ctx.templates.find((t) => t.key === k)).filter(Boolean).map((t) => ({ key: t!.key, label: t!.label, group: g, subject: t!.variants[lang]?.subject ?? t!.variants.en.subject }))),
       ...ctx.templates.filter((t) => !known.has(t.key)).map((t) => ({ key: t.key, label: t.label, group: 'Other', subject: t.variants.en.subject }))];
     const s = q.trim().toLowerCase();
     return s ? all.filter((x) => `${x.label} ${x.group} ${x.subject}`.toLowerCase().includes(s)) : all;
@@ -220,12 +229,12 @@ export function Composer({ ids, initialKey, onClose, onDone }: { ids: string[]; 
   };
   const disabled = (k: string) => !!ctx && k !== BLANK && !live.some((r) => fit(ctx.templates.find((x) => x.key === k)!, r) !== 'blocked');
 
-  const title = single ? <>Email <b>{single.name || single.reference}</b></> : <>Email <b>{plural(rcpts.length, 'applicant')}</b></>;
+  const title = single ? <>Email <b>{single.name || single.reference}</b></> : <>Email <b>{plural(rcpts.length, noun)}</b></>;
   const pvR = rcpts.find((r) => r.id === pvFor);
   const kbd = isMac ? '⌘' : 'Ctrl';
 
   return createPortal(<div className="ecx-back" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
-    <div className="ecx" role="dialog" aria-modal="true" aria-label={single ? `Email ${single.name}` : 'Email the applicants'} ref={shell} tabIndex={-1}>
+    <div className="ecx" role="dialog" aria-modal="true" aria-label={single ? `Email ${single.name}` : `Email the ${noun}s`} ref={shell} tabIndex={-1}>
       <header className="ecx-head">
         <div className="ecx-title"><span className="ecx-ico"><Icon n="mail" /></span><h2>{title}</h2>{tpl && !done && <span className="ecx-chip">{tpl.label}</span>}</div>
         <button type="button" className="adr-icon" onClick={close} aria-label="Close" title="Close (Esc)"><Icon n="x" /></button>
@@ -235,12 +244,12 @@ export function Composer({ ids, initialKey, onClose, onDone }: { ids: string[]; 
       : done ? <div className="ecx-done" role="status">
           <div className="ecx-done-mark"><Icon n="check" /></div>
           <h3>{done.queued ? (single ? 'Sent to the outbox' : `${plural(done.queued, 'email')} sent to the outbox`) : 'Nothing was sent'}</h3>
-          <p>{done.queued ? (ready === false ? 'Email sending is not set up yet: it waits in the outbox and goes out once it is (Settings → Email).' : 'It leaves within a minute, one separate email per applicant. Follow it in the Emails tab.') : 'No applicant had a valid email address.'}</p>
+          <p>{done.queued ? (ready === false ? 'Email sending is not set up yet: it waits in the outbox and goes out once it is (Settings → Email).' : 'It leaves within a minute, one separate email per person. Follow it in the Emails tab.') : `No ${noun} had a valid email address.`}</p>
           <ul>{single ? <li><span>To</span><b>{single.name}</b> · {single.email}</li> : <li><span>Recipients</span><b>{done.queued}</b> separate emails · nobody sees the others</li>}
             {tpl && <li><span>Template</span>{tpl.label}</li>}
             {done.sentBefore > 0 && <li><span>Again</span>{single ? 'They had received this template before.' : `${done.sentBefore} had received this template before.`}</li>}
-            {done.skippedNoEmail > 0 && <li><span>Skipped</span>{plural(done.skippedNoEmail, 'applicant')} without a valid email address</li>}
-            {done.skipped > 0 && <li><span>Left out</span>{plural(done.skipped, 'applicant')} (no matching decision, or in the bin)</li>}</ul>
+            {done.skippedNoEmail > 0 && <li><span>Skipped</span>{plural(done.skippedNoEmail, noun)} without a valid email address</li>}
+            {done.skipped > 0 && <li><span>Left out</span>{plural(done.skipped, noun)} (no matching decision, or in the bin)</li>}</ul>
           <button ref={doneBtn} type="button" className="btn btn-primary" onClick={onClose}>Done</button>
         </div>
       : <div className="ecx-grid">
@@ -265,30 +274,30 @@ export function Composer({ ids, initialKey, onClose, onDone }: { ids: string[]; 
         <section className="ecx-edit" aria-label="Message">
           <div className="ecx-to">
             <small>To</small>
-            {single ? <span className="ecx-rcpt"><b>{single.name || 'Applicant'}</b><span className={single.validEmail ? '' : 'bad'}>{single.email || 'no email address'}</span><span className="mono">{single.reference}</span></span>
-              : <span className="ecx-rcpt"><b>{plural(withEmail.length, 'applicant')}</b><span>one separate email each · never CC</span>
+            {single ? <span className="ecx-rcpt"><b>{single.name || single.reference}</b><span className={single.validEmail ? '' : 'bad'}>{single.email || 'no email address'}</span><span className="mono">{single.reference}</span></span>
+              : <span className="ecx-rcpt"><b>{plural(withEmail.length, noun)}</b><span>one separate email each · never CC</span>
                 {LANGS.filter(([l]) => targets.some((r) => r.lang === l)).map(([l]) => <span key={l} className="ecx-lc">{l.toUpperCase()} {targets.filter((r) => r.lang === l).length}</span>)}</span>}
           </div>
           {!single && (blocked > 0 || rcpts.length > live.length || targets.length > withEmail.length) && <div className="ecx-note">{[
-            blocked ? `${plural(blocked, 'applicant')} without an approved “${OUTCOME_LABEL[OUTCOME[key]]}” decision ${blocked === 1 ? 'is' : 'are'} left out` : '',
+            blocked ? `${plural(blocked, noun)} without an approved “${OUTCOME_LABEL[OUTCOME[key]]}” decision ${blocked === 1 ? 'is' : 'are'} left out` : '',
             rcpts.length > live.length ? `${rcpts.length - live.length} in the bin left out` : '',
             targets.length > withEmail.length ? `${targets.length - withEmail.length} without a valid email address skipped` : ''].filter(Boolean).join(' · ')}.</div>}
           <div className="ecx-langs" role="tablist" aria-label="Language">
             {tabs.map((l) => <button key={l} type="button" role="tab" aria-selected={lang === l} className={lang === l ? 'on' : ''} onClick={() => setLang(l)}>
-              {LANGS.find((x) => x[0] === l)![1]}{single?.lang === l && <small>applicant’s language</small>}{!single && fallback.includes(l) && Object.keys(sending).length > 0 && <small>gets the {LANGS.find((x) => x[0] === fallbackTo)![1]} text</small>}</button>)}
+              {LANGS.find((x) => x[0] === l)![1]}{single?.lang === l && <small>their language</small>}{!single && fallback.includes(l) && Object.keys(sending).length > 0 && <small>gets the {LANGS.find((x) => x[0] === fallbackTo)![1]} text</small>}</button>)}
             <span style={{ flex: 1 }} />
             {tpl && <button type="button" className="ecx-link" onClick={reset} title="Undo your changes in this language">Reset text</button>}
           </div>
-          {single && lang !== single.lang && <div className="ecx-note warn">{single.name || 'The applicant'} applied in {LANGS.find((x) => x[0] === single.lang)![1]}. This email goes in {LANGS.find((x) => x[0] === lang)![1]}.</div>}
+          {single && lang !== single.lang && <div className="ecx-note warn">{single.name || `The ${noun}`} applied in {LANGS.find((x) => x[0] === single.lang)![1]}. This email goes in {LANGS.find((x) => x[0] === lang)![1]}.</div>}
           <label className="ecx-field"><span>Subject</span>
             <input ref={subjectRef} dir={lang === 'ar' ? 'rtl' : 'ltr'} className="input" maxLength={200} value={cur.subject} onFocus={() => { lastField.current = 'subject'; }} onChange={(e) => edit('subject', e.target.value.replace(/[\r\n]/g, ' '))} placeholder="Subject" /></label>
           <label className="ecx-field ecx-grow"><span>Message</span>
             <textarea ref={bodyRef} dir={lang === 'ar' ? 'rtl' : 'ltr'} className="textarea" maxLength={10000} value={cur.body} onFocus={() => { lastField.current = 'body'; }} onChange={(e) => edit('body', e.target.value)} placeholder={'Dear {{applicant_name}},\n\n…'} /></label>
           <div className="ecx-vars" aria-label="Insert a variable"><small>Insert</small>{Object.entries(ctx.variables).map(([k, d]) => <button key={k} type="button" title={d} onMouseDown={(e) => e.preventDefault()} onClick={() => insertVar(k)}>{`{{${k}}}`}</button>)}</div>
           <div className="ecx-warns" aria-live="polite">
-            {sentBefore.length > 0 && <div className="ecx-note warn"><Icon n="history" />{single ? `“${tpl!.label}” was already sent to them on ${fmtDate(single.sent[tpl!.key])}. You can send it again.` : `${plural(sentBefore.length, 'applicant')} already received “${tpl!.label}”. They get it again.`}</div>}
-            {offStage.length > 0 && <div className="ecx-note">{single ? <>Written for <b>{stageLabel(tpl!.stage!)}</b>; this applicant is at <b>{stageLabel(single.status)}</b>. Check the text fits.</> : <>{plural(offStage.length, 'applicant')} {offStage.length === 1 ? 'is' : 'are'} not at <b>{stageLabel(tpl!.stage!)}</b>. Check the text fits.</>}</div>}
-            {ctx.sharedTemplates && <div className="ecx-note">These applications belong to {ctx.calls.length} calls: the texts are the Studio defaults, and {'{{call_title}}'} fills in each applicant’s call.</div>}
+            {sentBefore.length > 0 && <div className="ecx-note warn"><Icon n="history" />{single ? `“${tpl!.label}” was already sent to them on ${fmtDate(single.sent[tpl!.key])}. You can send it again.` : `${plural(sentBefore.length, noun)} already received “${tpl!.label}”. They get it again.`}</div>}
+            {offStage.length > 0 && <div className="ecx-note">{single ? <>Written for <b>{stageLabel(tpl!.stage!)}</b>; they are at <b>{stageLabel(single.status)}</b>. Check the text fits.</> : <>{plural(offStage.length, noun)} {offStage.length === 1 ? 'is' : 'are'} not at <b>{stageLabel(tpl!.stage!)}</b>. Check the text fits.</>}</div>}
+            {ctx.sharedTemplates && <div className="ecx-note">These applications belong to {ctx.calls.length} calls: the texts are the Studio defaults, and {'{{call_title}}'} fills in each person’s call.</div>}
             {ready === false && <div className="ecx-note warn">Email sending is not set up yet: emails wait in the outbox until it is (Settings → Email).</div>}
           </div>
         </section>
@@ -309,11 +318,11 @@ export function Composer({ ids, initialKey, onClose, onDone }: { ids: string[]; 
             <div className="ecx-subj" dir={lang === 'ar' ? 'rtl' : 'ltr'}>{pv?.subject || <span className="muted">No subject</span>}</div>
           </div>
           <div className={`ecx-frame is-${device}`}>{!pv ? <div className="skeleton" style={{ height: '100%' }} /> : pv.html ? <iframe title="How the email will look" sandbox="" srcDoc={pv.html} /> : <pre>{pv.text}</pre>}</div>
-          <p className="ecx-fine">Exactly what {single ? 'they' : 'this applicant'} will receive, with their details filled in.</p>
+          <p className="ecx-fine">Exactly what {single ? 'they' : 'this person'} will receive, with their details filled in.</p>
         </section>
       </div>}
       {ctx && !done && <footer className="ecx-foot">
-        <div className="ecx-why" aria-live="polite">{problems[0] ? <span className="bad">{problems[0]}</span> : confirming ? <b>Send {plural(withEmail.length, 'separate email')}? Press Send again to confirm.</b> : <span>{single ? 'One email, to this applicant only.' : 'One email per applicant. Nobody sees the other recipients.'}</span>}</div>
+        <div className="ecx-why" aria-live="polite">{problems[0] ? <span className="bad">{problems[0]}</span> : confirming ? <b>Send {plural(withEmail.length, 'separate email')}? Press Send again to confirm.</b> : <span>{single ? 'One email, to this person only.' : 'One email per person. Nobody sees the other recipients.'}</span>}</div>
         <button type="button" className="btn" onClick={confirming ? () => setConfirming(false) : close} disabled={busy}>{confirming ? 'Back' : 'Cancel'}</button>
         <button type="button" className={`btn btn-primary ecx-send${confirming ? ' sure' : ''}`} disabled={!canSend} onClick={() => void send()} title={`${kbd}+Enter`}>
           <Icon n="send" />{busy ? 'Sending…' : confirming ? `Confirm: send ${withEmail.length}` : single ? 'Send' : `Send ${plural(withEmail.length, 'email')}`}<kbd>{kbd}↵</kbd></button>

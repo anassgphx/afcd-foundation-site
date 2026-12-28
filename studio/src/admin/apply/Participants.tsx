@@ -11,8 +11,9 @@ import { STAGES, stageCount } from './Applicants.tsx';
 import { STAGES as STAGE_DEF } from '../../server/modules/apply/stages.ts';
 import { Composer } from './Composer.tsx';
 import { EmailPanel, LastEmail, useParticipantEmails, type Reach } from './ParticipantEmails.tsx';
+import { ParticipantSummary } from './ParticipantSummary.tsx';
 import { ParticipantFilter } from './ParticipantFilter.tsx';
-import { EMPTY, facetsOf, filterRows, isOn, sayFilter, type FilterRow, type FilterState } from './participantFilter.ts';
+import { EMPTY, facetsOf, filterRows, isOn, norm, sayFilter, type Cond, type FilterRow, type FilterState } from './participantFilter.ts';
 import './participants.css';
 import { Menu } from './Menu.tsx';
 
@@ -72,22 +73,24 @@ export function CallParticipants({ callId }: { callId: string }) {
   const phoneKeys = d.columns.filter((c) => c.type === 'phone').map((c) => c.key);
   const emailKeys = d.columns.filter((c) => c.type === 'email').map((c) => c.key);
   const everyone = expand(order(wait ? [...d.selected, ...d.waitlisted] : d.selected, by), phoneKeys, emailKeys);
-  const rows: FilterRow[] = everyone.map((p) => ({ who: p.who!, id: p.id, name: p.name, email: p.email, reference: p.reference, role: p.role!, status: p.status, lang: p.lang, score: score(p.scoreBp), phones: [...phoneKeys.map((k) => p.values[k] ?? ''), ...(p.role === 'Member' ? [p.team!.find((m) => p.who === `${p.id}:${m.key}`)?.phone ?? ''] : [])],
-    age: p.age, group: d.groupOf[p.who!] ?? null, told: !!mails.data?.told.includes(p.who!), last: mails.data?.last[p.who!]?.status, values: p.values, lists: p.lists }));
+  const toRow = (p: Person): FilterRow => ({ who: p.who!, id: p.id, name: p.name, email: p.email, reference: p.reference, role: p.role!, status: p.status, lang: p.lang, score: score(p.scoreBp), phones: [...phoneKeys.map((k) => p.values[k] ?? ''), ...(p.role === 'Member' ? [p.team!.find((m) => p.who === `${p.id}:${m.key}`)?.phone ?? ''] : [])],
+    age: p.age, group: d.groupOf[p.who!] ?? null, told: !!mails.data?.told.includes(p.who!), last: mails.data?.last[p.who!]?.status, values: p.values, lists: p.lists });
+  const rows = everyone.map(toRow);
   const facets = facetsOf(rows, d.columns, d.groups, mayMail && !!mails.data), filtered = isOn(filter);
   const matching = filtered ? filterRows(rows, facets, d.columns, filter) : rows, kept = new Set(matching.map((r) => r.who));
   const people = everyone.filter((p) => kept.has(p.who!));
   const shownCols = useful(cols, people), hidden = cols.filter((c) => !shownCols.includes(c));
-  const scored = d.selected.filter((p) => score(p.scoreBp) !== null);
-  const avg = scored.length ? Math.round(scored.reduce((x, p) => x + score(p.scoreBp)!, 0) / scored.length * 10) / 10 : null;
+  // the numbers at the top: always the selected people, whatever the filter or the waiting list
+  const chosenPeople = expand(d.selected, phoneKeys, emailKeys).map(toRow);
+  const mean = (l: Person[]) => { const v = l.map((p) => score(p.scoreBp)).filter((x) => x !== null); return v.length ? v.reduce((x, y) => x + y, 0) / v.length : null; };
+  const sameSet = (c: Cond | undefined, k: string[]) => !!c?.in && !c.not && c.in.length === k.length && k.every((x) => c.in!.includes(norm(x)));
+  const toggle = (key: string, values: string[]) => { const { [key]: old, ...rest } = filter.by; setFilter({ ...filter, by: sameSet(old, values) ? rest : { ...rest, [key]: { in: values } } }); };
   const hasScore = sheet.score && everyone.some((p) => score(p.scoreBp) !== null);
   const mayUndo = can('apply.submission.manage');
   const teams = everyone.some((p) => p.role === 'Member');
   const places = d.call.places;
-  // a team takes one place per person: the lead and each member
-  const nPeople = d.selected.reduce((x, p) => x + 1 + (p.team?.length ?? 0), 0), nTeams = d.selected.filter((p) => p.team?.length).length;
-
   const allReach: Reach[] = everyone.map((p) => ({ who: p.who!, name: p.name, email: p.email, selected: p.status === 'selected', group: d.groupOf[p.who!] ?? null, told: !!mails.data?.told.includes(p.who!) }));
+  const names = new Map(expand([...d.selected, ...d.waitlisted], []).map((p) => [p.who!, p.name]));   // the waiting list too: they are written to as well
   const reach = allReach.filter((p) => kept.has(p.who));
   const chosen = reach.filter((p) => ticked.has(p.who));   // only people on screen: the waiting list leaves with its tick box
   const tick = (who: string) => setTicked((t) => { const n = new Set(t); if (!n.delete(who)) n.add(who); return n; });
@@ -110,35 +113,22 @@ export function CallParticipants({ callId }: { callId: string }) {
   }
 
   return <div className="pt">
-    <section className="card pts">
-      <div className="pts-main">
-        <h2><b>{nPeople}</b> {places ? `of ${places} places filled` : `${nPeople === 1 ? 'person' : 'people'} selected`}</h2>
-        {places ? <span className="pts-meter" aria-hidden="true"><i style={{ width: `${Math.min(100, (nPeople / places) * 100)}%` }} /></span> : null}
-        {places && nPeople > places ? <small className="pts-over">{nPeople - places} over the number of places</small> : null}
-      </div>
-      <dl className="pts-facts">
-        <div><dt>Applications</dt><dd>{d.selected.length}{nTeams ? <small>{nTeams} team{nTeams === 1 ? '' : 's'}</small> : null}</dd></div>
-        {avg !== null && <div title={`Average final score of the ${scored.length} scored application${scored.length === 1 ? '' : 's'}`}><dt>Average score</dt><dd>{avg.toFixed(1)}<small>out of 100</small></dd></div>}
-        <div><dt>Waiting list</dt><dd>{d.waitlisted.length}</dd></div>
-      </dl>
-      <div className="pts-acts">
-        {can('mailing.manage') && d.selected.length > 0 && <button type="button" className="btn" onClick={() => setMail(true)}>Add to mailing list</button>}
-        {can('apply.export') && <>
-          <Menu button={{ className: 'btn', disabled: !people.length || !!busy, children: <><Icon n="download" />{busy === 'xlsx' || busy === 'csv' ? 'Exporting…' : 'Export'}<Icon n="chev" width={12} height={12} style={{ transform: 'rotate(90deg)' }} /></> }}>
-            <button type="button" role="menuitem" onClick={() => void exportAs('xlsx')}>Excel file</button>
-            <button type="button" role="menuitem" onClick={() => void exportAs('csv')}>CSV file</button></Menu>
-          <button type="button" className="btn" disabled={!people.length || !!busy} onClick={printList}>{busy === 'print' ? 'Opening…' : 'Print'}</button></>}
-      </div>
-    </section>
+    <ParticipantSummary rows={chosenPeople} places={places} waiting={{ n: d.waitlisted.length, avg: mean(d.waitlisted) }} showWait={wait} onWait={() => setWait(!wait)}
+      isRole={(k) => sameSet(filter.by.$role, k)} onRole={(k) => toggle('$role', k.map(norm))} />
 
-    {mayMail && (everyone.length > 0 || !!mails.data?.batches.length) && <EmailPanel mails={mails} tz={d.call.timeZone} filtered={filtered} people={reach} everyone={allReach} groups={d.groups} chosen={chosen} onChoose={(w) => setTicked(new Set(w))} onWrite={() => setWriting(chosen.map((p) => p.who))} />}
+    {mayMail && (everyone.length > 0 || !!mails.data?.batches.length) && <EmailPanel mails={mails} tz={d.call.timeZone} filtered={filtered} people={reach} everyone={allReach} names={names} groups={d.groups} chosen={chosen} onChoose={(w) => setTicked(new Set(w))} onWrite={() => setWriting(chosen.map((p) => p.who))} />}
     {everyone.length > 0 && <ParticipantFilter rows={rows} shown={matching} facets={facets} cols={d.columns} state={filter} onChange={setFilter} />}
     {everyone.length === 0 ? <>{d.waitlisted.length > 0 && <label className="ap-check pts-wait"><input type="checkbox" checked={wait} onChange={(e) => setWait(e.target.checked)} />Show the waiting list ({d.waitlisted.length})</label>}<ParticipantsEmpty callId={callId} places={places} /></>
       : <section className="card pt-list"><div className="pts-tools"><h2>{filtered ? 'People shown' : 'Participants'}<span>{people.length}</span></h2>
-        {d.waitlisted.length > 0 && <label className="ap-check"><input type="checkbox" checked={wait} onChange={(e) => setWait(e.target.checked)} />Include the waiting list</label>}
         {hasScore && <div className="pt-order" role="group" aria-label="Order"><button type="button" className={by === 'name' ? 'on' : ''} aria-pressed={by === 'name'} onClick={() => setBy('name')}>By name</button>
           <button type="button" className={by === 'score' ? 'on' : ''} aria-pressed={by === 'score'} onClick={() => setBy('score')}>By score</button></div>}
-        <button type="button" className={`btn btn-sm${pick ? ' on' : ''}`} aria-expanded={pick} onClick={() => setPick(!pick)}><Icon n="settings" />Columns{cols.length ? <span className="muted">{cols.length}</span> : null}</button></div>
+        <button type="button" className={`btn btn-sm${pick ? ' on' : ''}`} aria-expanded={pick} onClick={() => setPick(!pick)}><Icon n="settings" />Columns{cols.length ? <span className="muted">{cols.length}</span> : null}</button>
+        {can('mailing.manage') && d.selected.length > 0 && <button type="button" className="btn btn-sm" onClick={() => setMail(true)}>Add to mailing list</button>}
+        {can('apply.export') && <>
+          <Menu button={{ className: 'btn btn-sm', disabled: !people.length || !!busy, children: <><Icon n="download" />{busy === 'xlsx' || busy === 'csv' ? 'Exporting…' : 'Export'}<Icon n="chev" width={12} height={12} style={{ transform: 'rotate(90deg)' }} /></> }}>
+            <button type="button" role="menuitem" onClick={() => void exportAs('xlsx')}>Excel file</button>
+            <button type="button" role="menuitem" onClick={() => void exportAs('csv')}>CSV file</button></Menu>
+          <button type="button" className="btn btn-sm" disabled={!people.length || !!busy} onClick={printList}>{busy === 'print' ? 'Opening…' : 'Print'}</button></>}</div>
       {pick && <div className="pt-pick" aria-label="Columns to show">
       <p className="muted">Name, reference and email are always shown. Add up to {MAX_COLS} answers from the form; sensitive answers and files are never listed here.</p>
       <ul>{d.columns.map((c) => { const on = keys.includes(c.key); return <li key={c.key}><label className="ap-check">

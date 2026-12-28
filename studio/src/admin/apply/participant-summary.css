@@ -1,0 +1,20 @@
+/* AFCD Apply → Participants tab: the numbers at the top, on one line (ParticipantSummary.tsx). */
+.ptk { container-type: inline-size; }
+.ptk-in { display: flex; }
+.ptk-c { display: flex; align-items: center; gap: 14px 18px; flex: 1 1 0; min-width: 0; padding: 14px 20px; } .ptk-c + .ptk-c { border-inline-start: 1px solid var(--line); } .ptk-who { flex: 1.45 1 0; }
+.ptk-t { min-width: 0; } .ptk p { margin: 0; }
+.ptk-big { font-size: 14px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; } .ptk-big b { margin-inline-end: 5px; font-size: 27px; line-height: 1.1; font-weight: 650; letter-spacing: -.025em; color: var(--ink); }
+.ptk-sub { font-size: var(--fs-sm); color: var(--muted); } .ptk-sub b { font-weight: 600; color: var(--ink-2); } .ptk-sub .is-full { color: var(--ok); } .ptk-sub .is-over { color: var(--warn); }
+.ptk-ring { flex: none; width: 62px; height: 62px; transform: rotate(-90deg); } .ptk-ring circle { fill: none; stroke-width: 9; } .ptk-ring .is-free { stroke: var(--line); } .ptk-ring .is-solo { stroke: #15803D; } .ptk-ring .is-team { stroke: #86C79B; }
+.ptk-keys { display: grid; gap: 2px; margin-inline-start: auto; }
+.ptk-key { display: flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 9px; border: 0; border-radius: var(--r-sm); background: none; font: inherit; font-size: var(--fs-sm); color: var(--ink-2); white-space: nowrap; cursor: pointer; } .ptk-key b { font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+.ptk-key i { flex: none; width: 9px; height: 9px; margin-inline-end: 1px; border-radius: 3px; } .ptk-key .is-solo { background: #15803D; } .ptk-key .is-team { background: #86C79B; }
+.ptk-key:hover { background: var(--hover); } .ptk-key[aria-pressed="true"] { background: #EFF6FF; box-shadow: inset 0 0 0 1px var(--accent); } .ptk-key:focus-visible { outline: 2px solid var(--ink); outline-offset: -1px; }
+.ptk-chart { flex: 1; min-width: 60px; max-width: 190px; margin-inline-start: auto; } .ptk-hist { display: flex; gap: 2px; height: 38px; border-bottom: 1px solid var(--line-strong); } .ptk-hist span { display: flex; flex: 1; align-items: end; } .ptk-hist i { width: 100%; border-radius: 2px 2px 0 0; background: #15803D; } .ptk-hist span:hover i { background: var(--ink); }
+.ptk-ends { margin-top: 3px !important; font-size: var(--fs-xs); color: var(--muted); text-align: center; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ptk-c > .btn { flex: none; margin-inline-start: auto; }
+.ptk-av { white-space: nowrap; }
+@container (max-width: 1000px) { .ptk-c { gap: 12px; padding: 14px; } .ptk-ring { width: 52px; height: 52px; } .ptk-big b { font-size: 24px; } .ptk-who { flex-grow: 1.75; } .ptk-key { padding: 0 6px; } }
+@container (max-width: 840px) { .ptk-c { gap: 10px; padding: 12px; } .ptk-ring { width: 46px; height: 46px; } .ptk-who { flex: 0 0 auto; } }
+@container (max-width: 680px) { .ptk-in { flex-wrap: wrap; } .ptk-who { flex: 1 1 100%; border-bottom: 1px solid var(--line); } .ptk-who + .ptk-c { border-inline-start: 0; } }
+@container (max-width: 520px) { .ptk-c { flex: 1 1 100%; padding: 14px 16px; } .ptk-c + .ptk-c { border-inline-start: 0; } .ptk-c + .ptk-c:not(.ptk-who + .ptk-c) { border-top: 1px solid var(--line); } .ptk-key { min-height: 36px; } }

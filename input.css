@@ -3699,3 +3699,11 @@ html[lang="en"] .nav-lang-cur::before { content: "EN"; } html[lang="fr"] .nav-la
 .ck-btn.ck-yes { background: #000; border-color: #000; color: #fff; }
 .ck-btn.ck-yes:hover { background: #262626; }
 .ck-open { background: none; border: 0; padding: 0; cursor: pointer; font: inherit; }
+
+/* Top strip: the Publications and AFCD Community buttons are as tall as their neighbours; with one of them there, tablets
+   and small laptops show the email and phone as icons (still read aloud), so nothing overlaps. */
+.tb-pub { height: 36px; gap: 8px; padding: 0 16px 0 14px; font-size: 13.5px; }
+.tb-pub svg { width: 16px; height: 16px; }
+@media (min-width: 640px) and (max-width: 1139px) {
+  .topbar:has(.tb-pub) .tb-link span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; }
+}

@@ -19,7 +19,7 @@ import { KIND_KEYS, KIND_LABEL, MIN_AGE, REASON_KEYS, REASON_LABEL, TOPIC_KEYS, 
 export const HOME_FILE = 'community.html';
 export const fileOf = (slug: string) => `community-${slug}.html`;
 const OWN = /^community-[a-z0-9-]*[0-9a-f]{8}\.html$/;
-const TEMPLATE = 2;   // goes up when the markup changes, so the built pages are rebuilt once after an update
+const TEMPLATE = 3;   // goes up when the markup changes, so the built pages are rebuilt once after an update
 // braces too: the site build fills {{placeholders}} in page sources; "$" because it uses String.replace
 const esc = (s: string) => escHtml(s).replace(/\{/g, '&#123;').replace(/\}/g, '&#125;').replace(/\$/g, '&#36;');
 /** For the page's title and description, which the build also copies into search data: plain characters only. */
@@ -179,7 +179,7 @@ function homeSource(cfg: Config, state: State, needed: boolean, all: Discussion[
   return `---
 title: AFCD Community · AFCD Foundation
 description: Ask questions, share ideas and talk with others about AFCD Foundation programmes, volunteering and civil society in Morocco.
-active: contact
+active: none
 ---
 <span id="top"></span>
 <div data-studio-community="${homeMark(cfg, state, needed, all)}" data-cm data-state="${state}"${needed ? ' data-account' : ''}>
@@ -209,7 +209,7 @@ function discussionSource(cfg: Config, state: State, on: boolean, x: Discussion,
   return `---
 title: ${title} · AFCD Community
 description: ${about ? `${about} ` : ''}Read the replies in the AFCD Community and add yours.
-active: contact
+active: none
 parent: AFCD Community|community.html
 ---
 <span id="top"></span>

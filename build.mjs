@@ -18,7 +18,7 @@ import { tagMeta, loadSiteSettings, applyHead, applyPage, applyOrg, PUBLIC_EMAIL
 import { pillarStems, prettifyHtml, prettifyAbsolute } from './lib/urls.mjs';
 import { fillTopbar, topbarValues } from './lib/topbar.mjs';
 import { involvedLinks } from './lib/involved-links.mjs';
-import { communityLink } from './lib/community-link.mjs';
+import { communityFooter, communityLink } from './lib/community-link.mjs';
 import { execSync } from 'node:child_process';
 
 const SRC = 'src';
@@ -42,7 +42,9 @@ const MENU = existsSync(MENU_FILE) ? JSON.parse(readFileSync(MENU_FILE, 'utf8'))
 const menus = MENU ? renderMenus(partial('header'), partial('footer'), MENU) : null;
 const headerBase = menus ? menus.header : partial('header');
 // Footer links to the Privacy Policy and Terms & Conditions: only to pages that exist (lib/legal-links.mjs).
-const footer = legalLinks(menus ? menus.footer : partial('footer'), join(SRC, 'pages'));
+// The AFCD Community link: while the community is on the website (lib/community-link.mjs).
+const COMMUNITY_OPEN = existsSync(join(SRC, 'pages', 'community.html'));
+const footer = communityFooter(legalLinks(menus ? menus.footer : partial('footer'), join(SRC, 'pages')), COMMUNITY_OPEN);
 // AFCD Apply: a popup announcing the open call closing first. Studio writes src/partials/announce.html while there is one
 // (studio/src/server/modules/apply/announce.ts); assets/announce.js shows it. Every page gets it except the application pages.
 const ANNOUNCE_FILE = join(SRC, 'partials', 'announce.html');
@@ -354,7 +356,7 @@ const pages = readdirSync(PAGES_DIR).filter((f) => f.endsWith('.html'));
 const WITH_LANGS = existsSync(join(OUT_DIR, 'assets', 'main.js')) && process.env.SKIP_LANGS !== '1';
 const LANGS = WITH_LANGS ? activeLangs(SRC, PRODUCTION) : [];
 const noindexFiles = new Set();
-const COMMUNITY = { open: existsSync(join(SRC, 'pages', 'community.html')), pillars: pillarStems('.') };
+const COMMUNITY = { open: COMMUNITY_OPEN, pillars: pillarStems('.') };
 for (const file of pages) {
   const { meta: meta0, body } = parse(file);
   const meta = applySeo(file, meta0);

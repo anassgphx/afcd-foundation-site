@@ -1,9 +1,9 @@
 // AFCD Community: posting with and without an account and the switches for it, joining with an email code, emails, what is public and when, moderation, votes, reports, the pages (escaping, French and Arabic), privacy and retention.
 import { describe, it, expect, afterEach, beforeEach } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { makeApp, addUser, client, fakeRunner } from './helpers.ts';
 import { auditLog, communityCodes, communityMembers, communityPosts, communityReports, communitySavedReplies, communitySessions, communityVotes, users } from '../src/server/db/schema.ts';
@@ -13,8 +13,9 @@ import { contactQuestions, eraseCommunityData } from '../src/server/modules/comm
 import { communityPagesStale, communitySources, wordsHtml } from '../src/server/modules/community/render.ts';
 import { Publisher } from '../src/server/modules/publish/service.ts';
 import { buildLanguages, mapText } from '../../lib/i18n.mjs';
-import { COMMUNITY_LINK_STRINGS, COMMUNITY_STRINGS } from '../../lib/i18n-apply.mjs';
-import { communityLink } from '../../lib/community-link.mjs';
+import { COMMUNITY_LINK_STRINGS, COMMUNITY_STRINGS, TOPBAR_STRINGS } from '../../lib/i18n-apply.mjs';
+import { topbarValues } from '../../lib/topbar.mjs';
+import { communityFooter, communityLink } from '../../lib/community-link.mjs';
 
 const refresh = () => new Publisher(h.db, h.cfg, fakeRunner({ fail: () => failBuild })).refreshCommunityPages();
 let h: Awaited<ReturnType<typeof makeApp>>, adm: Awaited<ReturnType<typeof client>>, sent: SendInput[], failMail = false, failBuild = false;
@@ -402,6 +403,16 @@ describe('finding and sharing', () => {
   it('has the share links and the place for similar discussions, with no outside address in the page', async () => {
     const d = await online(await visitor_('Salma')), html = page(`community-${d.slug}.html`); for (const s of ['whatsapp', 'facebook', 'copy']) expect(html).toContain(`data-s="${s}"`);
     expect(html).not.toMatch(/wa\.me|facebook\.com\/sharer/); expect(page()).toContain('data-cm-like');
+  });
+  it('is in the top strip and the footer of every page, only while the community is online', () => {
+    const src = join(h.cfg.siteRoot, 'src'), file = join(src, 'pages/community.html'), had = existsSync(file); if (!had) writeFileSync(file, 'x');
+    const strip = (menu: object | null = null) => topbarValues(src, menu as never).pubsLink;
+    expect(strip()).toContain('<a class="tb-pub" href="community.html">'); expect(strip({ header: { items: [{ href: 'community.html' }] } })).not.toContain('community.html');
+    rmSync(file); expect(strip()).not.toContain('community.html'); if (had) writeFileSync(file, 'x');
+    const foot = readFileSync(resolve(__dirname, '../../src/partials/footer.html'), 'utf8'), on = communityFooter(foot, true);
+    expect(on.match(/href="community\.html" class="ft-link"/g)).toHaveLength(1); expect(on.indexOf('href="community.html"')).toBeLessThan(on.indexOf('href="contact.html" class="ft-link"'));
+    expect(communityFooter(on, true)).toBe(on); expect(communityFooter(foot, false)).toBe(foot);
+    for (const lang of ['fr', 'ar'] as const) expect(TOPBAR_STRINGS[lang]['AFCD Community']).toBeTruthy();
   });
   it('invites people from project and programme pages, only while the community is online', () => {
     const o = { open: true, pillars: ['youth-empowerment'] }, html = '<main><p>x</p><section class="cta-wrap py-10">y</section></main>', at = (file: string, over = {}) => communityLink(html, { file, ...o, ...over });

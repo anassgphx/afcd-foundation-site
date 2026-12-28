@@ -67,7 +67,11 @@
 
 /* writing to participants (ParticipantEmails.tsx) */
 .pt-ck { width: 36px; } .pt-ck input { width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--accent); cursor: pointer; }
-.pt-t tr.pt-on td { background: #EFF6FF; }
+/* the waiting list, after the selected people: its own heading and an amber background */
+.pt-t tr.pt-w td { background: #FFFDF7; border-bottom-color: #F1EBDD; } .pt-t tr.pt-w.pt-g1:not(.pt-on) td { background: #FEFAEF; } .pt-t tr.pt-w.pt-lead td { border-bottom-color: transparent; }
+.pt-t tr.pt-wh { scroll-margin-top: 90px; } .pt-t tr.pt-wh td { padding: 0; border-top: 1px solid #E6D3A3; border-bottom-color: #F1EBDD; background: #FBF4E2; }
+.pt-wh div { position: sticky; inset-inline-start: 0; display: flex; align-items: center; gap: 8px; width: max-content; padding: 9px 14px; font-size: 14px; } .pt-wh b { font-weight: 650; } .pt-wh span { color: #7A6A45; font-variant-numeric: tabular-nums; } .pt-wh .btn { margin-inline-start: 8px; }
+.pt-t tr.pt-on td, .pt-t tr.pt-w.pt-on td { background: #EFF6FF; }
 .pt-to { padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; } .pt-to:hover { text-decoration: underline; }
 .pt-t .mono { white-space: nowrap; }
 .pt-last { display: block; max-width: 220px; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-xs); color: var(--muted); }

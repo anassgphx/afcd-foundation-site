@@ -2,11 +2,10 @@
 // applications (nothing typed again), with the waiting list on request. Choose which answers to show, then export
 // (Excel or CSV, through the same audited export as the responses table) or print a sign-in sheet. Sensitive answers
 // and files never appear here.
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { api, post, postDownload, ApiError } from '../api.ts';
 import { Icon, Link, Modal, useCan, useMe, useToast } from '../ui.tsx';
 import { Loading } from '../pages/Dashboard.tsx';
-import { StatusBadge } from './badges.tsx';
 import { STAGES, stageCount } from './Applicants.tsx';
 import { STAGES as STAGE_DEF } from '../../server/modules/apply/stages.ts';
 import { Composer } from './Composer.tsx';
@@ -43,7 +42,9 @@ const order = (list: Person[], by: 'name' | 'score') => (by === 'name' ? list : 
 export function CallParticipants({ callId }: { callId: string }) {
   const can = useCan(); const toast = useToast(); const me = useMe();
   const [d, setD] = useState<Data | null>(null); const [err, setErr] = useState('');
-  const [wait, setWait] = useState(false);
+  const [wait, setWait] = useState(false); const waitRow = useRef<HTMLTableRowElement>(null);
+  // shown from the numbers at the top: go to it, as it comes after all the selected people
+  useEffect(() => { if (wait) waitRow.current?.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }, [wait]);
   const [keys, setKeys] = useState<string[] | null>(null);
   const [pick, setPick] = useState(false);
   const [sheet, setSheet] = useState({ sign: true, present: false, score: true, program: true });
@@ -72,7 +73,7 @@ export function CallParticipants({ callId }: { callId: string }) {
   if (!d || !keys) return <Loading />;
   const phoneKeys = d.columns.filter((c) => c.type === 'phone').map((c) => c.key);
   const emailKeys = d.columns.filter((c) => c.type === 'email').map((c) => c.key);
-  const everyone = expand(order(wait ? [...d.selected, ...d.waitlisted] : d.selected, by), phoneKeys, emailKeys);
+  const everyone = expand([...order(d.selected, by), ...(wait ? order(d.waitlisted, by) : [])], phoneKeys, emailKeys);
   const toRow = (p: Person): FilterRow => ({ who: p.who!, id: p.id, name: p.name, email: p.email, reference: p.reference, role: p.role!, status: p.status, lang: p.lang, score: score(p.scoreBp), phones: [...phoneKeys.map((k) => p.values[k] ?? ''), ...(p.role === 'Member' ? [p.team!.find((m) => p.who === `${p.id}:${m.key}`)?.phone ?? ''] : [])],
     age: p.age, group: d.groupOf[p.who!] ?? null, told: !!mails.data?.told.includes(p.who!), last: mails.data?.last[p.who!]?.status, values: p.values, lists: p.lists });
   const rows = everyone.map(toRow);
@@ -141,18 +142,21 @@ export function CallParticipants({ callId }: { callId: string }) {
         <label className="ap-check"><input type="checkbox" checked={sheet.program} onChange={(e) => setSheet({ ...sheet, program: e.target.checked })} />The program’s logo and name</label></div>}
     </div>}
       {people.length === 0 ? <div className="pfb-empty"><div><b>Nobody matches this filter</b><p>Remove a condition, or clear the filter to see everyone.</p></div><button type="button" className="btn" onClick={() => setFilter(EMPTY)}>Clear the filter</button></div> : <><div className="pt-scroll"><table className="pt-t">
-        <thead><tr>{mayMail && <th className="pt-ck"><input type="checkbox" aria-label="Choose everyone in this list" checked={chosen.length === reach.length} ref={(el) => { if (el) el.indeterminate = chosen.length > 0 && chosen.length < reach.length; }} onChange={() => setTicked(new Set(chosen.length === reach.length ? [] : reach.map((p) => p.who)))} /></th>}<th className="pt-n">#</th><th>Name</th>{teams && <th>Role</th>}{hasScore && <th>Score</th>}<th>Reference</th><th>Email</th>{wait && <th>List</th>}{shownCols.map((c) => <th key={c.key}>{c.label}</th>)}{mayUndo && <th className="pt-act"><span className="sr-only">Actions</span></th>}</tr></thead>
-        <tbody>{(() => { let g = -1, last = ''; return people.map((p, i) => { if (p.id !== last) { g++; last = p.id; } const s = score(p.scoreBp); const size = 1 + (p.team?.length ?? 0);
-          return <tr key={p.key} className={`${g % 2 ? 'pt-g1' : ''}${p.role === 'Lead' ? ' pt-lead' : ''}${mayMail && ticked.has(p.who!) ? ' pt-on' : ''}`}>{mayMail && <td className="pt-ck"><input type="checkbox" aria-label={`Choose ${p.name || p.reference}`} checked={ticked.has(p.who!)} onChange={() => tick(p.who!)} /></td>}<td className="pt-n">{i + 1}</td>
+        <thead><tr>{mayMail && <th className="pt-ck"><input type="checkbox" aria-label="Choose everyone in this list" checked={chosen.length === reach.length} ref={(el) => { if (el) el.indeterminate = chosen.length > 0 && chosen.length < reach.length; }} onChange={() => setTicked(new Set(chosen.length === reach.length ? [] : reach.map((p) => p.who)))} /></th>}<th className="pt-n">#</th><th>Name</th>{teams && <th>Role</th>}{hasScore && <th>Score</th>}<th>Reference</th><th>Email</th>{shownCols.map((c) => <th key={c.key}>{c.label}</th>)}{mayUndo && <th className="pt-act"><span className="sr-only">Actions</span></th>}</tr></thead>
+        <tbody>{(() => { let g = -1, last = ''; const firstWait = people.findIndex((p) => p.status === 'waitlisted'), across = 4 + (mayMail ? 1 : 0) + (teams ? 1 : 0) + (hasScore ? 1 : 0) + shownCols.length + (mayUndo ? 1 : 0);
+        const inWait = firstWait < 0 ? [] : people.slice(firstWait), apps = new Set(inWait.map((p) => p.id)).size, waitSaid = `${apps === inWait.length ? '' : `${apps} ${apps === 1 ? 'application' : 'applications'}, `}${inWait.length} ${inWait.length === 1 ? 'person' : 'people'}`;
+        return people.map((p, i) => { if (p.id !== last) { g++; last = p.id; } const s = score(p.scoreBp); const size = 1 + (p.team?.length ?? 0);
+          const waits = p.status === 'waitlisted';
+          return <Fragment key={p.key}>{i === firstWait && <tr className="pt-wh" ref={waitRow}><td colSpan={across}><div><b>Waiting list</b><span>{waitSaid}</span><button type="button" className="btn btn-sm" onClick={() => setWait(false)}>Hide</button></div></td></tr>}
+          <tr className={`${waits ? 'pt-w' : ''}${g % 2 ? ' pt-g1' : ''}${p.role === 'Lead' ? ' pt-lead' : ''}${mayMail && ticked.has(p.who!) ? ' pt-on' : ''}`}>{mayMail && <td className="pt-ck"><input type="checkbox" aria-label={`Choose ${p.name || p.reference}`} checked={ticked.has(p.who!)} onChange={() => tick(p.who!)} /></td>}<td className="pt-n">{waits ? i - firstWait + 1 : i + 1}</td>
           <td>{p.role === 'Member' ? <span className="pt-member">{p.name || '—'}</span> : <Link to={`/studio/apply/calls/${callId}/applicants?view=pipeline&app=${p.id}`}><b>{p.name || '—'}</b></Link>}</td>
           {teams && <td><span className={`pt-role is-${(p.role ?? 'Individual').toLowerCase()}`}>{p.role}</span>{p.role === 'Lead' && <small className="pt-size">team of {size}</small>}</td>}
           {hasScore && <td>{p.role === 'Member' ? <span className="pt-same" title="The team shares the lead’s score">team</span>
             : s === null ? <span className="muted">—</span>
             : <span className={`pt-score is-${band(s)}`} title={`${p.scoreReviews ?? 0} final review${p.scoreReviews === 1 ? '' : 's'}`}><b>{s.toFixed(1)}</b><span className="pt-bar" aria-hidden="true"><i style={{ width: `${Math.min(100, s)}%` }} /></span></span>}</td>}
           <td className="mono">{p.reference}</td><td>{!p.email ? <span className="apo-pill apo-t-warn">No email</span> : mayMail ? <button type="button" className="pt-to" title={`Write to ${p.name || p.email}`} onClick={() => setWriting([p.who!])}>{p.email}</button> : p.email}{mayMail && <LastEmail m={mails.data?.last[p.who!]} tz={d.call.timeZone} />}</td>
-          {wait && <td><StatusBadge category="stage" status={p.status} size="sm" /></td>}
           {shownCols.map((c) => <td key={c.key}>{p.values[c.key] || <span className="muted">—</span>}</td>)}
-          {mayUndo && <td className="pt-act">{p.role !== 'Member' && <button type="button" className="btn btn-ghost btn-sm" onClick={() => setUndo(p)} title="Take this decision back: the application returns to the stage it was in before"><Icon n="undo" />Undo decision</button>}</td>}</tr>; }); })()}</tbody></table></div>
+          {mayUndo && <td className="pt-act">{p.role !== 'Member' && <button type="button" className="btn btn-ghost btn-sm" onClick={() => setUndo(p)} title="Take this decision back: the application returns to the stage it was in before"><Icon n="undo" />Undo decision</button>}</td>}</tr></Fragment>; }); })()}</tbody></table></div>
         <p className="pt-foot muted">{by === 'score' ? 'Best score first' : 'Sorted by name'}, each team kept together.{hidden.length ? ` Not shown (empty, or the same as the name or email): ${hidden.map((c) => c.label).join(', ')}.` : ''} This list holds personal data: exports and prints are recorded in the activity log.</p></>}</section>}
     {writing && <Composer ids={[...new Set(writing.map((w) => w.split(':')[0]))]} people={writing} initialKey={writing.length > 1 && writing.every((w) => reach.some((p) => p.who === w && p.selected && !p.told)) ? 'decision_selected' : undefined}
       onClose={() => setWriting(null)} onDone={() => { setTicked(new Set()); void mails.load(); }} />}
@@ -263,7 +267,7 @@ function printSheet(d: Data, people: Person[], cols: Col[], sheet: { sign: boole
     th { background: #F5F5F4; color: #44403C; font-size: 7.5pt; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; text-align: left; padding: 7px 8px; border-bottom: 1px solid #D6D3D1; }
     td { font-size: ${tight ? '7.8pt' : '8.8pt'}; padding: 7px ${tight ? 6 : 8}px; border-bottom: 1px solid #E7E5E4; vertical-align: middle; height: ${sheet.sign ? 34 : 26}px; }
     tbody tr:last-child td { border-bottom: 0; } th + th, td + td { border-left: 1px solid #F0EFEE; }
-    tr.g1 td { background: #FBFAF9; } tr.lead td { border-bottom-color: #F0EFEE; }
+    tr.g1 td { background: #FBFAF9; } tr.wl td { background: #FEFAEF; } tr.lead td { border-bottom-color: #F0EFEE; }
     td.n { width: 26px; text-align: right; color: #A8A29E; font-variant-numeric: tabular-nums; }
     .nm { font-weight: 600; } tr.member .nm { font-weight: 400; padding-left: 14px; position: relative; } tr.member .nm::before { content: "↳"; position: absolute; left: 0; color: #A8A29E; }
     .role { display: inline-block; font-size: 7.5pt; font-weight: 600; border-radius: 999px; padding: 1px 7px; background: #F5F5F4; color: #57534E; white-space: nowrap; }
@@ -301,12 +305,12 @@ function printSheet(d: Data, people: Person[], cols: Col[], sheet: { sign: boole
   const table = el('table'); const head = el('tr');
   for (const h of ['#', 'Name', ...(teams ? ['Role'] : []), ...(hasScore ? ['Score'] : []), 'Reference', 'Email', ...(wait ? ['List'] : []), ...shown.map((c) => c.label), ...(sheet.present ? ['Present'] : []), ...(sheet.sign ? ['Signature'] : [])]) head.append(el('th', h));
   const thead = el('thead'); thead.append(head); const tbody = el('tbody');
-  let group = -1, last = '';
+  let group = -1, last = ''; const firstWait = people.findIndex((p) => p.status === 'waitlisted');
   people.forEach((p, i) => {
     if (p.id !== last) { group++; last = p.id; }
     const size = 1 + (p.team?.length ?? 0);
-    const tr = el('tr', undefined, [`g${group % 2}`, p.role === 'Member' ? 'member' : p.role === 'Lead' ? 'lead' : ''].filter(Boolean).join(' '));
-    tr.append(el('td', String(i + 1), 'n'), el('td', p.name || '—', 'nm'));
+    const tr = el('tr', undefined, [`g${group % 2}`, p.role === 'Member' ? 'member' : p.role === 'Lead' ? 'lead' : '', p.status === 'waitlisted' ? 'wl' : ''].filter(Boolean).join(' '));
+    tr.append(el('td', String(p.status === 'waitlisted' ? i - firstWait + 1 : i + 1), 'n'), el('td', p.name || '—', 'nm'));
     if (teams) {
       const td = el('td');
       if (p.role === 'Individual') td.append(el('span', 'Individual', 'role'));

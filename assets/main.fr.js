@@ -112,23 +112,34 @@
   }
   function busy(btn, on) { if (!btn) return; btn.disabled = on; if (on) btn.setAttribute('aria-busy', 'true'); else btn.removeAttribute('aria-busy'); }
 
-  /* ---------- Newsletter (footer): sends to Studio when connected, otherwise a local check only ---------- */
+  /* ---------- Newsletter (footer): double opt-in through AFCD Studio when connected, otherwise a local check only ---------- */
   (function () {
     var form = $('#newsletter-form'); if (!form) return;
-    var err = $('.ft-error'), errDefault = err ? err.textContent : '';
+    var err = $('.ft-error'), ok = $('.ft-ok'), errDefault = err ? err.textContent : '';
+    var LANG = (document.documentElement.lang || 'en').slice(0, 2);
+    var MSG = {
+      paused: 'Les inscriptions sont suspendues pour le moment. Merci de réessayer plus tard.',
+      many: 'Trop de tentatives. Veuillez patienter quelques minutes et réessayer.'
+    };
+    function show(el, on) { if (el) el.classList.toggle('hidden', !on); }
+    function fail(text) { show(ok, false); if (err) { err.textContent = text; show(err, true); } }
+    form.email.addEventListener('input', function () { show(err, false); form.email.removeAttribute('aria-invalid'); });
     form.addEventListener('submit', function (e) {
       e.preventDefault();
-      var ok = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.value.trim());
-      if (err) err.classList.toggle('hidden', ok);
-      form.email.setAttribute('aria-invalid', String(!ok));
-      if (!ok) { if (err) err.textContent = errDefault; form.email.focus(); return; }
+      var valid = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(form.email.value.trim());
+      form.email.setAttribute('aria-invalid', String(!valid));
+      if (!valid) { fail(errDefault); form.email.focus(); return; }
+      show(err, false);
       if (!FORMS) { toast('Merci ! La lettre d’information n’est pas encore connectée : rien n’a été envoyé.'); form.reset(); return; }
       var btn = $('button[type="submit"]', form); busy(btn, true);
-      postForm('/newsletter', { email: form.email.value.trim(), website: form.website ? form.website.value : '', t: Date.now() - PAGE_T0, page: location.pathname })
+      postForm('/newsletter', { email: form.email.value.trim(), lang: /^(en|fr|ar)$/.test(LANG) ? LANG : 'en', website: form.website ? form.website.value : '', t: Date.now() - PAGE_T0, page: location.pathname })
         .then(function (res) {
-          if (res.status === 200 && res.body.ok) { toast(res.body.message || 'Merci ! Vous êtes abonné.'); form.reset(); form.email.removeAttribute('aria-invalid'); }
-          else { if (err) { err.textContent = formProblem(res); err.classList.remove('hidden'); } }
-        }, function () { if (err) { err.textContent = NET_FAIL; err.classList.remove('hidden'); } })
+          if (res.status === 200 && res.body.ok) { show(ok, true); form.reset(); form.email.removeAttribute('aria-invalid'); }
+          else if (res.status === 422 || res.status === 400) { form.email.setAttribute('aria-invalid', 'true'); fail(errDefault); form.email.focus(); }
+          else if (res.status === 429) fail(MSG.many);
+          else if (res.status === 503) fail(MSG.paused);
+          else fail(NET_FAIL);
+        }, function () { fail(NET_FAIL); })
         .then(function () { busy(btn, false); });
     });
   })();
@@ -159,8 +170,12 @@
       ddBtn.addEventListener('click', function () { ddOpen(ddMenu.hidden); });
       document.addEventListener('click', function (e) { if (!dd.contains(e.target)) ddOpen(false); });
       dd.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !ddMenu.hidden) { ddOpen(false); ddBtn.focus(); } });
+      // arrow keys move between topics; the browser reports each move as a click, which must not close the list
+      var arrows = false;
+      ddMenu.addEventListener('keydown', function (e) { arrows = /^Arrow/.test(e.key); });
+      ddMenu.addEventListener('keyup', function () { arrows = false; });
       $$('.ct-opt', ddMenu).forEach(function (o) {
-        o.addEventListener('click', function () { setTimeout(function () { ddOpen(false); ddBtn.focus(); }, 0); });
+        o.addEventListener('click', function () { if (arrows) return; setTimeout(function () { ddOpen(false); ddBtn.focus(); }, 0); });
         o.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('input', o).checked = true; $('input', o).dispatchEvent(new Event('change')); ddOpen(false); ddBtn.focus(); } });
       });
     }
@@ -213,7 +228,8 @@
         postForm('/contact', {
           topic: topic ? topic.value : 'General question', name: form.name.value.trim(), email: form.email.value.trim(),
           phone: form.phone.value.trim(), org: form.org.value.trim(), message: form.message.value.trim(), consent: true,
-          website: form.website ? form.website.value : '', t: Date.now() - PAGE_T0
+          website: form.website ? form.website.value : '', t: Date.now() - PAGE_T0,
+          lang: (document.documentElement.lang || 'en').slice(0, 2), page: location.pathname   /* the confirmation email is sent in this language */
         }).then(function (res) {
           if (res.status === 200 && res.body.ok) cleared(res.body.message || 'Merci ! Votre message a bien été envoyé.');
           else problem(formProblem(res), res);
@@ -455,57 +471,59 @@
     go(0);
   })();
 
-  /* ---------- Pillars: expanding panel explorer ---------- */
+  /* ---------- Pillars: numbered list beside one photo (#pillar-explorer) ---------- */
+  // Desktop: hovering (after a short intent delay), focusing or clicking a row shows its line, count and link, and its
+  // photo. Phones: every pillar is a card with everything shown, so the rows are not buttons there. No autoplay.
   (function () {
     var root = $('#pillar-explorer'); if (!root) return;
-    var panels = $$('.pl-panel', root), heads = $$('.pl-head', root), hoverT, cur = 0;
-    var fine = window.matchMedia('(hover: hover) and (pointer: fine)');
-    function open(i, focus) {
+    var rows = $$('.pla-row', root), heads = $$('.pla-head', root), pics = $$('.pla-media .pla-pic', root), hoverT, cur = 0;
+    var wide = window.matchMedia('(min-width: 1024px)'), fine = window.matchMedia('(hover: hover) and (pointer: fine)');
+    function show(i, focus) {
       cur = i;
-      panels.forEach(function (p, k) {
-        var on = k === i;
-        p.classList.toggle('is-open', on);
-        heads[k].setAttribute('aria-expanded', String(on));
-        $('.pl-body', p).inert = !on;
+      var on = wide.matches;
+      rows.forEach(function (r, k) {
+        var h = heads[k], act = k === i;
+        r.classList.toggle('is-on', act);
+        if (pics[k]) pics[k].classList.toggle('is-on', act);
+        if (on) {
+          h.removeAttribute('role'); h.removeAttribute('tabindex');
+          h.setAttribute('aria-expanded', String(act)); h.setAttribute('aria-controls', 'pla-body-' + k);
+          if (act) h.setAttribute('aria-current', 'true'); else h.removeAttribute('aria-current');
+          $('.pla-body', r).inert = !act;
+        } else {   // phone: plain headings, every card open
+          h.setAttribute('role', 'none'); h.setAttribute('tabindex', '-1');
+          h.removeAttribute('aria-expanded'); h.removeAttribute('aria-controls'); h.removeAttribute('aria-current');
+          $('.pla-body', r).inert = false;
+        }
       });
       if (focus) heads[i].focus();
     }
     heads.forEach(function (h, i) {
-      h.addEventListener('click', function () { open(i); });
+      h.addEventListener('click', function () { if (wide.matches) show(i); });
+      h.addEventListener('focus', function () { if (wide.matches && cur !== i) show(i); });
       h.addEventListener('keydown', function (e) {
-        var step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
-        if (step) {
-          e.preventDefault();
-          if (doc.dir === 'rtl' && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) step = -step;
-          open((i + step + panels.length) % panels.length, true);
-        }
-        if (e.key === 'Home') { e.preventDefault(); open(0, true); }
-        if (e.key === 'End') { e.preventDefault(); open(panels.length - 1, true); }
+        if (!wide.matches) return;
+        var step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+        if (step) { e.preventDefault(); show((i + step + rows.length) % rows.length, true); }
+        if (e.key === 'Home') { e.preventDefault(); show(0, true); }
+        if (e.key === 'End') { e.preventDefault(); show(rows.length - 1, true); }
       });
     });
-    // Desktop: hovering a panel opens it after a short intent delay
-    panels.forEach(function (p, i) {
-      p.addEventListener('mouseenter', function () {
-        if (!fine.matches || window.innerWidth < 1024) return;
+    // Hover opens a row only when the pointer really moves over its title: opening a row moves the rows below it, and
+    // a row sliding under a still pointer must not open by itself
+    heads.forEach(function (h, i) {
+      h.addEventListener('mousemove', function () {
+        if (!fine.matches || !wide.matches || cur === i) return;
         clearTimeout(hoverT);
-        hoverT = setTimeout(function () { open(i); }, 140);
+        hoverT = setTimeout(function () { show(i); }, 120);
       });
-      p.addEventListener('mouseleave', function () { clearTimeout(hoverT); });
+      h.addEventListener('mouseleave', function () { clearTimeout(hoverT); });
     });
     $$('[data-goto-pillar]').forEach(function (a) {
-      a.addEventListener('click', function () { open(+a.dataset.gotoPillar); });
+      a.addEventListener('click', function () { show(+a.dataset.gotoPillar); });
     });
-    // Previous / next arrows on the open panel; keep focus on the matching arrow of the new panel
-    $$('.pl-step', root).forEach(function (b) {
-      b.addEventListener('click', function () {
-        var step = +b.dataset.step;
-        var next = (cur + step + panels.length) % panels.length;
-        open(next);
-        var same = $('.pl-step[data-step="' + step + '"]', panels[next]);
-        if (same) setTimeout(function () { same.focus({ preventScroll: true }); }, 50);
-      });
-    });
-    open(0);
+    if (wide.addEventListener) wide.addEventListener('change', function () { show(cur); });
+    show(0);
   })();
 
   /* ---------- Stacked projects ---------- */
@@ -562,8 +580,8 @@
     card.innerHTML =
       '<button class="pcard-spine pcard-spine-btn pointer-events-none absolute inset-y-0 right-0 z-[2] flex w-[14.1%] flex-col justify-between p-6 text-left rtl:left-0 rtl:right-auto rtl:text-right" aria-label="Show project ' + p.n + ': ' + p.name + '" tabindex="-1">' +
         '<span class="text-[22px] font-medium tabular-nums">' + p.n + '</span>' +
-        '<span class="block origin-bottom-left text-lg font-semibold tracking-[-0.02em] [writing-mode:vertical-rl] rotate-180 self-start">' + p.name + '</span>' +
-        '<span class="grid h-10 w-10 place-items-center rounded-full bg-white/60 text-base" aria-hidden="true">→</span>' +
+        '<span class="pcard-spine-name block origin-bottom-left text-lg font-semibold tracking-[-0.02em] [writing-mode:vertical-rl] rotate-180 self-start">' + p.name + '</span>' +
+        '<span class="pcard-spine-arr grid h-10 w-10 place-items-center rounded-full bg-white/60 text-base" aria-hidden="true">→</span>' +
       '</button>' +
       '<div class="pcard-body flex h-full flex-col p-6 md:p-8 lg:p-10">' +
         '<header class="flex flex-wrap items-center justify-between gap-4">' +
@@ -684,16 +702,28 @@
   /* Staff login: links to the AFCD Studio dashboard.
      Set STUDIO_URL once Studio has a live address; until then the link only appears on a local machine. */
   (function () {
-    var STUDIO_URL = /(^|\.)afcdfoundation\.com$/.test(location.hostname) ? 'https://studio.afcdfoundation.com/studio/' : '';   /* the online Studio, on the live site only */
+    var STUDIO_URL = /(^|\.)afcdfoundation\.(com|org)$/.test(location.hostname) ? 'https://studio.afcdfoundation.com/studio/' : '';   /* the online Studio, on the live site only */
     var local = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
     var url = STUDIO_URL || (local ? 'http://localhost:4400/studio/' : '');
     if (!url) return;
-    $$('[data-studio-login]').forEach(function (a) {
+    /* The "Staff login" buttons ([data-studio-login]) stay hidden on the public site (AFCD's choice, Dec 2026): staff open
+       studio.afcdfoundation.com directly. Only on a local machine are they still shown, for development. */
+    if (local) $$('[data-studio-login]').forEach(function (a) {
       a.href = url; a.hidden = false;
       a.addEventListener('click', function () { try { localStorage.setItem('afcd.staff', '1'); } catch (e) { /* storage off */ } });
     });
-    /* Edit this page: once "Staff login" has been used in this browser, every page shows a small button that opens the
-       Studio editor for that page (Studio still asks to sign in). The x hides it until "Staff login" is used again. */
+    /* Edit this page: a browser that came to the website from Studio (its links add ?studio-edit=on), or used "Staff
+       login", shows a small button on every page that opens the Studio editor for that page (Studio still asks to sign
+       in, so the button gives nobody access). The x hides it until the website is opened from Studio again. The switch
+       is taken out of the address at once, so a copied link never carries it. */
+    try {
+      var q = new URLSearchParams(location.search), sw = q.get('studio-edit');
+      if (sw === 'on' || sw === 'off') {
+        localStorage.setItem('afcd.staff', sw === 'on' ? '1' : '0');
+        q.delete('studio-edit'); var rest = q.toString();
+        history.replaceState(history.state, '', location.pathname + (rest ? '?' + rest : '') + location.hash);
+      }
+    } catch (e) { /* storage or history off */ }
     var staff = false; try { staff = localStorage.getItem('afcd.staff') === '1'; } catch (e) { /* storage off */ }
     if (!staff) return;
     // the page's file: named in the page (category/page addresses have no .html), else the last part of the address
@@ -704,9 +734,18 @@
     box.className = 'studio-edit';
     box.innerHTML = '<a href="' + url + 'open?page=' + encodeURIComponent(file) + '" target="_blank" rel="noopener">'
       + '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.5 2.5l3 3L6 13H3v-3z"/><path d="M9 4l3 3"/></svg>'
-      + '<span>Edit this page</span></a><button type="button" aria-label="Hide the edit button">&times;</button>';
+      + '<span>Edit this page</span></a><button type="button" aria-label="Hide the edit button" title="Hide (open the website from Studio to bring it back)">&times;</button>';
     box.querySelector('button').addEventListener('click', function () { try { localStorage.setItem('afcd.staff', '0'); } catch (e) { /* storage off */ } box.parentNode.removeChild(box); });
     document.body.appendChild(box);
+    /* While the cookie notice (.ck-bar) is open at the bottom of the screen, the button sits just above it, so the notice
+       never covers it; once a choice is made it moves back to the corner. */
+    var lift = function () {
+      var ck = document.querySelector('.ck-bar');
+      box.style.bottom = ck ? Math.round(window.innerHeight - ck.getBoundingClientRect().top + 12) + 'px' : '';
+    };
+    lift();
+    if (window.MutationObserver) new MutationObserver(lift).observe(document.body, { childList: true });
+    window.addEventListener('resize', lift);
   })();
 
   /* Article pages: copy the page link */
@@ -1040,4 +1079,69 @@
     dots.forEach(function (d, i) { d.addEventListener('click', function () { go(i); }); });
     var t; track.addEventListener('scroll', function () { clearTimeout(t); t = setTimeout(function () { var c = cur(); dots.forEach(function (d, i) { d.classList.toggle('is-on', i === c); if (i === c) d.setAttribute('aria-current', 'true'); else d.removeAttribute('aria-current'); }); }, 60); }, { passive: true });
   });
+})();
+
+/* Language menu in the header (<details class="nav-lang">): closes on a click outside it or on Escape */
+(function () {
+  var menu = document.querySelector('.nav-lang'); if (!menu) return;
+  document.addEventListener('click', function (e) { if (menu.open && !menu.contains(e.target)) menu.open = false; });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && menu.open) { menu.open = false; menu.querySelector('summary').focus(); } });
+})();
+
+/* ---------- Google Analytics or Tag Manager, only with consent (Studio → SEO → Integrations) ----------
+   Nothing runs unless the page carries <meta name="afcd-ga"> or "afcd-gtm" (never both). It loads only after "Accept"; the choice is kept in
+   this browser and can be changed with "Cookie settings" in the footer. Declining removes Google Analytics cookies. */
+(function () {
+  var ga = document.querySelector('meta[name="afcd-ga"]'), gtm = ga ? null : document.querySelector('meta[name="afcd-gtm"]');
+  var id = ga ? ga.content : gtm ? gtm.content : '';
+  if (!(ga ? /^G-[A-Z0-9]{4,16}$/ : /^GTM-[A-Z0-9]{4,12}$/).test(id)) return;
+  var KEY = 'afcd.consent', bar = null;
+  function get() { try { return localStorage.getItem(KEY); } catch (e) { return null; } }
+  function set(v) { try { localStorage.setItem(KEY, v); } catch (e) { /* storage off: ask again next time */ } }
+  function load() {
+    if (window.__afcdGa) return; window.__afcdGa = true;
+    window.dataLayer = window.dataLayer || [];
+    window.gtag = function () { window.dataLayer.push(arguments); };
+    // "Accept" is for statistics only: advertising storage stays off, whatever a tag asks for
+    window.gtag('consent', 'default', { ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied', analytics_storage: 'granted' });
+    if (ga) {
+      window.gtag('js', new Date());
+      window.gtag('config', id, { anonymize_ip: true });
+    } else window.dataLayer.push({ 'gtm.start': Date.now(), event: 'gtm.js' });
+    var s = document.createElement('script'); s.async = true; s.src = 'https://www.googletagmanager.com/' + (ga ? 'gtag/js' : 'gtm.js') + '?id=' + encodeURIComponent(id);
+    document.head.appendChild(s);
+  }
+  function clearCookies() {
+    var host = location.hostname, parts = host.split('.'), domains = ['', host, '.' + host];
+    if (parts.length > 1) domains.push('.' + parts.slice(-2).join('.'));
+    document.cookie.split(';').forEach(function (c) {
+      var name = c.split('=')[0].trim(); if (!/^_ga/.test(name) && name !== '_gid' && name !== '_gat') return;
+      domains.forEach(function (d) { document.cookie = name + '=; Max-Age=0; path=/' + (d ? '; domain=' + d : ''); });
+    });
+  }
+  function close() { if (bar) { bar.remove(); bar = null; } }
+  function choose(v) {
+    var before = get(); set(v); close();
+    if (v === 'granted') load();
+    else { clearCookies(); if (before === 'granted' && window.__afcdGa) location.reload(); }
+  }
+  function show() {
+    if (bar) return;
+    bar = document.createElement('div');
+    bar.className = 'ck-bar'; bar.setAttribute('role', 'region'); bar.setAttribute('aria-label', 'Cookie consent');
+    bar.innerHTML = '<p class="ck-text"><b>Cookies for statistics.</b> With your consent we use Google Analytics to count visits and see which pages help people most. '
+      + 'Nothing is shared for advertising. <a href="/privacy-policy">Privacy Policy</a></p>'
+      + '<div class="ck-btns"><button type="button" class="ck-btn" data-ck="denied">Decline</button><button type="button" class="ck-btn ck-yes" data-ck="granted">Accept</button></div>';
+    bar.addEventListener('click', function (e) { var b = e.target.closest('[data-ck]'); if (b) choose(b.getAttribute('data-ck')); });
+    document.body.appendChild(bar);
+  }
+  // "Cookie settings" in the footer, to change the choice later
+  var legal = document.querySelector('#footer a[href*="privacy-policy"]');
+  if (legal && legal.parentNode) {
+    var btn = document.createElement('button'); btn.type = 'button'; btn.className = legal.className + ' ck-open'; btn.textContent = 'Cookie settings';
+    btn.addEventListener('click', show);
+    legal.parentNode.insertBefore(btn, legal.nextSibling);
+  }
+  var c = get();
+  if (c === 'granted') load(); else if (c !== 'denied') show();
 })();

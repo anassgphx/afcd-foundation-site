@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Nightly backup of AFCD Studio: PostgreSQL dump + data folder (media originals, keys, salts) + published content files.
-# Keeps 14 days in /srv/afcd-studio/backups (readable by root only). Also includes the mail sender's DKIM keys (mailer-dkim)
+# and the server settings (.env files, compose file, Caddy file). Keeps 14 days in /srv/afcd-studio/backups (readable by root only). Also includes the mail sender's DKIM keys (mailer-dkim)
 # and writes data/server-backups.json, the list shown in Studio under System → Backups.
 set -euo pipefail
 cd /srv/afcd-studio
@@ -9,6 +9,10 @@ D=backups/$(date +%Y%m%d-%H%M%S); mkdir -p "$D"
 docker compose exec -T studio-pg pg_dump -U studio -d afcd_studio -Fc > "$D/db.dump"
 tar -czf "$D/data.tgz" data $([ -d mailer-dkim ] && echo mailer-dkim)
 tar -czf "$D/site-content.tgz" site/src/data site/assets/media 2>/dev/null || true
+# Settings a new server needs (passwords and keys: readable by root only, like the rest of the backup)
+tar -czf "$D/config.tgz" $(ls -d .env .env.db docker-compose.yml /srv/afcd-website/caddy/afcdfoundation.caddy 2>/dev/null)
+# A dump that cannot be read is no backup: stop here, before the old ones are removed
+docker compose exec -T studio-pg pg_restore --list < "$D/db.dump" > /dev/null
 find backups -mindepth 1 -maxdepth 1 -type d -mtime +14 -exec rm -r {} +
 # The list Studio shows under System → Backups (names, dates and sizes). Studio can download only each backup's db.dump.
 python3 -I - > data/server-backups.json.tmp <<'PY'

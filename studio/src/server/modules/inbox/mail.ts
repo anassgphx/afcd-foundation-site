@@ -92,7 +92,24 @@ const smtpSender: Sender = async (s, m) => {
 };
 let sender: Sender = smtpSender;
 /** Tests replace the SMTP connection with a recorder. */
-export const setSender = (s: Sender | null) => { sender = s ?? smtpSender; };
+export const setSender = (s: Sender | null) => { sender = s ?? smtpSender; paused = null; };
+
+/** The email server as a whole is not accepting mail (daily limit reached, unreachable, sign-in refused): nothing is wrong
+ *  with the person written to, so the queues wait and do not count it as one of that person's tries. */
+export class MailServerDown extends HTTPException {}
+export function serverDown(e: unknown): boolean {
+  const x = e as { code?: string; responseCode?: number; message?: string } | null, m = String(x?.message ?? e);
+  if (['ECONNECTION', 'ETIMEDOUT', 'EDNS', 'ESOCKET', 'ECONNREFUSED', 'EAUTH'].includes(x?.code ?? '')) return true;
+  if ([421, 454, 534, 535].includes(x?.responseCode ?? 0)) return true;
+  return /\b5\.4\.5\b|\b4\.7\.(0|28)\b|(daily|user) .{0,20}(sending|message) (limit|quota)|sending (limit|quota) exceeded|too many (messages|emails|login)/i.test(m);
+}
+const PAUSE_MS = 5 * 60_000;
+let paused: { since: number; until: number; why: string } | null = null;
+/** While paused, the queues send nothing; every 5 minutes one email is tried again. A success ends the pause. */
+export const mailPaused = (now = Date.now()) => !!paused && now < paused.until;
+/** The interruption, for the dashboard and the monitor. Waiting emails renew it every 5 minutes; once nothing has been refused
+ *  for 20 minutes it is over (nothing was waiting), so an old hiccup does not keep an alarm on. */
+export const mailPause = (now = Date.now()) => (paused && now < paused.until + 15 * 60_000 ? { since: new Date(paused.since), why: paused.why } : null);
 
 /** Sends one message with the saved settings (used by the Inbox and by Settings → Email's test email). */
 export async function deliver(cfg: Config, m: Omit<SendInput, 'from' | 'replyTo'>) {
@@ -102,11 +119,18 @@ export async function deliver(cfg: Config, m: Omit<SendInput, 'from' | 'replyTo'
   if (s.passwordBox) { try { password = decrypt(key(cfg), s.passwordBox); } catch { throw new AppError(409, 'The saved SMTP password can’t be read (the encryption key changed). Enter it again in Inbox → Settings.'); } }
   const from = s.fromName ? `"${s.fromName}" <${s.fromEmail}>` : s.fromEmail;
   try {
-    return { ...(await sender({ ...s, password }, { ...m, from, replyTo: s.replyTo || undefined })), from: s.fromEmail };
+    const r = await sender({ ...s, password }, { ...m, from, replyTo: s.replyTo || undefined });
+    paused = null;
+    return { ...r, from: s.fromEmail };
   } catch (e) {
     // server messages can be long or contain the address; never the password, which nodemailer does not echo
     const msg = String((e as Error)?.message ?? e).split('\n')[0].replace(password || '\u0000', '•••').slice(0, 240);
-    throw new HTTPException(502, { message: `The email server refused or could not be reached: ${msg}` });
+    const message = `The email server refused or could not be reached: ${msg}`;
+    if (serverDown(e)) {
+      paused = { since: mailPause()?.since.getTime() ?? Date.now(), until: Date.now() + PAUSE_MS, why: msg.replace(/\S+@\S+/g, '(address)') };
+      throw new MailServerDown(502, { message });
+    }
+    throw new HTTPException(502, { message });
   }
 }
 

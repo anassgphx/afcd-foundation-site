@@ -35,7 +35,9 @@ export const securityHeaders: MiddlewareHandler = async (c, next) => {
   c.header('X-Content-Type-Options', 'nosniff');
   c.header('Referrer-Policy', 'same-origin');
   c.header('X-Frame-Options', 'SAMEORIGIN');
-  c.header('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  // Studio's own screens may use the camera (check-in scans QR codes at the door); public pages and previews may not
+  const own = /^\/studio(\/|$)/.test(c.req.path) && !/^\/studio\/(site|preview|media-file|api)\//.test(c.req.path);
+  c.header('Permissions-Policy', `camera=(${own ? 'self' : ''}), microphone=(), geolocation=()`);
   c.header('Cross-Origin-Opener-Policy', 'same-origin');
   if (c.req.url.startsWith('https://')) c.header('Strict-Transport-Security', 'max-age=31536000');
   if (!c.res.headers.has('Content-Security-Policy')) {

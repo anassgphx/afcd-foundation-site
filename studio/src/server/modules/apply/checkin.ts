@@ -20,7 +20,7 @@ import type { Config } from '../../config.ts';
 import { applyAttendees, applyCalls, applyEvents, applySubmissions, users } from '../../db/schema.ts';
 import { AppError } from '../../http.ts';
 import { audit, type Actor } from '../../audit.ts';
-import { deliver, mailSettings } from '../inbox/mail.ts';
+import { deliver, mailSettings, mailPaused, MailServerDown } from '../inbox/mail.ts';
 import { compose } from '../settings/email-layout.ts';
 import { EMAIL } from './applicant.ts';
 import { BUILT_IN, CHECKIN_INVITE, CHECKIN_REMINDER, effective, render } from './messages.ts';
@@ -301,7 +301,7 @@ export async function runCheckins(db: DB, cfg: Config, now = new Date()) {
       if (n) await audit(db, null, 'apply.checkin.send', { type: 'apply_call', id: c.id }, `Check-in email to ${n} ${n === 1 ? 'person' : 'people'} of ${c.reference} (automatic, 48 hours before)`, { count: n });
     }
   }
-  if (!mailSettings(cfg).ready) return { sent, failed };                    // sending switched off: they wait
+  if (!mailSettings(cfg).ready || mailPaused()) return { sent, failed };    // sending switched off, or the server refuses everyone: they wait
   const due = and(sql`${A.mail} is not null`, lt(A.mailAttempts, TRIES), or(isNull(A.mailTriedAt), lt(A.mailTriedAt, new Date(now.getTime() - RETRY))));
   const queue = await db.select().from(A).where(due).orderBy(asc(A.createdAt)).limit(PER_TICK);
   const cache = new Map<string, { c: Call; ev: Ev | null; people: Map<string, Full> }>();
@@ -320,6 +320,7 @@ export async function runCheckins(db: DB, cfg: Config, now = new Date()) {
       const { subject, ...msg } = await email(db, cfg, c, ev, kind, l, a.token, safeName(a.name, l));
       await deliver(cfg, { to: a.email, subject, ...msg });
     } catch (e) {
+      if (e instanceof MailServerDown) { await db.update(A).set({ mailTriedAt: a.mailTriedAt, mailAttempts: a.mailAttempts }).where(eq(A.id, a.id)); break; }   // not this person's fault: not counted as a try
       if (a.mailAttempts + 1 >= TRIES) await db.update(A).set({ mail: null, mailFailed: true }).where(eq(A.id, a.id));
       console.error(`[apply] check-in email for ${c.reference} not sent: ${(e as Error).message.replace(/\S+@\S+/g, '(address)')}`);
       failed++; continue;

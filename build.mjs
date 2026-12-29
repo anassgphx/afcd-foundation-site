@@ -381,7 +381,8 @@ for (const file of pages) {
     fillTopbar(markActive(header, meta.active), TOPBAR).trimEnd(),
     '',
     `<main id="main" data-page="${meta.active}">`,
-    sectionHeads(renderPage(legalPage(body.trim(), join(SRC, 'pages')), FIELDS[file])).replace(/\{\{opps_href\}\}/g, OPPS_HREF).replace(/\{\{page_url\}\}/g, pageUrl(file)),   // one section-header style on every page (lib/section-heads.mjs)
+    // without JavaScript the browser sends the contact form itself: never in the address (a GET), where names and messages would be kept in logs
+    sectionHeads(renderPage(legalPage(body.trim(), join(SRC, 'pages')), FIELDS[file])).replace('<form id="contact-form" class', '<form id="contact-form" method="post" class').replace(/\{\{opps_href\}\}/g, OPPS_HREF).replace(/\{\{page_url\}\}/g, pageUrl(file)),   // one section-header style on every page (lib/section-heads.mjs)
     '</main>',
     '',
     markActive(footer, meta.active).trimEnd(),

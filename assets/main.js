@@ -170,8 +170,12 @@
       ddBtn.addEventListener('click', function () { ddOpen(ddMenu.hidden); });
       document.addEventListener('click', function (e) { if (!dd.contains(e.target)) ddOpen(false); });
       dd.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !ddMenu.hidden) { ddOpen(false); ddBtn.focus(); } });
+      // arrow keys move between topics; the browser reports each move as a click, which must not close the list
+      var arrows = false;
+      ddMenu.addEventListener('keydown', function (e) { arrows = /^Arrow/.test(e.key); });
+      ddMenu.addEventListener('keyup', function () { arrows = false; });
       $$('.ct-opt', ddMenu).forEach(function (o) {
-        o.addEventListener('click', function () { setTimeout(function () { ddOpen(false); ddBtn.focus(); }, 0); });
+        o.addEventListener('click', function () { if (arrows) return; setTimeout(function () { ddOpen(false); ddBtn.focus(); }, 0); });
         o.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('input', o).checked = true; $('input', o).dispatchEvent(new Event('change')); ddOpen(false); ddBtn.focus(); } });
       });
     }

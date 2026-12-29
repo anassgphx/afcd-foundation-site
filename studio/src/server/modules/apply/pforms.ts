@@ -17,7 +17,7 @@ import { applyAttendees, applyCalls, applyDecisions, applyFormVersions, applyGro
 import { AppError } from '../../http.ts';
 import { audit, type Actor } from '../../audit.ts';
 import { derivativeWidths } from '../media/service.ts';
-import { deliver, mailSettings } from '../inbox/mail.ts';
+import { deliver, mailSettings, mailPaused, MailServerDown } from '../inbox/mail.ts';
 import { compose } from '../settings/email-layout.ts';
 import { EMAIL } from './applicant.ts';
 import { listCalls } from './calls.ts';
@@ -413,7 +413,7 @@ export async function runFollowUp(db: DB, cfg: Config, now = new Date()) {
       if (n) await audit(db, null, 'apply.followup.send', { type: 'apply_call', id: c.id }, `Form “${text(f.title)}” to ${plural(n, 'person', 'people')} of ${c.reference} (automatic)`, { count: n });
     }
   }
-  if (!mailSettings(cfg).ready) return { sent, failed };
+  if (!mailSettings(cfg).ready || mailPaused()) return { sent, failed };
   const due = and(isNotNull(R.mail), lt(R.mailAttempts, TRIES), or(isNull(R.mailTriedAt), lt(R.mailTriedAt, new Date(now.getTime() - RETRY))));
   const waiting = await db.select({ r: R, f: F }).from(R).innerJoin(F, eq(F.id, R.formId)).where(due).orderBy(asc(F.position)).limit(PER_TICK);
   const cache = new Map<string, { c: Call; people: Map<string, Person> }>();
@@ -429,6 +429,7 @@ export async function runFollowUp(db: DB, cfg: Config, now = new Date()) {
       const { subject, ...msg } = await email(db, cfg, c, f, kind, l, p.token, safeName(p.name, l));
       await deliver(cfg, { to: p.email, subject, ...msg });
     } catch (e) {
+      if (e instanceof MailServerDown) { await db.update(R).set({ mailTriedAt: r.mailTriedAt, mailAttempts: r.mailAttempts }).where(one); break; }
       if (r.mailAttempts + 1 >= TRIES) await db.update(R).set({ mail: null, mailFailed: true }).where(one);
       console.error(`[apply] follow-up email for ${c.reference} not sent: ${(e as Error).message.replace(/\S+@\S+/g, '(address)')}`);
       failed++; continue;

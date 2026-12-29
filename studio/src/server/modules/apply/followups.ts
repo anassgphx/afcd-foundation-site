@@ -13,7 +13,7 @@ import type { Config } from '../../config.ts';
 import { applyCalls, applyDrafts, applyFollowups, applyFormVersions, applyReminders, applyResumeTokens, applySubmissions } from '../../db/schema.ts';
 import { AppError } from '../../http.ts';
 import { audit, type Actor } from '../../audit.ts';
-import { deliver, mailSettings } from '../inbox/mail.ts';
+import { deliver, mailPaused, MailServerDown, mailSettings } from '../inbox/mail.ts';
 import { compose } from '../settings/email-layout.ts';
 import { applicantOf, EMAIL, isFull, publicState, sha } from './applicant.ts';
 import { startedDraft } from './drafts.ts';
@@ -131,7 +131,7 @@ export async function runFollowups(db: DB, cfg: Config, now = new Date()) {
   const due = and(eq(applyFollowups.status, 'queued'), or(isNull(applyFollowups.triedAt), lt(applyFollowups.triedAt, new Date(now.getTime() - RETRY))));
   const rows = await db.select({ id: applyFollowups.draftId, callId: applyDrafts.callId, attempts: applyFollowups.attempts }).from(applyFollowups).innerJoin(applyDrafts, eq(applyDrafts.id, applyFollowups.draftId))
     .where(due).orderBy(applyFollowups.queuedAt).limit(PER_TICK);
-  if (!rows.length || !mailSettings(cfg).ready) return { sent, failed };   // sending switched off meanwhile: they wait
+  if (!rows.length || !mailSettings(cfg).ready || mailPaused()) return { sent, failed };   // sending switched off meanwhile: they wait
   for (const callId of new Set(rows.map((r) => r.callId))) {
     const c = await loadCall(db, callId);
     const open = !(await blocked(db, cfg, c, now));
@@ -150,6 +150,7 @@ export async function runFollowups(db: DB, cfg: Config, now = new Date()) {
         await deliver(cfg, { to: p.email, subject, ...msg });
       } catch (e) {
         await db.delete(applyResumeTokens).where(eq(applyResumeTokens.id, tok.id));
+        if (e instanceof MailServerDown) { await db.update(applyFollowups).set({ triedAt: null, attempts: r.attempts }).where(eq(applyFollowups.draftId, r.id)); return { sent, failed }; }   // not counted as a try
         if (r.attempts + 1 >= TRIES) await db.update(applyFollowups).set({ status: 'failed' }).where(eq(applyFollowups.draftId, r.id));
         console.error(`[apply] follow-up for ${c.reference} not sent: ${(e as Error).message.replace(/\S+@\S+/g, '(address)')}`);
         failed++; continue;

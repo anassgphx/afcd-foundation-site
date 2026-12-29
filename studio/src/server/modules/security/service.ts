@@ -18,7 +18,7 @@ import { BIN_DAYS } from '../apply/erase.ts';
 type Me = NonNullable<Actor>;
 const DAY = 864e5;
 const SESSION_TTL_MS = 12 * 3600e3;          // as in auth/session.ts (sliding)
-const LOCK_MS = 15 * 60e3, LOCK_EMAIL = 5;   // as in auth/session.ts tooManyAttempts
+const LOCK_MS = 15 * 60e3, LOCK_EMAIL = 5;   // as in auth/session.ts claimAttempt
 /** How long each kind of security record is kept (the user's decisions, 22 Dec 2026). */
 export const KEEP = { signInDays: 7, auditYears: 2 } as const;
 const BACKUP_MAX_HOURS = 36;

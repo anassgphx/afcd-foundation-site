@@ -1,5 +1,5 @@
 // AFCD Studio HTTP application: JSON API under /studio/api, admin SPA under /studio, previews under /studio/preview.
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { setCookie, deleteCookie } from 'hono/cookie';
 import { HTTPException } from 'hono/http-exception';
 import { bodyLimit } from 'hono/body-limit';
@@ -12,7 +12,7 @@ import type { DB } from './db/client.ts';
 import type { Config } from './config.ts';
 import * as t from './db/schema.ts';
 import { AppError, clientIp, csrfGuard, loadSession, perm, redactQueryError, requirePerm, requireUser, securityHeaders, type Env } from './http.ts';
-import { SESSION_COOKIE, createSession, deleteSession, hashPassword, recordAttempt, tooManyAttempts, validatePasswordStrength, verifyPassword, isLocalOrigin } from './auth/session.ts';
+import { SESSION_COOKIE, createSession, deleteSession, hashPassword, claimAttempt, attemptSucceeded, validatePasswordStrength, verifyPassword, isLocalOrigin } from './auth/session.ts';
 import { ROLE_DESCRIPTIONS, ROLE_LABELS, ROLE_PERMISSIONS, ROLES, can, type Role } from './rbac.ts';
 import { audit, recordDenied } from './audit.ts';
 import * as ACC from './modules/account/service.ts';
@@ -131,6 +131,11 @@ export function createApp(db: DB, cfg: Config, opts: { runner?: BuildRunner; goo
   registerCommunityPublicRoutes(app, db, cfg);
   app.use('/studio/*', loadSession);
   app.use('/studio/api/*', csrfGuard);
+  // Request size: JSON is read into memory whole, so a few huge requests could stop Studio for everyone. Signed-out callers
+  // (sign-in, forgotten password) get 16 KB, staff 5 MB; file uploads (multipart) keep the limit of their own route.
+  const tooLarge = (c: Context) => c.json({ error: 'The request is too large.' }, 413);
+  const outside = bodyLimit({ maxSize: 16 * 1024, onError: tooLarge }), staff = bodyLimit({ maxSize: 5 * 1024 * 1024, onError: tooLarge });
+  app.use('/studio/api/*', (c, next) => (!c.var.user ? outside(c, next) : (c.req.header('content-type') ?? '').startsWith('multipart/') ? next() : staff(c, next)));
 
   app.onError(async (err, c) => {
     if (err instanceof AppError) return c.json({ error: err.message, details: err.details ?? null }, err.status);
@@ -160,11 +165,12 @@ export function createApp(db: DB, cfg: Config, opts: { runner?: BuildRunner; goo
     if (!body.success) throw new AppError(422, 'Enter your email and password.');
     const { email, password } = body.data;
     const ip = clientIp(c);
-    if (await tooManyAttempts(db, email, ip)) throw new HTTPException(429, { message: 'Too many attempts. Try again in 15 minutes.' });
+    const attempt = await claimAttempt(db, email, ip);
+    if (!attempt) throw new HTTPException(429, { message: 'Too many attempts. Try again in 15 minutes.' });
     const [u] = await db.select().from(t.users).where(eq(t.users.email, email));
     // Always run a hash verification so response time does not reveal whether the account exists.
     const ok = u ? await verifyPassword(u.passwordHash, password) : (await verifyPassword(await dummyHash, password), false);
-    await recordAttempt(db, email, ip, !!(ok && u?.active));
+    if (ok && u?.active) await attemptSucceeded(db, attempt);
     if (!u || !ok || !u.active) {
       await audit(db, null, 'auth.login_failed', { type: 'user', id: u?.id }, email, undefined, ip);
       throw new HTTPException(401, { message: 'Email or password is incorrect.' });
@@ -713,6 +719,8 @@ export function createApp(db: DB, cfg: Config, opts: { runner?: BuildRunner; goo
   // Health (modules/health/service.ts): a public yes/no for the container healthcheck and uptime monitors (nothing else is
   // revealed), and the facts behind it for signed-in staff.
   api.get('/health', async (c) => { c.header('Cache-Control', 'no-store'); const h = await HEALTH.liveness(db); return c.json({ ok: h.ok }, h.ok ? 200 : 503); });
+  // the address for an outside monitor: also "no" when emails or background work have stopped
+  api.get('/health/working', async (c) => { c.header('Cache-Control', 'no-store'); const ok = await HEALTH.working(db); return c.json({ ok }, ok ? 200 : 503); });
   api.get('/health/details', perm('dashboard.read'), async (c) => c.json(await HEALTH.details(db, cfg)));
   api.get('/overview', perm('dashboard.read'), async (c) => c.json(await dashboardOverview(db, requireUser(c), cfg)));
   api.get('/notifications', async (c) => { const u = requireUser(c); return c.json(await WS.notifications(db, u)); });

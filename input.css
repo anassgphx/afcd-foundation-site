@@ -2164,7 +2164,8 @@ html.lbx-open { overflow: hidden; }
 [dir="rtl"] .pj-hero.has-logo .ph-cap { right: auto; left: 16px; }
 
 /* ---------- Mobile menu (drawer): calm header, clear rows, chevron accordions, quick contact, one language switch ---------- */
-#drawer { background: #fff; box-shadow: -24px 0 60px -30px rgba(0,0,0,.35); outline: none; }
+#drawer { background: #fff; outline: none; }
+#drawer.open { box-shadow: -24px 0 60px -30px rgba(0,0,0,.35); }
 @media (max-width: 479px) { #drawer { max-width: none; } }
 #drawer > .brand-line { height: 3px; }
 #drawer > div:nth-child(2) { height: 64px; padding-inline: 20px; }
@@ -2240,12 +2241,17 @@ html.lbx-open { overflow: hidden; }
 .tb-super-pulse::after { display: none; }
 .tb-super { padding: 0; box-shadow: none; }
 .tb-super::before { display: none; }
-/* Top bar: Publications button next to Open calls (light pill; on phones it stands alone, Open calls stays hidden) */
+/* Top bar: Publications button next to Open calls (light pill; on phones only Open calls shows) */
 .tb-pub { display: inline-flex; align-items: center; gap: 6px; height: 27px; padding: 0 12px 0 10px; border: 1px solid rgba(0,0,0,.14); border-radius: 9999px; background: #fff; color: #0B0B0B; font-size: 12px; font-weight: 600; white-space: nowrap; transition: border-color .2s ease, transform .25s ease; }
 .tb-pub svg { width: 14px; height: 14px; }
 .tb-pub:hover { border-color: #000; transform: translateY(-1px); }
 .tb-pub:focus-visible { outline: 2px solid #000; outline-offset: 2px; }
-@media (max-width: 767px) { .tb-mid .tb-super { display: none; } }
+@media (max-width: 767px) { .tb-mid .tb-super-in { padding: 0 12px; gap: 7px; } .tb-mid .tb-super-arr { display: none; } }
+/* phones: calls first; Publications and AFCD Community move to the foot of the menu */
+@media (max-width: 767px) { .tb-mid .tb-pub { display: none; } }
+.m-more { display: flex; flex-wrap: wrap; gap: 8px; }
+.m-more:empty { display: none; }
+.m-more .tb-pub { height: 44px; padding: 0 16px; font-size: 14px; }
 
 /* Project cover: 3 / 4 / 5 places and an optional 1:1 poster; tiles open the photo viewer */
 button.pj-cover-i { display: block; width: 100%; padding: 0; border: 0; cursor: zoom-in; }

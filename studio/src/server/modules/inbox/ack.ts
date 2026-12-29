@@ -17,7 +17,8 @@ import { AppError } from '../../http.ts';
 import { audit, type Actor } from '../../audit.ts';
 import { compose } from '../settings/email-layout.ts';
 import { loadRows } from '../settings/service.ts';
-import { deliver, mailSettings } from './mail.ts';
+import { deliver, mailPaused, MailServerDown, mailSettings } from './mail.ts';
+import { sentSince } from '../mailing/queue.ts';
 
 type Me = NonNullable<Actor>;
 export const ACK_LANGS = ['en', 'fr', 'ar'] as const;
@@ -183,12 +184,6 @@ export async function ackSentSince(db: DB, since: Date) {
   const [{ n }] = await db.select({ n: count() }).from(formAckMessages).where(and(eq(formAckMessages.status, 'sent'), gte(formAckMessages.sentAt, since)));
   return n;
 }
-async function allSentSince(db: DB, since: Date) {
-  const [{ a }] = await db.select({ a: count() }).from(applyMessages).where(and(eq(applyMessages.status, 'sent'), gte(applyMessages.sentAt, since)));
-  const r = await db.execute(sql`select case when to_regclass('newsletter_messages') is null then 0 else (select count(*) from newsletter_messages where status = 'sent' and sent_at >= ${since.toISOString()}::timestamptz) end as n`);
-  const rows = (Array.isArray(r) ? r : (r as { rows?: unknown[] }).rows ?? []) as { n: number | string }[];
-  return a + (await ackSentSince(db, since)) + Number(rows[0]?.n ?? 0);
-}
 const perDay = () => { const x = Math.floor(Number(process.env.MAILING_PER_DAY)); return Number.isFinite(x) && x > 0 ? Math.min(x, 10_000) : 400; };
 
 export async function processAcks(db: DB, cfg: Config, now = new Date()) {
@@ -201,8 +196,8 @@ export async function processAcks(db: DB, cfg: Config, now = new Date()) {
   out.skipped += stale.length;
   // a worker that stopped mid-send: try again after ten minutes
   await db.update(A).set({ status: 'queued', updatedAt: now }).where(and(eq(A.status, 'sending'), lte(A.updatedAt, new Date(now.getTime() - 10 * 60_000))));
-  if (!mailSettings(cfg).ready) { out.waiting = true; return out; }
-  const budget = Math.min(PER_TICK, perDay() - await allSentSince(db, new Date(now.getTime() - 864e5)));
+  if (!mailSettings(cfg).ready || mailPaused()) { out.waiting = true; return out; }
+  const budget = Math.min(PER_TICK, perDay() - await sentSince(db, new Date(now.getTime() - 864e5)));
   if (budget <= 0) { out.waiting = true; return out; }
   const due = await db.select().from(A).where(and(eq(A.status, 'queued'), lte(A.nextAttemptAt, now))).orderBy(asc(A.nextAttemptAt), asc(A.createdAt)).limit(budget);
   if (!due.length) return out;
@@ -229,6 +224,7 @@ export async function processAcks(db: DB, cfg: Config, now = new Date()) {
       out.sent++;
     } catch (e) {
       const err = String((e as Error)?.message ?? e).split('\n')[0].slice(0, 400);
+      if (e instanceof MailServerDown) { await db.update(A).set({ status: 'queued', attempts: a.attempts, lastError: err, updatedAt: new Date() }).where(eq(A.id, a.id)); out.waiting = true; break; }
       const last = claimed.attempts >= MAX_ATTEMPTS || /\b55[0-4]\b|\b5\.1\.\d\b/.test(err);
       await db.update(A).set({ status: last ? 'failed' : 'queued', lastError: err, nextAttemptAt: new Date(Date.now() + BACKOFF_MIN[Math.min(claimed.attempts - 1, BACKOFF_MIN.length - 1)] * 60_000), updatedAt: new Date() }).where(eq(A.id, a.id));
       if (last) { await note(db, m.id, 'ack_failed', { reason: 'failed', error: err.slice(0, 200), lang }); out.failed++; }

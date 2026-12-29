@@ -10,7 +10,7 @@ import type { Config } from '../../config.ts';
 import { applyCalls, applyDecisions, applyMessageBatches, applyMessages, applyMessageTemplates, applySubmissionEvents, applySubmissions, media, users, type MessageVariant } from '../../db/schema.ts';
 import { AppError } from '../../http.ts';
 import { audit, type Actor } from '../../audit.ts';
-import { deliver, mailSettings } from '../inbox/mail.ts';
+import { deliver, mailSettings, mailPaused, MailServerDown } from '../inbox/mail.ts';
 import { STATUS_BUTTON, statusUrl } from './status.ts';
 import { compose } from '../settings/email-layout.ts';
 import { within } from './access.ts';
@@ -622,7 +622,7 @@ const MAX_ATTEMPTS = 5;
 
 /** Sends due messages, a few at a time. Does nothing while email sending is not set up (messages wait, visibly). */
 export async function processQueue(db: DB, cfg: Config, now = new Date(), limit = 20) {
-  if (!mailSettings(cfg).ready) return { sent: 0, failed: 0, waiting: true };
+  if (!mailSettings(cfg).ready || mailPaused()) return { sent: 0, failed: 0, waiting: true };
   await db.update(applyMessages).set({ status: 'queued', updatedAt: now }).where(and(eq(applyMessages.status, 'sending'), lte(applyMessages.updatedAt, new Date(now.getTime() - 10 * 60_000))));
   const due = await db.select().from(applyMessages).where(and(eq(applyMessages.status, 'queued'), lte(applyMessages.nextAttemptAt, now))).orderBy(applyMessages.nextAttemptAt).limit(limit);
   let sent = 0, failed = 0;
@@ -667,6 +667,7 @@ export async function processQueue(db: DB, cfg: Config, now = new Date(), limit 
       sent++;
     } catch (e) {
       const err = String((e as Error)?.message ?? e).split('\n')[0].slice(0, 400);
+      if (e instanceof MailServerDown) { await db.update(applyMessages).set({ status: 'queued', attempts: m.attempts, lastError: err, updatedAt: new Date() }).where(eq(applyMessages.id, m.id)); break; }
       const last = claimed.attempts >= MAX_ATTEMPTS;
       await db.update(applyMessages).set({ status: last ? 'failed' : 'queued', lastError: err, nextAttemptAt: new Date(Date.now() + BACKOFF_MIN[Math.min(claimed.attempts - 1, BACKOFF_MIN.length - 1)] * 60_000), updatedAt: new Date() }).where(eq(applyMessages.id, m.id));
       if (last) failed++;

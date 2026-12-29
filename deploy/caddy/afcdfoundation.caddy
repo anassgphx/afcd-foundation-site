@@ -7,10 +7,13 @@
 		X-Content-Type-Options "nosniff"
 		Referrer-Policy "strict-origin-when-cross-origin"
 		X-Frame-Options "SAMEORIGIN"
-		Permissions-Policy "camera=(), microphone=(), geolocation=()"
 		Strict-Transport-Security "max-age=31536000"
 		-Server
 	}
+}
+
+(afcd_no_devices) {
+	header Permissions-Policy "camera=(), microphone=(), geolocation=()"
 }
 
 # Old WordPress addresses (the former afcdfoundation.org site) -> current pages. Targets are final addresses,
@@ -52,6 +55,7 @@
 
 afcdfoundation.org {
 	import afcd_security
+	import afcd_no_devices
 	import afcd_legacy
 	root * /srv/afcd-website
 	encode zstd gzip
@@ -107,6 +111,7 @@ afcdfoundation.com, www.afcdfoundation.com, www.afcdfoundation.org {
 
 studio.afcdfoundation.com {
 	import afcd_security
+	# no Permissions-Policy here: Studio sends its own (its check-in page scans QR codes with the camera)
 	encode zstd gzip
 	redir / /studio/ 302
 	request_body {

@@ -3,10 +3,11 @@
 // first. A person who unsubscribed or bounced after the campaign was queued is skipped at send time. An address the
 // server refuses outright (5xx) is marked bounced and never mailed again; other failures retry with backoff.
 import { and, asc, count, eq, gte, isNull, lte, sql } from 'drizzle-orm';
+import type { PgColumn } from 'drizzle-orm/pg-core';
 import type { DB } from '../../db/client.ts';
 import type { Config } from '../../config.ts';
-import { applyMessages, newsletterCampaigns, newsletterMessages, newsletterSubscribers } from '../../db/schema.ts';
-import { deliver, mailSettings } from '../inbox/mail.ts';
+import { applyAttendees, applyMessages, applyParticipantAnswers, applyResumeTokens, newsletterCampaigns, newsletterMessages, newsletterSubscribers } from '../../db/schema.ts';
+import { deliver, mailSettings, mailPaused, MailServerDown } from '../inbox/mail.ts';
 import { ackSentSince } from '../inbox/ack.ts';
 import { compose } from '../settings/email-layout.ts';
 import { audienceWhere, render, versionFor } from './campaigns.ts';
@@ -19,7 +20,8 @@ const BACKOFF_MIN = [2, 10, 30, 90, 240];
 const MAX_ATTEMPTS = 5;
 
 /** Sending pace. Gmail allows about 500 messages a day from a normal account (2,000 with Google Workspace); the day
- *  budget counts every email Studio sent in the last 24 hours (newsletter, AFCD Apply, contact-form confirmations). Override with
+ *  budget counts the emails Studio sent in the last 24 hours (newsletter, AFCD Apply messages, event check-in, follow-up
+ *  forms, continue-later links, contact-form confirmations), so a newsletter never takes the room those need. Override with
  *  MAILING_PER_MINUTE / MAILING_PER_DAY. */
 export function pace() {
   const n = (v: string | undefined, d: number, max: number) => { const x = Math.floor(Number(v)); return Number.isFinite(x) && x > 0 ? Math.min(x, max) : d; };
@@ -29,7 +31,11 @@ export function pace() {
 export async function sentSince(db: DB, since: Date) {
   const [{ a }] = await db.select({ a: count() }).from(M).where(and(eq(M.status, 'sent'), gte(M.sentAt, since)));
   const [{ b }] = await db.select({ b: count() }).from(applyMessages).where(and(eq(applyMessages.status, 'sent'), gte(applyMessages.sentAt, since)));
-  return a + b + await ackSentSince(db, since);   // contact-form confirmations (modules/inbox/ack.ts) share the Gmail budget
+  const n = (c: PgColumn) => sql<number>`count(*) filter (where ${c} >= ${since.toISOString()}::timestamptz)::int`;
+  const [ev] = await db.select({ i: n(applyAttendees.invitedAt), r: n(applyAttendees.remindedAt) }).from(applyAttendees);
+  const [pf] = await db.select({ i: n(applyParticipantAnswers.invitedAt), r: n(applyParticipantAnswers.remindedAt) }).from(applyParticipantAnswers);
+  const [{ l }] = await db.select({ l: count() }).from(applyResumeTokens).where(gte(applyResumeTokens.createdAt, since));
+  return a + b + ev.i + ev.r + pf.i + pf.r + l + await ackSentSince(db, since);   // contact-form confirmations (modules/inbox/ack.ts) share the Gmail budget
 }
 
 /** Campaigns whose time has come: one queued email per subscribed person in the audience. */
@@ -54,7 +60,7 @@ const permanent = (err: string) => /\b55[0-4]\b|\b5\.1\.[0-9]\b|\b5\.7\.1\b|user
 export async function processQueue(db: DB, cfg: Config, now = new Date()) {
   const out = { started: 0, sent: 0, failed: 0, skipped: 0, waiting: false, budget: 0 };
   out.started = await startDue(db, now);
-  if (!mailSettings(cfg).ready) { out.waiting = true; return out; }
+  if (!mailSettings(cfg).ready || mailPaused()) { out.waiting = true; return out; }
   await db.update(M).set({ status: 'queued', updatedAt: now }).where(and(eq(M.status, 'sending'), lte(M.updatedAt, new Date(now.getTime() - 10 * 60_000))));
   const p = pace();
   const budget = Math.min(Math.ceil(p.perMinute / 6), p.perMinute - await sentSince(db, new Date(now.getTime() - 60_000)), p.perDay - await sentSince(db, new Date(now.getTime() - 864e5)));
@@ -95,6 +101,7 @@ export async function processQueue(db: DB, cfg: Config, now = new Date()) {
         out.sent++;
       } catch (e) {
         const err = String((e as Error)?.message ?? e).split('\n')[0].slice(0, 400);
+        if (e instanceof MailServerDown) { await db.update(M).set({ status: 'queued', attempts: m.attempts, lastError: err, updatedAt: new Date() }).where(eq(M.id, m.id)); break; }
         const bounce = permanent(err);
         const last = bounce || claimed.attempts >= MAX_ATTEMPTS;
         await db.update(M).set({ status: last ? 'failed' : 'queued', bounced: bounce, lastError: err, nextAttemptAt: new Date(Date.now() + BACKOFF_MIN[Math.min(claimed.attempts - 1, BACKOFF_MIN.length - 1)] * 60_000), updatedAt: new Date() }).where(eq(M.id, m.id));

@@ -2,7 +2,7 @@
 // resume links. Applicants have no Studio account: a draft is opened with "<draftId>.<secret>" (only the SHA-256 of the
 // secret is stored). Every rule about time uses the server clock, never what the website page says.
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { and, count, eq, gte, inArray, isNull, lt, sql } from 'drizzle-orm';
+import { and, count, eq, gte, inArray, isNotNull, isNull, lt, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { DB } from '../../db/client.ts';
 import type { Config } from '../../config.ts';
@@ -20,7 +20,10 @@ import { canRemind, clearReminder, hasReminder, setReminder } from './reminders.
 
 const DRAFT_DAYS = 30;
 export const RESUME_HOURS = 72;
-const LIMIT = { draftsPerIpHour: 20, linksPerDraftHour: 3, linksPerIpHour: 10 };
+const LIMIT = { draftsPerIpHour: 20, linksPerDraftHour: 3, linksPerIpHour: 10, linksPerAddressDay: 5, linksPerDay: 150 };
+/** Links sent to each address in the last day (hashed). A link goes to whatever address is typed, so without this anyone
+ *  could fill a stranger's inbox and use up the day's email allowance. In memory: one Studio process, and a restart only forgets. */
+const linksTo = new Map<string, number[]>();
 /** 30 days from now, or the draft's own date when that is later (kept until the deadline for a reminder). */
 const laterOf = (now: Date) => sql`greatest(${applyDrafts.expiresAt}, ${new Date(now.getTime() + DRAFT_DAYS * 864e5).toISOString()}::timestamptz)`;
 export const sha = (v: string) => createHash('sha256').update(v).digest('hex');
@@ -278,6 +281,12 @@ export async function sendResumeLink(db: DB, cfg: Config, d: Draft, raw: unknown
   const [{ n }] = await db.select({ n: count() }).from(applyResumeTokens).where(and(eq(applyResumeTokens.draftId, d.id), gte(applyResumeTokens.createdAt, hour)));
   const [{ m }] = ipHash ? await db.select({ m: count() }).from(applyResumeTokens).where(and(eq(applyResumeTokens.ipHash, ipHash), gte(applyResumeTokens.createdAt, hour))) : [{ m: 0 }];
   if (n >= LIMIT.linksPerDraftHour || m >= LIMIT.linksPerIpHour) throw new AppError(429, 'Too many links were requested. Please wait an hour.');
+  const dayAgo = now.getTime() - 864e5, to = sha(`${ipSalt(cfg)}:link:${b.data.email.toLowerCase()}`);
+  for (const [k, v] of linksTo) if (!v.some((x) => x > dayAgo)) linksTo.delete(k);
+  const sentTo = (linksTo.get(to) ?? []).filter((x) => x > dayAgo);
+  const [{ all }] = await db.select({ all: count() }).from(applyResumeTokens).where(and(isNotNull(applyResumeTokens.ipHash), gte(applyResumeTokens.createdAt, new Date(dayAgo))));   // asked for by visitors, not the reminders staff send
+  if (sentTo.length >= LIMIT.linksPerAddressDay || all >= LIMIT.linksPerDay) throw new AppError(429, 'Too many links were sent today. Your answers are saved on this device: continue here, or try again tomorrow.');
+  linksTo.set(to, [...sentTo, now.getTime()]);
   const [c] = await db.select().from(applyCalls).where(eq(applyCalls.id, d.callId));
   const raw32 = randomBytes(32).toString('base64url');
   const [tok] = await db.insert(applyResumeTokens).values({ draftId: d.id, tokenHash: sha(raw32), ipHash, expiresAt: new Date(now.getTime() + RESUME_HOURS * 3600_000) }).returning();
@@ -285,7 +294,7 @@ export async function sendResumeLink(db: DB, cfg: Config, d: Draft, raw: unknown
   const { subject, ...content } = linkEmail('resume', d.lang, c.title, url);
   const msg = await compose(db, { subject, ...content });
   try { await deliver(cfg, { to: b.data.email, subject, ...msg }); }
-  catch (e) { await db.delete(applyResumeTokens).where(eq(applyResumeTokens.id, tok.id)); throw e; }
+  catch (e) { linksTo.set(to, sentTo); await db.delete(applyResumeTokens).where(eq(applyResumeTokens.id, tok.id)); throw e; }
   // the optional deadline reminder: kept only once this email was accepted; unticking the box takes it back
   if (b.data.remind === true && d.status === 'active' && publicState(c, now) === 'open' && canRemind(c, now)) await setReminder(db, d.id, b.data.email, now, c.closesAt!);
   else if (b.data.remind === false) await clearReminder(db, d.id);

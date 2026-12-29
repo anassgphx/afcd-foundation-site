@@ -59,17 +59,23 @@ export async function deleteSession(db: DB, sessionId: string) {
 }
 
 /** Simple brute-force protection backed by the database (works across restarts and instances). */
-export async function tooManyAttempts(db: DB, email: string, ip: string | null) {
-  const since = new Date(Date.now() - 15 * 60 * 1000);
-  const [byEmail] = await db.select({ n: count() }).from(loginAttempts)
-    .where(and(eq(loginAttempts.email, email), eq(loginAttempts.success, false), gte(loginAttempts.createdAt, since)));
-  const [byIp] = ip ? await db.select({ n: count() }).from(loginAttempts)
-    .where(and(eq(loginAttempts.ip, ip), eq(loginAttempts.success, false), gte(loginAttempts.createdAt, since))) : [{ n: 0 }];
-  return byEmail.n >= 5 || byIp.n >= 25;
+/** Takes one of the 5 tries (per email) or 25 (per address) in 15 minutes, before the password is checked. It counts as a
+ *  failure until attemptSucceeded(). One request at a time per email and address, so many guesses sent at the same moment
+ *  cannot all pass the count. Null: no try left. */
+export async function claimAttempt(db: DB, email: string, ip: string | null): Promise<string | null> {
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(71, hashtext(${email}))`);
+    if (ip) await tx.execute(sql`select pg_advisory_xact_lock(72, hashtext(${ip}))`);
+    const since = new Date(Date.now() - 15 * 60 * 1000);
+    const [byEmail] = await tx.select({ n: count() }).from(loginAttempts)
+      .where(and(eq(loginAttempts.email, email), eq(loginAttempts.success, false), gte(loginAttempts.createdAt, since)));
+    const [byIp] = ip ? await tx.select({ n: count() }).from(loginAttempts)
+      .where(and(eq(loginAttempts.ip, ip), eq(loginAttempts.success, false), gte(loginAttempts.createdAt, since))) : [{ n: 0 }];
+    if (byEmail.n >= 5 || byIp.n >= 25) return null;
+    const [r] = await tx.insert(loginAttempts).values({ email, ip, success: false }).returning({ id: loginAttempts.id });
+    // keep the table small
+    await tx.execute(sql`delete from login_attempts where created_at < now() - interval '7 days'`);
+    return String(r.id);
+  });
 }
-
-export async function recordAttempt(db: DB, email: string, ip: string | null, success: boolean) {
-  await db.insert(loginAttempts).values({ email, ip, success });
-  // keep the table small
-  await db.execute(sql`delete from login_attempts where created_at < now() - interval '7 days'`);
-}
+export const attemptSucceeded = (db: DB, id: string) => db.update(loginAttempts).set({ success: true }).where(sql`${loginAttempts.id}::text = ${id}`);

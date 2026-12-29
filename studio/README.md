@@ -57,7 +57,7 @@ npx tsx tests/parity-check.ts    # rebuilds every page from the database and com
 
 - Local database: `studio/.data/pg` (PGlite). Uploaded originals and image sizes: `studio/.data/media`. Both are git-ignored.
 - Back up locally by stopping the Studio and copying `studio/.data`. With a PostgreSQL server (`DATABASE_URL`), use `pg_dump` plus a copy of the media folder.
-- **Restore has not been tested yet.** Do not treat a backup as recoverable until a restore drill has been run (Phase 7).
+- Restoring: `docs/runbooks/restore.md`. `deploy/studio/restore-check.sh` proves a server backup can be restored, without touching the live database. Run it monthly and before an event.
 
 ## Publishing and deployment
 

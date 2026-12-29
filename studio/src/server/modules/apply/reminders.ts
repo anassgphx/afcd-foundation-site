@@ -7,7 +7,7 @@ import type { DB } from '../../db/client.ts';
 import type { Config } from '../../config.ts';
 import { applyCalls, applyDrafts, applyReminders, applyResumeTokens } from '../../db/schema.ts';
 import { audit } from '../../audit.ts';
-import { deliver } from '../inbox/mail.ts';
+import { deliver, mailPaused, MailServerDown } from '../inbox/mail.ts';
 import { compose } from '../settings/email-layout.ts';
 import { publicState, isFull, sha, RESUME_HOURS } from './applicant.ts';
 
@@ -49,6 +49,7 @@ export const hasReminder = async (db: DB, draftId: string) => (await db.select({
 
 /** Sends the reminders that are due and deletes those no longer needed. Called from the server's minute tick. */
 export async function runReminders(db: DB, cfg: Config, now = new Date()) {
+  if (mailPaused()) return { sent: 0, failed: 0 };   // the email server refuses everyone for now: they wait
   const rows = await db.select({ r: applyReminders, c: applyCalls, status: applyDrafts.status, lang: applyDrafts.lang, expiresAt: applyDrafts.expiresAt })
     .from(applyReminders).innerJoin(applyDrafts, eq(applyDrafts.id, applyReminders.draftId)).innerJoin(applyCalls, eq(applyCalls.id, applyDrafts.callId));
   let sent = 0, failed = 0, tried = 0;
@@ -78,6 +79,7 @@ export async function runReminders(db: DB, cfg: Config, now = new Date()) {
     } catch (e) {
       await db.delete(applyResumeTokens).where(eq(applyResumeTokens.id, tok.id));
       console.error(`[apply] reminder for ${c.reference} not sent: ${(e as Error).message.replace(/\S+@\S+/g, '(address)')}`);
+      if (e instanceof MailServerDown) { await db.update(applyReminders).set({ triedAt: r.triedAt, attempts: r.attempts }).where(eq(applyReminders.draftId, r.draftId)); break; }   // not counted as a try
       failed++; continue;
     }
     await clearReminder(db, r.draftId);

@@ -10,9 +10,9 @@
 import { and, count, desc, eq, gte, inArray, min, sql } from 'drizzle-orm';
 import type { DB } from '../../db/client.ts';
 import type { Config } from '../../config.ts';
-import { applyMessages, publishJobs, seoJobs } from '../../db/schema.ts';
+import { applyAttendees, applyMessages, applyParticipantAnswers, publishJobs, seoJobs } from '../../db/schema.ts';
 import { recentPublicState, type PublicState } from '../publish/public-check.ts';
-import { mailSettings } from '../inbox/mail.ts';
+import { mailPause, mailSettings } from '../inbox/mail.ts';
 
 export type LoopState = {
   name: string; label: string; everyMs: number; runs: number; skipped: number; running: boolean;
@@ -57,6 +57,13 @@ export async function liveness(db: DB) {
   catch { return { ok: false as const, ms: Date.now() - t0 }; }
 }
 
+/** For an outside monitor that alerts by phone or email: a yes/no for the whole service, not only the database. "No" when
+ *  the email server has refused everything for 10 minutes or a background loop stopped. It never says which. */
+export async function working(db: DB, now = Date.now()) {
+  const p = mailPause(now);
+  return (await liveness(db)).ok && !(p && now - p.since.getTime() > 10 * 60_000) && ![...loops.values()].some((s) => loopView(s, now).late);
+}
+
 export type Details = Awaited<ReturnType<typeof details>>;
 
 /** Staff view. `publicCheck` is injectable for tests; by default the 30-second cached check of the public site. */
@@ -81,6 +88,9 @@ export async function details(db: DB, cfg: Config, opts: { now?: Date; publicChe
   const jobs = { queued: 0, running: 0, failed: 0 };
   for (const r of jobRows) jobs[r.status as 'queued' | 'running' | 'failed'] = Number(r.n);
   const mail = mailSettings(cfg);
+  const [ci] = database.ok ? await db.select({ n: count() }).from(applyAttendees).where(eq(applyAttendees.mailFailed, true)) : [{ n: 0 }];
+  const [fu] = database.ok ? await db.select({ n: count() }).from(applyParticipantAnswers).where(eq(applyParticipantAnswers.mailFailed, true)) : [{ n: 0 }];
+  const eventMail = Number(ci.n) + Number(fu.n);
   const publicSite = await (opts.publicCheck ?? (() => recentPublicState(cfg)))();
 
   // what needs attention, in plain words (empty = all good)
@@ -94,6 +104,9 @@ export async function details(db: DB, cfg: Config, opts: { now?: Date; publicChe
   if (publicSite.checked && publicSite.match === false) problems.push(`The public site does not serve the latest build${publicSite.error ? ` (${publicSite.error})` : ''}.`);
   if (outbox.failed) problems.push(`${outbox.failed} email${outbox.failed === 1 ? '' : 's'} to applicants could not be sent.`);
   if (outbox.queued && !mail.ready) problems.push(`${outbox.queued} email${outbox.queued === 1 ? ' is' : 's are'} waiting: the email server is not set up.`);
+  const pause = mailPause();
+  if (pause) problems.unshift(`Emails are waiting since ${pause.since.toISOString().slice(0, 16).replace('T', ' ')} UTC: the email server refuses them (${pause.why}). Studio tries again every 5 minutes.`);
+  if (eventMail) problems.push(`${eventMail} check-in or follow-up form email${eventMail === 1 ? '' : 's'} could not be sent. Open the call to send again.`);
   if (jobs.failed) problems.push(`${jobs.failed} background job${jobs.failed === 1 ? '' : 's'} failed this week.`);
 
   return {

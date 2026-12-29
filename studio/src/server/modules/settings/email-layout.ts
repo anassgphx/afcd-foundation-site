@@ -52,7 +52,7 @@ export const SOCIAL = [
 const FOLLOW: Record<Lang, string> = { en: 'Follow us', fr: 'Suivez-nous', ar: 'تابعونا' };
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-export const safeUrl = (u: string) => (/^(https:\/\/|mailto:)[^\s"'<>]+$/i.test(u.trim()) ? u.trim() : '');
+export const safeUrl = (u: string) => (okHref(u.trim()) ? u.trim() : '');
 
 // Website tokens: stone greys, black primary, the website's gradient as the top bar. Inter when the reader has it,
 // else the system font (never a web font).
@@ -296,7 +296,7 @@ ${rows.length ? `<table role="presentation" width="100%" cellpadding="0" cellspa
   const reach = [link(url(), host),
     d.showContact && b.email.trim() ? link(`mailto:${b.email.trim()}`, b.email.trim()) : '',
     d.showContact && b.phone.trim() ? link(`tel:${b.phone.replace(/[^\d+]/g, '')}`, b.phone.trim()) : ''].filter(Boolean);
-  const sep = `<span class="e-mu" style="color:${SOFT}">&nbsp;&nbsp;·&nbsp;&nbsp;</span>`;
+  const sep = `<span class="e-mu" style="color:${SOFT}">&nbsp;&nbsp;· </span> `;   // an ordinary space after the dot: the line can wrap on a phone
   const footPanel = `<tr><td class="e-foot e-pad" bgcolor="${PANEL}" style="padding:28px 44px ${offices.length ? '30px' : '20px'};background:${PANEL};border-top:1px solid ${LINE};font-family:${font};text-align:${start}">
 <p class="e-ink" style="margin:0 0 6px;font-family:${font};font-size:16px;line-height:22px;font-weight:700;color:${INK};text-align:${start}">${esc(b.siteName)}</p>
 <p class="e-tx" style="margin:0 0 ${social.length || offices.length ? '20px' : '0'};font-family:${FONT};font-size:13px;line-height:22px;color:${TEXT};text-align:${start}">${reach.join(sep)}</p>

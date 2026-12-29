@@ -7,7 +7,7 @@ import { and, desc, eq, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { DB } from '../../db/client.ts';
 import type { Config } from '../../config.ts';
-import { applyCalls, applyDecisions, applyMessageBatches, applyMessages, applyMessageTemplates, applySubmissionEvents, applySubmissions, media, users, type MessageVariant } from '../../db/schema.ts';
+import { applyCalls, applyDecisions, applyMailRules, applyMessageBatches, applyMessages, applyMessageTemplates, applySubmissionEvents, applySubmissions, applyThreads, media, users, type MessageVariant } from '../../db/schema.ts';
 import { AppError } from '../../http.ts';
 import { audit, type Actor } from '../../audit.ts';
 import { deliver, mailSettings, mailPaused, MailServerDown } from '../inbox/mail.ts';
@@ -16,7 +16,11 @@ import { compose } from '../settings/email-layout.ts';
 import { within } from './access.ts';
 import { checkFormButtons, formChoices, inDecisionEmail, ownFormLinks } from './pforms.ts';
 import { literal, plain, refs } from '../settings/email-markup.ts';
+import { design as loadDesign, senderVars } from '../settings/templates.ts';
 import { emailJpeg, imgUrl } from '../mailing/images.ts';
+import { answerButtons, answerClosed, answerUrl, fits, isQuestion, QUESTION, type Audience, type Question } from './comms-shared.ts';
+import { mailExtras } from './comms-files.ts';
+import { brakes, inHours, nextAllowed, type Brakes } from './brakes.ts';
 
 type Me = NonNullable<Actor>;
 type Lang = 'en' | 'fr' | 'ar';
@@ -200,9 +204,9 @@ export function render(text: string, vars: Record<string, string>, subject = fal
   return subject ? out.replace(/[\r\n]+/g, ' ').trim().slice(0, 200) : out;
 }
 /** The same for a message, which has markup: the values stay plain text in it. */
-const renderBody = (text: string, vars: Record<string, string>) => render(text, Object.fromEntries(Object.entries(vars).map(([k, v]) => [k, literal(v)])));
+export const renderBody = (text: string, vars: Record<string, string>) => render(text, Object.fromEntries(Object.entries(vars).map(([k, v]) => [k, literal(v)])));
 /** Links and buttons that open nothing, and pictures no longer in the media library, are refused before sending. Returns the forms its buttons open. */
-async function checkParts(db: DB, bodies: string[]) {
+export async function checkParts(db: DB, bodies: string[]) {
   const all = bodies.map(refs), bad = all.flatMap((r) => r.bad)[0], ids = [...new Set(all.flatMap((r) => r.images))];
   if (bad) throw new AppError(422, `This link does not work: ${bad.slice(0, 120)}. A link starts with https://.`);
   if (ids.length && (await db.select({ id: media.id }).from(media).where(inArray(media.id, ids))).length !== ids.length) throw new AppError(409, 'A picture in this email is no longer in the media library. Remove it or choose another.');
@@ -210,7 +214,7 @@ async function checkParts(db: DB, bodies: string[]) {
 }
 const PIC_W = 512;   // the width of the text in the email
 /** The pictures of a body for the email itself (addresses on Studio), or inside a preview (the picture's own bytes). */
-async function pictures(db: DB, cfg: Config, body: string, inside = false) {
+export async function pictures(db: DB, cfg: Config, body: string, inside = false) {
   const ids = refs(body).images, out = new Map<string, { url: string; width: number }>();
   if (ids.length) for (const m of await db.select({ id: media.id, width: media.width }).from(media).where(inArray(media.id, ids))) {
     const jpg = inside ? await emailJpeg(db, cfg, m.id, PIC_W * 2).catch(() => null) : null;
@@ -219,11 +223,11 @@ async function pictures(db: DB, cfg: Config, body: string, inside = false) {
   return (id: string) => out.get(id) ?? null;
 }
 /** Small pictures for the editor, by id, for those the texts already use. */
-async function thumbs(db: DB, bodies: string[]) {
+export async function thumbs(db: DB, bodies: string[]) {
   const ids = [...new Set(bodies.flatMap((b) => refs(b).images))];
   return ids.length ? Object.fromEntries((await db.select({ id: media.id, key: media.storageKey }).from(media).where(inArray(media.id, ids))).map((m) => [m.id, `/studio/media-file/${m.key}-480.webp`])) : {};
 }
-function varsOf(s: Pick<Sub, 'applicantName' | 'reference' | 'submittedAt' | 'lang'>, c: Pick<Call, 'title' | 'contactEmail' | 'timeZone'>): Record<string, string> {
+export function varsOf(s: Pick<Sub, 'applicantName' | 'reference' | 'submittedAt' | 'lang'>, c: Pick<Call, 'title' | 'contactEmail' | 'timeZone'>): Record<string, string> {
   const lang = (s.lang as Lang) || 'en';
   return {
     applicant_name: s.applicantName || (lang === 'fr' ? 'Madame, Monsieur' : lang === 'ar' ? 'السيدة، السيد' : 'applicant'),
@@ -287,12 +291,14 @@ export async function resetTemplate(db: DB, me: Me, callId: string, key: string)
 
 // ---------------------------------------------------------------- Queueing
 const EMAIL = /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[a-z]{2,}$/i;
-type Q = { call: Call; sub: Sub; kind: 'receipt' | 'decision' | 'stage' | 'custom'; dedupeKey: string; subject: string; body: string; decisionId?: string; batchId?: string; queuedBy: string | null; only?: Set<string> };
+type Q = { call: Call; sub: Sub; kind: 'receipt' | 'decision' | 'stage' | 'custom' | 'rule' | 'reply'; dedupeKey: string; subject: string; body: string; decisionId?: string; batchId?: string; queuedBy: string | null; only?: Set<string>; extra?: Extra };
+/** What the communication centre adds to a message: when it leaves, which group it is for, its answer buttons, what it answers. */
+export type Extra = { createdAt?: Date; nextAttemptAt?: Date; audience?: Audience | null; question?: Question | null; answerBy?: Date | null; rootId?: string | null; ruleId?: string | null; replyToId?: string | null };
 /** Queues one email (or nothing when the same purpose was already queued for this application). One that was cancelled
  *  never went out, so it does not count: it is queued again, with the text as it is now. Everything but the receipt also
  *  goes to each team member who has an email, greeted by their own name (one row each, so each is sent and retried on
  *  its own); `only` keeps some of them ('' = the applicant). Returns the applicant's own email, else the first team member's. */
-async function enqueue(db: DB, q: Q) {
+export async function enqueue(db: DB, q: Q) {
   const people = [{ key: '', name: q.sub.applicantName, email: q.sub.applicantEmail },
     ...(q.kind === 'receipt' ? [] : (q.sub.team ?? []).map((m) => ({ key: m.key, name: m.name, email: m.email })))].filter((p) => EMAIL.test(p.email) && (!q.only || q.only.has(p.key)));
   const now = new Date();
@@ -300,14 +306,14 @@ async function enqueue(db: DB, q: Q) {
   for (const p of people) {
     const vars = varsOf({ ...q.sub, applicantName: p.name }, q.call);
     const row = { callId: q.call.id, submissionId: q.sub.id, decisionId: q.decisionId ?? null, batchId: q.batchId ?? null, kind: q.kind, dedupeKey: p.key ? `${q.dedupeKey}:${p.key}` : q.dedupeKey,
-      toEmail: p.email, memberKey: p.key, lang: q.sub.lang, subject: render(q.subject, vars, true), body: renderBody(q.body, vars), queuedBy: q.queuedBy };
+      toEmail: p.email, memberKey: p.key, lang: q.sub.lang, subject: render(q.subject, vars, true), body: renderBody(q.body, vars), queuedBy: q.queuedBy, nextAttemptAt: now, ...q.extra };
     const [m] = await db.insert(applyMessages).values(row).onConflictDoUpdate({ target: applyMessages.dedupeKey, setWhere: eq(applyMessages.status, 'cancelled'),
-      set: { ...row, status: 'queued', attempts: 0, nextAttemptAt: now, lastError: null, updatedAt: now } }).returning();
+      set: { ...row, status: 'queued', attempts: 0, lastError: null, updatedAt: now } }).returning();
     first ??= m ?? null;
   }
   return first;
 }
-const pickLang = (vs: Record<Lang, MessageVariant>, lang: string) => vs[(lang as Lang)] ?? vs.en;
+export const pickLang = (vs: Record<Lang, MessageVariant>, lang: string) => vs[(lang as Lang)] ?? vs.en;
 
 /** Called inside the submit transaction when the call sends receipts. */
 export async function queueReceipt(db: DB, call: Call, sub: Sub) {
@@ -474,7 +480,7 @@ export async function preview(db: DB, raw: unknown) {
 }
 
 // ---------------------------------------------------------------- The composer (Email button, one applicant or a selection)
-const DECISION_OF: Partial<Record<Key, 'selected' | 'waitlisted' | 'not_selected'>> = { decision_selected: 'selected', decision_waitlisted: 'waitlisted', decision_not_selected: 'not_selected' };
+export const DECISION_OF: Partial<Record<Key, 'selected' | 'waitlisted' | 'not_selected'>> = { decision_selected: 'selected', decision_waitlisted: 'waitlisted', decision_not_selected: 'not_selected' };
 /** Text left in square brackets for staff to fill in, such as "[List the missing documents]". */
 export const PLACEHOLDER = /\[[^\]\n]{2,120}\](?!\()/;
 const idsSchema = z.array(z.string().uuid()).min(1).max(2000);
@@ -483,7 +489,7 @@ const kindOf = (key: Key | null): Q['kind'] => (!key ? 'custom' : key in DECISIO
 /** The Participants tab writes to people, not applications: "<application>:<team member key>" (nothing after the colon =
  *  the applicant). The application ids travel beside it, because access is checked on those (access.ts). */
 const peopleSchema = z.array(z.string().regex(/^[0-9a-f-]{36}:[a-z0-9]{0,12}$/i)).min(1).max(5000).optional();
-function peopleOf(ids: string[], people: string[] | undefined) {
+export function peopleOf(ids: string[], people: string[] | undefined) {
   if (!people) return null;
   const m = new Map<string, Set<string>>();
   for (const p of people) { const [id, key] = p.split(':'); m.set(id, (m.get(id) ?? new Set()).add(key)); }
@@ -491,7 +497,7 @@ function peopleOf(ids: string[], people: string[] | undefined) {
   return m;
 }
 /** The chosen people of one application, with their own name and email; someone no longer on its team is refused. */
-function personsOf(s: Sub, keys: Set<string>) {
+export function personsOf(s: Sub, keys: Set<string>) {
   const all = [{ key: '', name: s.applicantName, email: s.applicantEmail }, ...(s.team ?? []).map((m) => ({ key: m.key, name: m.name, email: m.email }))];
   const got = all.filter((p) => keys.has(p.key));
   if (got.length !== keys.size) throw new AppError(409, `The team of ${s.reference} has changed. Reload and choose the people again.`);
@@ -500,7 +506,7 @@ function personsOf(s: Sub, keys: Set<string>) {
 const TAKING_PART = ['selected', 'waitlisted'];
 
 /** Which templates each application (or each person) already got (queued, sending, sent or failed; not cancelled), latest first. */
-async function sentHistory(db: DB, ids: string[], perPerson = false) {
+export async function sentHistory(db: DB, ids: string[], perPerson = false) {
   const rows = await db.select({ sub: applyMessages.submissionId, member: applyMessages.memberKey, key: applyMessages.dedupeKey, at: applyMessages.createdAt, outcome: applyDecisions.outcome })
     .from(applyMessages).leftJoin(applyDecisions, eq(applyDecisions.id, applyMessages.decisionId))
     .where(and(inArray(applyMessages.submissionId, ids), sql`${applyMessages.status} <> 'cancelled'`)).orderBy(desc(applyMessages.createdAt));
@@ -558,7 +564,7 @@ export async function composePreview(db: DB, cfg: Config, raw: unknown) {
  *  A decision email only goes to an applicant whose approved decision matches it (and is linked to that decision).
  *  Sending the same template again is allowed: the composer warns, the server does not block it.
  *  With `people` it goes to exactly those people, who must still be selected (or on the waiting list). */
-export async function composeSend(db: DB, me: Me, raw: unknown) {
+export async function composeSend(db: DB, me: Me, raw: unknown, centre?: Extra & { audience: Audience; callId: string }) {
   const variant = variantSchema.optional();
   const b = z.object({ key: z.enum(KEYS).nullable(), submissionIds: idsSchema, people: peopleSchema, variants: z.object({ en: variant, fr: variant, ar: variant }).strict(), confirm: z.number().int() }).strict().safeParse(raw);
   if (!b.success) throw new AppError(422, b.error.issues[0]?.message ?? 'Write the subject and the message.', b.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })));
@@ -579,8 +585,9 @@ export async function composeSend(db: DB, me: Me, raw: unknown) {
     if (subs.length !== ids.length) throw new AppError(404, 'Some applications were not found.');
     const binned = subs.filter((s) => s.deletedAt);
     if (binned.length) throw new AppError(409, `In the bin: ${binned.map((s) => s.reference).join(', ')}. Restore first.`);
-    const gone = people ? subs.filter((s) => !TAKING_PART.includes(s.status)) : [];
-    if (gone.length) throw new AppError(409, `No longer selected: ${gone.slice(0, 10).map((s) => s.reference).join(', ')}${gone.length > 10 ? '…' : ''}. Reload and choose the people again.`);
+    if (centre && subs.some((s) => s.callId !== centre.callId)) throw new AppError(404, 'Some applications do not belong to this call.');
+    const gone = centre ? subs.filter((s) => !fits(centre.audience, s.status)) : people ? subs.filter((s) => !TAKING_PART.includes(s.status)) : [];
+    if (gone.length) throw new AppError(409, `${centre ? 'No longer in this group' : 'No longer selected'}: ${gone.slice(0, 10).map((s) => s.reference).join(', ')}${gone.length > 10 ? '…' : ''}. Reload and choose the people again.`);
     const outcome = key ? DECISION_OF[key] : undefined;
     const decisions = outcome ? await t2.select().from(applyDecisions).where(and(inArray(applyDecisions.submissionId, ids), eq(applyDecisions.status, 'approved'), eq(applyDecisions.outcome, outcome))) : [];
     if (outcome) {
@@ -595,10 +602,14 @@ export async function composeSend(db: DB, me: Me, raw: unknown) {
     const before = await sentHistory(t2, ids, !!people);
     const pick = (lang: string) => vs[lang as Lang] ?? vs.en ?? Object.values(vs)[0]!;
     let queued = 0, noEmail = 0, again = 0;
+    const batches: string[] = [];
     const byCall = new Map<string, Sub[]>(); for (const s of subs) byCall.set(s.callId, [...(byCall.get(s.callId) ?? []), s]);
     for (const [callId, list] of byCall) {
       const [call] = await t2.select().from(applyCalls).where(eq(applyCalls.id, callId));
-      const [batch] = await t2.insert(applyMessageBatches).values({ callId, kind: kindOf(key), count: list.length, subject: key ? KEY_LABEL[key] : pick('en').subject, queuedBy: me.id }).returning();
+      const [batch] = await t2.insert(applyMessageBatches).values({ callId, kind: kindOf(key), count: list.length, subject: key && !centre ? KEY_LABEL[key] : pick('en').subject, queuedBy: me.id,
+        ...(centre ? { audience: centre.audience, question: centre.question ?? null, sendAt: centre.nextAttemptAt ?? null } : {}) }).returning();
+      const { callId: _call, ...extra } = centre ?? { callId: '' };
+      batches.push(batch.id);
       let n = 0;
       for (const s of list) {
         const chosen = people ? personsOf(s, people.get(s.id)!) : null, ok = chosen?.filter((p) => EMAIL.test(p.email)) ?? [];
@@ -606,13 +617,13 @@ export async function composeSend(db: DB, me: Me, raw: unknown) {
         else { if (!EMAIL.test(s.applicantEmail)) { noEmail++; continue; } if (key && before.get(s.id)?.[key]) again++; }
         const v = pick(s.lang);
         const m = await enqueue(t2, { call, sub: s, kind: kindOf(key), dedupeKey: `tpl:${key ?? 'blank'}:${batch.id}:${s.id}`, subject: v.subject, body: v.body,
-          decisionId: decisions.find((d) => d.submissionId === s.id)?.id, batchId: batch.id, queuedBy: me.id, ...(chosen ? { only: new Set(ok.map((p) => p.key)) } : {}) });
+          decisionId: decisions.find((d) => d.submissionId === s.id)?.id, batchId: batch.id, queuedBy: me.id, ...(chosen ? { only: new Set(ok.map((p) => p.key)) } : {}), ...(centre ? { extra } : {}) });
         if (m) { queued += chosen ? ok.length : 1; n += chosen ? ok.length : 1; }
       }
       await t2.update(applyMessageBatches).set({ count: n }).where(eq(applyMessageBatches.id, batch.id));
       await audit(tx, me, 'apply.messages.compose', { type: 'apply_call', id: callId }, `Queued ${n} “${key ? KEY_LABEL[key] : 'Message'}” email(s) for ${call.reference}`, { batch: batch.id, template: key, sentBefore: again });
     }
-    return { queued, skippedNoEmail: noEmail, sentBefore: again };
+    return { queued, skippedNoEmail: noEmail, sentBefore: again, batches };
   });
 }
 
@@ -620,13 +631,32 @@ export async function composeSend(db: DB, me: Me, raw: unknown) {
 const BACKOFF_MIN = [1, 5, 25, 60, 180];
 const MAX_ATTEMPTS = 5;
 
+/** An answer to one person is signed by the colleague who wrote it, above the email it answers (not at the very end). */
+async function signedBy(db: DB, by: string | null) {
+  const [u] = by ? await db.select({ name: users.name }).from(users).where(eq(users.id, by)) : [], vars = await senderVars(db, { name: u?.name ?? '' }), own = (await loadDesign(db)).signature;
+  const text = /\{\{\s*sender_name\s*\}\}/.test(own) ? own.replace(/\{\{\s*([a-z_]+)\s*\}\}/g, (_, k: string) => (vars as Record<string, string>)[k] ?? '') : [vars.sender_name, own.trim() ? own.replace(/\{\{\s*([a-z_]+)\s*\}\}/g, (_, k: string) => (vars as Record<string, string>)[k] ?? '') : vars.organization].join('\n');
+  return literal(text.trim());
+}
+
 /** Sends due messages, a few at a time. Does nothing while email sending is not set up (messages wait, visibly). */
 export async function processQueue(db: DB, cfg: Config, now = new Date(), limit = 20) {
   if (!mailSettings(cfg).ready || mailPaused()) return { sent: 0, failed: 0, waiting: true };
   await db.update(applyMessages).set({ status: 'queued', updatedAt: now }).where(and(eq(applyMessages.status, 'sending'), lte(applyMessages.updatedAt, new Date(now.getTime() - 10 * 60_000))));
   const due = await db.select().from(applyMessages).where(and(eq(applyMessages.status, 'queued'), lte(applyMessages.nextAttemptAt, now))).orderBy(applyMessages.nextAttemptAt).limit(limit);
-  let sent = 0, failed = 0;
+  let sent = 0, failed = 0; const held = new Map<string, { b: Brakes; tz: string }>();
   for (const m of due) {
+    // an automatic email obeys the brakes until the moment it leaves: a pause or the end of the day also holds what is
+    // already queued ("we have your email" may leave at any hour). One about a moment that has passed (the event, an email
+    // received) is not sent at all once it was held back for a day.
+    if (m.kind === 'rule') {
+      let h = held.get(m.callId);
+      if (!h) { const [c] = await db.select({ tz: applyCalls.timeZone }).from(applyCalls).where(eq(applyCalls.id, m.callId)); held.set(m.callId, h = { b: await brakes(db, m.callId), tz: c.tz }); }
+      const free = !!m.replyToId, first = free ? m.createdAt : nextAllowed(h.b, h.tz, m.createdAt);
+      const old = now.getTime() - first.getTime() > 24 * 3600_000, [r] = old && !free && m.ruleId ? await db.select({ t: applyMailRules.trigger }).from(applyMailRules).where(eq(applyMailRules.id, m.ruleId)) : [];
+      if (old && (free || r?.t === 'event')) { await db.update(applyMessages).set({ status: 'cancelled', lastError: 'Not sent: it was held back for more than a day.', updatedAt: new Date() }).where(and(eq(applyMessages.id, m.id), eq(applyMessages.status, 'queued'))); continue; }
+      const until = h.b.paused ? new Date(now.getTime() + 5 * 60_000) : free || inHours(h.b, h.tz, now) ? null : nextAllowed(h.b, h.tz, now);
+      if (until) { await db.update(applyMessages).set({ nextAttemptAt: until }).where(and(eq(applyMessages.id, m.id), eq(applyMessages.status, 'queued'))); continue; }
+    }
     const [claimed] = await db.update(applyMessages).set({ status: 'sending', attempts: m.attempts + 1, updatedAt: now }).where(and(eq(applyMessages.id, m.id), eq(applyMessages.status, 'queued'))).returning();
     if (!claimed) continue;
     // a decision email goes out only while its decision still stands and the application still carries that outcome:
@@ -649,6 +679,16 @@ export async function processQueue(db: DB, cfg: Config, now = new Date(), limit 
         continue;
       }
     }
+    // an email written for a group goes only to people still in it; a question only while it can still be answered, and a
+    // reminder only while nobody answered. Whatever changed since it was planned, the wrong person is never written to.
+    if (m.audience || m.question || m.kind === 'reply') {
+      const [s] = await db.select({ status: applySubmissions.status, bin: applySubmissions.deletedAt }).from(applySubmissions).where(eq(applySubmissions.id, m.submissionId));
+      const root = m.rootId ? (await db.select({ answer: applyMessages.answer, at: applyMessages.sentAt }).from(applyMessages).where(eq(applyMessages.id, m.rootId)))[0] : null;
+      const wrote = root?.at && m.kind === 'rule' ? (await db.select({ at: applyThreads.lastInAt }).from(applyThreads).where(and(eq(applyThreads.submissionId, m.submissionId), eq(applyThreads.memberKey, m.memberKey))))[0]?.at : null;
+      const why = !s || s.bin ? 'the application is in the bin' : m.audience && !fits(m.audience, s.status) ? 'the person is no longer in this group' : isQuestion(m.question) && s.status !== QUESTION[m.question].status ? 'the person is no longer in this group'
+        : m.question && answerClosed(m, now) ? 'the time to answer is over' : root?.answer || (m.question && !m.decisionId && m.answer) ? 'the person has answered' : wrote && wrote > root!.at! ? 'the person wrote to you' : null;
+      if (why) { await db.update(applyMessages).set({ status: 'cancelled', lastError: `Not sent: ${why}.`, updatedAt: new Date() }).where(eq(applyMessages.id, m.id)); continue; }
+    }
     try {
       const lang = (['en', 'fr', 'ar'] as const).find((l) => l === m.lang) ?? 'en';
       // the receipt carries the applicant's private status link (status.ts)
@@ -657,8 +697,13 @@ export async function processQueue(db: DB, cfg: Config, now = new Date(), limit 
       const own = refs(m.body).forms, links = own.length ? await ownFormLinks(db, cfg, m.callId, m.submissionId, m.memberKey, own) : null;
       const rich = { image: await pictures(db, cfg, m.body), form: (id: string) => links?.url(id) ?? '' };
       const form = m.decisionId ? await inDecisionEmail(db, cfg, m.submissionId, m.memberKey, lang, own).catch((e) => { console.error('[apply] form button not added', (e as Error).message); return null; }) : null;
-      const msg = await compose(db, { subject: m.subject, body: form ? `${m.body.trimEnd()}\n\n${literal(form.text)}` : m.body, lang, rich, ...(form ? { button: form.button } : {}), ...(slug ? { button: { label: STATUS_BUTTON[lang], url: statusUrl(cfg, slug.slug, m.submissionId) } } : {}) });
-      const r = await deliver(cfg, { to: m.toEmail, subject: m.subject, ...msg });
+      // the answer it replies to (quoted under it, and named in its headers so mail apps keep the conversation together),
+      // the files staff attached, and the Yes / No buttons of a question
+      const more = await mailExtras(db, cfg, m, lang);
+      const signed = m.kind === 'reply' ? await signedBy(db, m.queuedBy) : '';
+      const body = [m.body.trimEnd(), isQuestion(m.question) ? answerButtons(answerUrl(cfg, m.id), m, m.question, lang, (await db.select({ tz: applyCalls.timeZone }).from(applyCalls).where(eq(applyCalls.id, m.callId)))[0]?.tz) : '', form ? literal(form.text) : '', signed, more.quote].filter(Boolean).join('\n\n');
+      const msg = await compose(db, { subject: m.subject, body, lang, rich, ...(form ? { button: form.button } : {}), ...(slug ? { button: { label: STATUS_BUTTON[lang], url: statusUrl(cfg, slug.slug, m.submissionId) } } : {}), ...(signed ? { signature: '' } : {}) });
+      const r = await deliver(cfg, { to: m.toEmail, subject: m.subject, ...msg, ...more.send });
       const at = new Date();
       await db.update(applyMessages).set({ status: 'sent', sentAt: at, providerMessageId: r.messageId.slice(0, 300), lastError: null, updatedAt: at }).where(eq(applyMessages.id, m.id));
       await links?.sent(at); await form?.sent(at);

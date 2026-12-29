@@ -1,39 +1,18 @@
-// AFCD Apply → Messages (every call's outbox, Studio's default templates) and each call's Emails tab: the outbox (delivery status, retries), sending (decision emails for approved decisions,
-// messages to chosen applicants), email templates with {{variables}}, and the per-call receipt switch. Every send goes
-// through the queue, one email per applicant, after a confirmed count.
+// AFCD Apply → Messages (every call's outbox, Studio's default templates) and the parts each call's Communication tab
+// shares with it: the table of emails (delivery status, retries) and the email texts with {{variables}}.
 import { EmailEditor } from './EmailEditor.tsx';
 import { useCallback, useEffect, useState } from 'react';
 import { api, del, post, put, ApiError } from '../api.ts';
-import { radioKeys, radioTab } from '../focus.ts';
 import { Link, Modal, fmtDate, navigate, useCan, useToast } from '../ui.tsx';
 import { Loading } from '../pages/Dashboard.tsx';
-import { APP_STATUS } from './Submissions.tsx';
 import './evaluation.css';
-import { OUTCOMES } from '../../server/modules/apply/stages.ts';
 import { Attention, Stats } from './kit.tsx';
 
 const errText = (e: unknown) => (e instanceof ApiError && e.details?.length ? `${e.message} ${e.details.map((d) => d.message).join(' ')}` : (e as Error).message);
 type Msg = { id: string; kind: string; toEmail: string; subject: string; status: string; attempts: number; lastError: string | null; sentAt: string | null; createdAt: string; nextAttemptAt: string; reference: string; submissionId: string };
 const KIND: Record<string, string> = { receipt: 'Receipt', stage: 'Stage update', decision: 'Decision', custom: 'Message' };
-// stage emails, in the order an application moves (the status each is written for)
-const STAGES: [string, string, string][] = [['stage_eligibility_review', 'eligibility_review', 'Eligibility check started'], ['stage_under_evaluation', 'under_evaluation', 'Application in review'],
-  ['stage_shortlisted', 'shortlisted', 'Shortlisted'], ['stage_interview', 'interview', 'Invitation to interview'], ['stage_withdrawn', 'withdrawn', 'Withdrawal confirmed']];
 // "sent" = the email server accepted it (we get no delivery receipts, so nothing claims "delivered")
 const STATUS: Record<string, string> = { queued: 'Queued', sending: 'Sending', sent: 'Accepted by the email server', failed: 'Failed', cancelled: 'Cancelled' };
-
-/** The Emails tab's one line on sending: how many of this call's emails wait, and why. Nothing when all is well. */
-function CallOutboxState({ callId }: { callId: string }) {
-  const can = useCan();
-  const [o, setO] = useState<{ queued: number; failed: number; ready: boolean } | null>(null);
-  useEffect(() => { api(`/apply/calls/${callId}/outbox`).then(setO).catch(() => {}); }, [callId]);
-  if (!o) return null;
-  const n = (k: number, w: string) => `${k} email${k === 1 ? '' : 's'} for this call ${k === 1 ? 'is' : 'are'} ${w}.`;
-  const setup = can('settings.admin') ? <Link to="/studio/settings/email" className="btn">Set up email</Link> : undefined;
-  if (!o.ready) return <Attention tone="warn" icon="alert" title={o.queued ? n(o.queued, 'waiting') : 'Email sending isn’t set up yet'} action={setup}>
-    {o.queued ? 'They go out by themselves once an administrator connects email in Settings → Email.' : 'Emails to applicants will wait in the outbox until an administrator connects email in Settings → Email.'}</Attention>;
-  if (o.failed) return <Attention tone="bad" icon="alert" title={n(o.failed, 'not delivered')}>Open the outbox below to see why and send them again.</Attention>;
-  return null;
-}
 
 /** The line above Messages: emails waiting because sending is not set up, or emails that failed. Nothing when all is well. */
 function SendingState() {
@@ -48,6 +27,8 @@ function SendingState() {
   return null;
 }
 
+const AUTO: [string, string, string][] = [['stage_eligibility_review', 'Eligibility check started', 'Moved to Eligibility screening'], ['stage_under_evaluation', 'Application in review', 'Moved to In review'],
+  ['stage_shortlisted', 'Shortlisted', 'Moved to Shortlisted'], ['stage_interview', 'Invitation to interview', 'Moved to Interview'], ['stage_withdrawn', 'Withdrawal confirmed', 'Withdrawn by the team']];
 type AutoCall = { id: string; reference: string; title: string; status: string };
 const autoAll = (): [string, string, string][] => [['receipt', 'Application received', 'Right after applying, with their reference'], ...AUTO];
 /** Automatic emails of one call, each with its own switch (a call setting: the receipt and the stage emails). */
@@ -75,7 +56,7 @@ function AutoEmails({ calls, onEditTexts }: { calls: AutoCall[]; onEditTexts: ()
     <ul>{autoAll().map(([k, l, when]) => <li key={k}><span className="ms2-t"><b id={`ms2-${k}`}>{l}</b><small>{when}</small></span>
       <button type="button" className="btn btn-sm btn-ghost" onClick={onEditTexts}>Edit text</button>
       <button type="button" role="switch" aria-checked={isOn(k)} aria-labelledby={`ms2-${k}`} className="cm-switch" disabled={!s || !!busy} onClick={() => void flip(k)}><span /></button></li>)}</ul>
-    <small className="muted">Results are emailed only after a second person approves them, from the call’s Emails tab.</small>
+    <small className="muted">Results are emailed only after a second person approves them, from the call’s Communication tab.</small>
   </section>;
 }
 
@@ -96,67 +77,6 @@ export function MessagesPage() {
         <select className="select ev-pick" value={call} onChange={(e) => setCall(e.target.value)} aria-label="Call"><option value="">All calls</option>{calls.map((c) => <option key={c.id} value={c.id}>{c.reference} · {c.title}</option>)}</select></div>
         <MessagesTable key={call} callId={call || undefined} /></section></>}
   </div>;
-}
-
-/** A call's Emails tab: its outbox, sending results and messages, and its own email texts. */
-export function CallEmails({ callId }: { callId: string }) {
-  const [tab, setTab] = useState(() => { const t = new URLSearchParams(location.search).get('tab'); return t === 'send' || t === 'templates' ? t : 'outbox'; });
-  return <>
-    <CallOutboxState callId={callId} />
-    <ReceiptSetting callId={callId} onEditText={() => setTab('templates')} />
-    <AutoStageSetting callId={callId} onEditText={() => setTab('templates')} />
-    <section className="card">
-      <div className="ev-bar"><div className="in-tabs ev-tabs" role="tablist">{[['outbox', 'Outbox'], ['send', 'Send'], ['templates', 'Email texts']].map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div></div>
-      {tab === 'outbox' ? <Outbox callId={callId} /> : tab === 'send' ? <Send callId={callId} /> : <Templates callId={callId} />}
-    </section>
-  </>;
-}
-
-/** The "Application received" email: on by default, switchable per call. Sent when an application is submitted, never
- *  afterwards for applications already in. */
-function ReceiptSetting({ callId, onEditText }: { callId: string; onEditText: () => void }) {
-  const toast = useToast();
-  const [on, setOn] = useState<boolean | null>(null); const [busy, setBusy] = useState(false);
-  useEffect(() => { api(`/apply/calls/${callId}`).then((c) => setOn(c.receiptEnabled ?? false)).catch(() => {}); }, [callId]);
-  async function flip() {
-    if (on === null) return; setBusy(true);
-    try { const r = await put<{ enabled: boolean }>(`/apply/calls/${callId}/receipts`, { enabled: !on }); setOn(r.enabled); toast(r.enabled ? 'Confirmation email on: each new applicant gets it right after applying.' : 'Confirmation email off for this call.'); }
-    catch (x) { toast(errText(x), true); } finally { setBusy(false); }
-  }
-  return <section className={`card cm-receipt${on ? ' on' : on === false ? ' off' : ''}`} aria-busy={on === null}>
-    <div className="cm-receipt-t">
-      <h3 id="cm-receipt-h">Confirmation email to applicants: <b>{on === null ? '…' : on ? 'On' : 'Off'}</b></h3>
-      <p>{on === false ? 'Applicants to this call get no email when they apply. Switch it on so each one is told their application arrived.'
-        : 'Right after applying, each applicant gets an “Application received” email in their language, with their reference. It is never sent again for applications already in.'}</p>
-    </div>
-    <button type="button" className="btn btn-sm btn-ghost" onClick={onEditText}>Edit the text</button>
-    <button type="button" role="switch" aria-checked={!!on} aria-labelledby="cm-receipt-h" className="cm-switch" disabled={on === null || busy} onClick={flip}><span /></button>
-  </section>;
-}
-
-const AUTO: [string, string, string][] = [['stage_eligibility_review', 'Eligibility check started', 'Moved to Eligibility screening'], ['stage_under_evaluation', 'Application in review', 'Moved to In review'],
-  ['stage_shortlisted', 'Shortlisted', 'Moved to Shortlisted'], ['stage_interview', 'Invitation to interview', 'Moved to Interview'], ['stage_withdrawn', 'Withdrawal confirmed', 'Withdrawn by the team']];
-/** Stage emails sent automatically when an application moves to that stage, chosen per call. Off by default. */
-function AutoStageSetting({ callId, onEditText }: { callId: string; onEditText: () => void }) {
-  const toast = useToast();
-  const [saved, setSaved] = useState<string[] | null>(null); const [on, setOn] = useState<string[]>([]); const [busy, setBusy] = useState(false);
-  useEffect(() => { api(`/apply/calls/${callId}`).then((c) => { const x = c.autoStageEmails ?? []; setSaved(x); setOn(x); }).catch(() => {}); }, [callId]);
-  const changed = saved !== null && (on.length !== saved.length || on.some((k) => !saved.includes(k)));
-  async function save() {
-    setBusy(true);
-    try { const r = await put<{ stages: string[] }>(`/apply/calls/${callId}/auto-emails`, { stages: on }); setSaved(r.stages); setOn(r.stages); toast(r.stages.length ? 'Saved. These emails now go out by themselves when an application moves to the stage.' : 'Saved. No stage email goes out by itself.'); }
-    catch (x) { toast(errText(x), true); } finally { setBusy(false); }
-  }
-  return <section className={`card cm-receipt cm-auto${saved?.length ? ' on' : ''}`} aria-busy={saved === null}>
-    <div className="cm-receipt-t">
-      <h3>Stage emails sent automatically{saved ? `: ${saved.length ? `${saved.length} on` : 'off'}` : ''}</h3>
-      <p>When the team moves an application to one of these stages, its email goes out by itself, in the applicant’s language. Each applicant gets each stage email once, even if it was also sent by hand.</p>
-      <div className="cm-auto-list">{AUTO.map(([k, l, when]) => <label key={k} className="ap-check"><input type="checkbox" checked={on.includes(k)} disabled={saved === null || busy}
-        onChange={(e) => setOn((x) => (e.target.checked ? [...x, k] : x.filter((y) => y !== k)))} /><span><b>{l}</b> <small className="muted">{when}</small></span></label>)}</div>
-    </div>
-    <div className="cm-auto-btns"><button type="button" className="btn btn-sm btn-ghost" onClick={onEditText}>Edit the texts</button>
-      <button type="button" className="btn btn-sm btn-primary" disabled={!changed || busy} onClick={save}>{busy ? 'Saving…' : 'Save'}</button></div>
-  </section>;
 }
 
 export function MessagesTable({ callId, submissionId }: { callId?: string; submissionId?: string }) {
@@ -190,76 +110,16 @@ export function MessagesTable({ callId, submissionId }: { callId?: string; submi
     {open && <Modal title={open.subject} onClose={() => setOpen(null)}><div className="modal-b stack"><small className="muted">To {open.to}</small><pre className="cm-body">{open.body}</pre>{open.lastError && <div className="notice n-warn"><div>{open.lastError}</div></div>}</div></Modal>}
   </>;
 }
-const Outbox = ({ callId }: { callId: string }) => <MessagesTable callId={callId} />;
-
-function ConfirmSend({ n, title, sample, onClose, onRun }: { n: number; title: string; sample: { to: string; subject: string; body: string } | null; onClose: () => void; onRun: () => Promise<void> }) {
-  const [count, setCount] = useState(''); const [busy, setBusy] = useState(false);
-  return <Modal title={title} onClose={() => !busy && onClose()} footer={<><button className="btn" disabled={busy} onClick={onClose}>Cancel</button><button className="btn btn-primary" disabled={busy || Number(count) !== n} onClick={async () => { setBusy(true); try { await onRun(); } finally { setBusy(false); } }}>{busy ? 'Queuing…' : `Queue ${n} email${n === 1 ? '' : 's'}`}</button></>}>
-    <div className="modal-b stack">{sample && <><small className="muted">Example, for the first applicant ({sample.to}):</small><b>{sample.subject}</b><pre className="cm-body">{sample.body}</pre></>}
-      <p style={{ margin: 0 }}>Each applicant gets their own email; nobody sees other recipients. Emails already sent for the same purpose are not sent again.</p>
-      <label className="field"><span>Type {n} to confirm</span><input className="input" inputMode="numeric" value={count} onChange={(e) => setCount(e.target.value.replace(/\D/g, ''))} /></label></div></Modal>;
-}
-
-function Send({ callId }: { callId: string }) {
-  const toast = useToast();
-  const [decisions, setDecisions] = useState<{ id: string; outcome: string; reference: string; applicantName: string; notifiedAt: string | null; submissionId: string }[] | null>(null);
-  const [selD, setSelD] = useState<Set<string>>(new Set());
-  const [status, setStatus] = useState('shortlisted'); const [subject, setSubject] = useState(''); const [body, setBody] = useState('');
-  const [stageKey, setStageKey] = useState(STAGES[1][0]);
-  const [stageN, setStageN] = useState<number | null>(null);
-  const [dlg, setDlg] = useState<null | { kind: 'decisions' | 'custom' | 'stage'; n: number; ids: string[]; sample: { to: string; subject: string; body: string } | null }>(null);
-  const load = useCallback(async () => {
-    setDecisions((await api(`/apply/decisions?call=${callId}&status=approved`)).filter((d: { notifiedAt: string | null }) => !d.notifiedAt));
-  }, [callId]);
-  useEffect(() => { load().catch((e) => toast(e.message, true)); }, [load]);
-  async function recipients(st = status) {
-    const ids: string[] = []; let cursor = '';
-    do { const r = await api<{ items: { id: string }[]; next: string | null }>(`/apply/submissions?call=${callId}&status=${st}&limit=100${cursor ? `&cursor=${cursor}` : ''}`); ids.push(...r.items.map((x) => x.id)); cursor = r.next ?? ''; } while (cursor && ids.length < 2000);
-    return ids;
-  }
-  const stage = STAGES.find((x) => x[0] === stageKey)!;
-  useEffect(() => { setStageN(null); recipients(stage[1]).then((ids) => setStageN(ids.length)).catch(() => setStageN(0)); }, [stageKey, callId]);
-  const OUT: Record<string, string> = Object.fromEntries(Object.entries(OUTCOMES).map(([k, d]) => [k, d.label]));
-  return <div className="ev-pad stack">
-    <div className="cm-box"><h3>Stage emails</h3><p className="muted">Tell applicants where their application is. Each one goes to the applications at that stage now, in the applicant’s language, and nobody gets the same stage email twice. Edit the texts in Email texts.</p>
-      <div className="cm-stages" role="radiogroup" aria-label="Stage email" onKeyDown={radioKeys}>{STAGES.map(([k, , l]) => <button key={k} type="button" role="radio" aria-checked={stageKey === k} tabIndex={radioTab(stageKey === k)} className={`cm-stage${stageKey === k ? ' on' : ''}`} onClick={() => setStageKey(k)}>{l}</button>)}</div>
-      <div className="ap-row"><span className="muted">{stageN === null ? 'Counting…' : `${stageN} application${stageN === 1 ? '' : 's'} at “${APP_STATUS[stage[1]]}”`}</span><span style={{ flex: 1 }} />
-        <button className="btn btn-primary btn-sm" disabled={!stageN} onClick={async () => {
-          try { const ids = await recipients(stage[1]); if (!ids.length) { toast('No application is at this stage.', true); return; } const sample = await post('/apply/messages/preview', { submissionId: ids[0], key: stageKey }); setDlg({ kind: 'stage', n: ids.length, ids, sample }); } catch (e) { toast(errText(e), true); } }}>Review and send…</button></div></div>
-    <div className="cm-box"><h3>Decision emails</h3><p className="muted">Approved decisions not sent yet. The text comes from the decision templates in the applicant’s language.</p>
-      {!decisions ? <Loading /> : !decisions.length ? <p className="muted">No approved decision is waiting to be sent.</p> : <>
-        <table className="ap-t"><tbody>{decisions.map((d) => <tr key={d.id}><td><label className="ap-check"><input type="checkbox" checked={selD.has(d.id)} onChange={(e) => setSelD((x) => { const n = new Set(x); if (e.target.checked) n.add(d.id); else n.delete(d.id); return n; })} /><span className="mono">{d.reference}</span> {d.applicantName}</label></td><td className="r"><b>{OUT[d.outcome]}</b></td></tr>)}</tbody></table>
-        <div className="ap-row"><button className="btn btn-sm" onClick={() => setSelD(new Set(decisions.map((d) => d.id)))}>Select all</button><span style={{ flex: 1 }} />
-          <button className="btn btn-primary btn-sm" disabled={!selD.size} onClick={async () => { const first = decisions.find((d) => selD.has(d.id))!; const sample = await post('/apply/messages/preview', { submissionId: first.submissionId, key: `decision_${first.outcome}` }); setDlg({ kind: 'decisions', n: selD.size, ids: [...selD], sample }); }}>Send {selD.size || ''} decision email{selD.size === 1 ? '' : 's'}…</button></div></>}</div>
-    <div className="cm-box"><h3>Message to applicants</h3><p className="muted">Write to every application at one stage of this call. Variables: {'{{applicant_name}} {{call_title}} {{reference}} {{contact_email}} {{submitted_date}}'}.</p>
-      <label className="field"><span>Applications at this stage</span><select className="select" value={status} onChange={(e) => setStatus(e.target.value)}>{Object.entries(APP_STATUS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
-      <label className="field"><span>Subject</span><input className="input" maxLength={200} value={subject} onChange={(e) => setSubject(e.target.value)} /></label>
-      <label className="field"><span>Message</span><textarea className="textarea" rows={6} maxLength={10000} value={body} onChange={(e) => setBody(e.target.value)} /></label>
-      <div className="ap-row"><span style={{ flex: 1 }} /><button className="btn btn-primary btn-sm" disabled={subject.trim().length < 3 || body.trim().length < 10} onClick={async () => {
-        try { const ids = await recipients(); if (!ids.length) { toast('No application is at this stage.', true); return; } const sample = await post('/apply/messages/preview', { submissionId: ids[0], subject, body }); setDlg({ kind: 'custom', n: ids.length, ids, sample }); } catch (e) { toast(errText(e), true); } }}>Review and send…</button></div></div>
-    {dlg && <ConfirmSend n={dlg.n} title={dlg.kind === 'decisions' ? 'Send decision emails' : dlg.kind === 'stage' ? `Send “${stage[2]}”` : 'Send this message'} sample={dlg.sample} onClose={() => setDlg(null)} onRun={async () => {
-      try {
-        const r = dlg.kind === 'decisions' ? await post<{ queued: number; skippedNoEmail?: number; skippedAlreadySent?: number }>('/apply/messages/decisions', { callId, decisionIds: dlg.ids, confirm: dlg.n })
-          : dlg.kind === 'stage' ? await post<{ queued: number; skippedNoEmail: number; skippedAlreadySent: number }>('/apply/messages/stage', { callId, key: stageKey, submissionIds: dlg.ids, confirm: dlg.n })
-          : await post<{ queued: number; skippedNoEmail: number }>('/apply/messages/custom', { callId, submissionIds: dlg.ids, subject, body, confirm: dlg.n });
-        const already = 'skippedAlreadySent' in r && r.skippedAlreadySent ? ` ${r.skippedAlreadySent} already had this email.` : '';
-        toast(`${r.queued} email(s) queued.${already}${r.skippedNoEmail ? ` ${r.skippedNoEmail} application(s) have no valid email address.` : ''} Follow them in the Outbox.`);
-        setDlg(null); setSelD(new Set()); if (dlg.kind === 'custom') { setSubject(''); setBody(''); } await load();
-      } catch (e) { toast(errText(e), true); }
-    }} />}
-  </div>;
-}
-
 const GROUPS: [string, string, string][] = [['unfinished', 'Before applying', 'Sent only when someone presses Remind in Applicants → Unfinished. The button with the person’s own link is always added.'],
-  ['received', '1 · Application received', 'Sent automatically after each application when receipts are on (Send tab).'],
-  ['review', '2 · During the review', 'Stage emails, sent from the Send tab to the applications at that stage.'],
-  ['decision', '3 · Decision', 'Sent from the Send tab once a decision is approved.'],
-  ['participants', '4 · Participants', 'Ready-made texts to write to the selected people, sent from the call’s Participants tab.'],
+  ['received', '1 · Application received', 'Sent automatically after each application when it is switched on (Automatic).'],
+  ['review', '2 · During the review', 'One email per step. Send them from Control, or let them leave by themselves in Automatic.'],
+  ['decision', '3 · Decision', 'Sent from Control once a decision is approved.'],
+  ['participants', '4 · Participants', 'Ready-made texts to write to the selected people, sent from Control or the call’s Participants tab.'],
   ['event', '5 · Event check-in', 'Sent from the call’s Check-in tab: automatically 48 hours before the event, and as a reminder when someone presses Remind. The button with the person’s own check-in link and their QR code are always added.']];
 const LINK_VAR: Record<string, string> = { unfinished: 'continue_link', checkin_invite: 'checkin_link', checkin_reminder: 'checkin_link', team_emails: 'team_link' };
 type Tpl = { key: string; label: string; group?: string; stage?: string | null; variants: Record<'en' | 'fr' | 'ar', { subject: string; body: string; heading?: string; button?: string }>; variables?: Record<string, string>; source: string; rev: number; defaultRev: number };
 const UNF_FIELDS: ['subject' | 'heading' | 'body' | 'button', string, number][] = [['subject', 'Subject', 200], ['heading', 'Title', 120], ['body', 'Message', 10000], ['button', 'Button', 60]];
-function Templates({ callId, defaultOnly }: { callId: string; defaultOnly?: boolean }) {
+export function Templates({ callId, defaultOnly }: { callId: string; defaultOnly?: boolean }) {
   const toast = useToast();
   const [scope, setScope] = useState<'call' | 'default'>(defaultOnly ? 'default' : 'call');
   const [data, setData] = useState<{ variables: Record<string, string>; templates: Tpl[]; pictures: Record<string, string> } | null>(null); const [edit, setEdit] = useState<Tpl | null>(null); const [busy, setBusy] = useState(false);

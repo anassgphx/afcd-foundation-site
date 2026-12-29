@@ -11,7 +11,7 @@ import { CallAnalytics } from './Analytics.tsx';
 import { CallParticipants } from './Participants.tsx';
 import { CallCheckIn } from './CheckIn.tsx';
 import { CallReviews } from './Evaluation.tsx';
-import { CallEmails } from './Communications.tsx';
+import { CallComms } from './Comms.tsx';
 import './workspace.css';
 
 import { CallHeader, CallTabs, type CallHead, type CallTab } from './CallHeader.tsx';
@@ -65,7 +65,7 @@ function Framed({ id, tab }: { id: string; tab: Exclude<CallTab, 'details' | 'fo
   if (!c) return <Loading />;
   return <div className="cw-root">
     <CallHeader c={c} tab={tab} onChanged={load} />
-    {tab === 'overview' ? <CallOverview c={c} /> : tab === 'applicants' ? <CallApplicants callId={id} /> : tab === 'analytics' ? <CallAnalytics call={c} /> : tab === 'participants' ? <CallParticipants callId={id} /> : tab === 'reviews' ? <CallReviews callId={id} /> : tab === 'checkin' ? <CallCheckIn callId={id} /> : <CallEmails callId={id} />}
+    {tab === 'overview' ? <CallOverview c={c} /> : tab === 'applicants' ? <CallApplicants callId={id} /> : tab === 'analytics' ? <CallAnalytics call={c} /> : tab === 'participants' ? <CallParticipants callId={id} /> : tab === 'reviews' ? <CallReviews callId={id} /> : tab === 'checkin' ? <CallCheckIn callId={id} /> : <CallComms callId={id} />}
   </div>;
 }
 
@@ -109,7 +109,7 @@ function CallOverview({ c }: { c: Summary }) {
     { label: 'Application form published', done: !!form?.published, note: form?.published && form.changes ? 'Changes not published yet' : undefined, to: '/form', go: 'Form' },
     { label: 'Approved and scheduled', done: RELEASED.includes(c.status), to: '/details', go: 'Details' },
     ...(rubric !== null ? [{ label: 'Scoring rubric published', done: rubric, to: '/reviews?tab=rubric', go: 'Reviews' }] : []),
-    ...(can('apply.message') && c.receiptEnabled !== undefined ? [{ label: 'Confirmation email to applicants', done: c.receiptEnabled, optional: true, note: c.receiptEnabled ? undefined : 'Off', to: '/emails', go: 'Emails' }] : []),
+    ...(can('apply.message') && c.receiptEnabled !== undefined ? [{ label: 'Confirmation email to applicants', done: c.receiptEnabled, optional: true, note: c.receiptEnabled ? undefined : 'Off', to: '/emails', go: 'Communication' }] : []),
   ];
   const left = checks.filter((x) => !x.done && !x.optional).length;
   const next = nextStep(c, { formPublished: form ? form.published : null, rubric, counts });

@@ -33,6 +33,7 @@ import * as CI from './checkin.ts';
 import * as PF from './pforms.ts';
 import * as PFP from './pforms-public.ts';
 import * as TM from './team.ts';
+import { registerCommsRoutes } from './comms-routes.ts';
 import { previewLogo } from '../settings/routes.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { HTTPException } from 'hono/http-exception';
@@ -54,6 +55,8 @@ export function registerApplyRoutes(api: Hono<Env>) {
   // who is limited to which programs (Users & roles)
   api.get('/apply/access', perm('users.read'), async (c) => c.json(await A.accessOverview(c.var.db)));
   api.put('/apply/access/:userId', perm('users.manage'), async (c) => c.json(await A.setAccess(c.var.db, actor(c), c.req.param('userId'), await c.req.json().catch(() => ({})))));
+
+  registerCommsRoutes(api);   // a call's communication centre (comms-routes.ts)
 
   api.get('/apply/overview', perm('apply.read'), async (c) => {
     const { db } = c.var; const u = requireUser(c);

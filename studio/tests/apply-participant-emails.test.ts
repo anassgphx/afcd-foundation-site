@@ -34,7 +34,7 @@ describe('apply: writing to participants', () => {
 
   it('writes to exactly the people chosen, each by their own name, and says who has no email', async () => {
     const people = [`${sid.amina}:t1`, `${sid.driss}:`, `${sid.amina}:t2`];
-    expect((await send(people)).body).toEqual({ queued: 2, skippedNoEmail: 1, sentBefore: 0 });
+    expect((await send(people)).body).toEqual({ queued: 2, skippedNoEmail: 1, sentBefore: 0, batches: [expect.any(String)] });
     expect(await queued()).toEqual([['bilal@example.org', 't1', 'Dear Bilal Example'], ['driss@example.org', '', 'Dear Driss Example']]);   // not Amina, the lead
     mkdirSync(join(h!.siteRoot, 'assets/brand'), { recursive: true }); for (const f of ['afcd-logo.png', 'afcd-logo-white.png']) writeFileSync(join(h!.siteRoot, 'assets/brand', f), 'logo');
     const pv = (await mgr.post('/apply/messages/compose/preview', { submissionId: sid.amina, member: 't1', lang: 'en', ...TEXT.en })).body;

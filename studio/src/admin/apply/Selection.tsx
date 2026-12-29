@@ -1,6 +1,6 @@
 // AFCD Apply → the In review, Shortlist and Decision stages of the Applicants pipeline: rank by score, move to the
 // shortlist or interview, propose decisions, then approve or reject them (someone other than the proposer). Nothing here
-// contacts applicants: results are sent from the call's Emails tab once approved.
+// contacts applicants: results are sent from the call's Communication tab once approved.
 import { useCallback, useEffect, useState } from 'react';
 import { api, post, ApiError } from '../api.ts';
 import { Link, Modal, fmtDate, useCan, useToast } from '../ui.tsx';

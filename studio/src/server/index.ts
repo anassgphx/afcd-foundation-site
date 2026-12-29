@@ -9,6 +9,9 @@ import { enqueue } from './modules/jobs/service.ts';
 import { runCallSchedule } from './modules/apply/calls.ts';
 import { purgeExpiredDrafts } from './modules/apply/applicant.ts';
 import { processQueue } from './modules/apply/messages.ts';
+import { checkMailbox } from './modules/apply/replies.ts';
+import { runRules } from './modules/apply/rules.ts';
+import { sweepUnsent } from './modules/apply/comms-files.ts';
 import { runReminders } from './modules/apply/reminders.ts';
 import { runFollowups } from './modules/apply/followups.ts';
 import { runCheckins } from './modules/apply/checkin.ts';
@@ -57,6 +60,11 @@ const tick = HEALTH.loop('scheduler', 'The scheduler (scheduled publishing, call
   // AFCD Apply: the event check-in email, 48 hours before each event, and the reminders staff asked for
   try { const n = await runCheckins(db, cfg); if (n.sent || n.failed) console.log(`[scheduler] check-in emails sent ${n.sent}, failed ${n.failed}`); if (n.failed) fail(`check-in emails: ${n.failed} not sent`); }
   catch (e) { report(fail, 'check-in emails')(e); }
+  // AFCD Apply → communication centre: emails people sent back, then what the automatic rules have to send
+  try { const r = await checkMailbox(db, cfg); if (r.kept) console.log(`[scheduler] ${r.kept} email(s) from applicants received`); if (r.on && r.error) fail(`mailbox: ${r.error}`); }
+  catch (e) { report(fail, 'mailbox')(e); }
+  try { const r = await runRules(db, cfg); if (r.queued || r.alerts) console.log(`[scheduler] automatic emails queued ${r.queued}, notes to the team ${r.alerts}`); }
+  catch (e) { report(fail, 'automatic emails')(e); }
   // AFCD Apply: the forms selected people answer (a call's Follow-up tab): due emails and reminders staff asked for
   try { const n = await runFollowUp(db, cfg); if (n.sent || n.failed) console.log(`[scheduler] participant form emails sent ${n.sent}, failed ${n.failed}`); if (n.failed) fail(`participant form emails: ${n.failed} not sent`); }
   catch (e) { report(fail, 'participant form emails')(e); }
@@ -83,6 +91,8 @@ const tick = HEALTH.loop('scheduler', 'The scheduler (scheduled publishing, call
     try { const n = await emptyBin(db, cfg); if (n) console.log(`[scheduler] erased ${n} application(s) from Deleted after ${BIN_DAYS} days`); }
     catch (e) { report(fail, 'applications bin')(e); }
     // AFCD Apply → retention: flags calls whose applications passed their retention date (nothing is deleted)
+    try { await sweepUnsent(db, cfg); }
+    catch (e) { report(fail, 'unsent files')(e); }
     try { const n = await runRetention(db); if (n) console.log(`[scheduler] ${n} call(s) flagged as past their retention date`); }
     catch (e) { report(fail, 'retention flags')(e); }
   }

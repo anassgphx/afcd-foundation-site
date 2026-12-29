@@ -421,6 +421,13 @@
       "when": 1798458022913,
       "tag": "0059_community_growth",
       "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1798496210840,
+      "tag": "0060_communication_centre",
+      "breakpoints": true
     }
   ]
 }

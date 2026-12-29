@@ -103,7 +103,7 @@ export function CallTabs({ id, tab }: { id: string; tab: CallTab }) {
     ['overview', 'Overview', '', true, 'home', 'info'], ['details', 'Details', '/details', true, 'edit', 'neutral'], ['form', 'Form', '/form', true, 'layers', 'violet'],
     ['applicants', 'Applicants', '/applicants', can('apply.submission.read'), 'users', 'info'], ['analytics', 'Analytics', '/analytics', can('apply.submission.read'), 'dash', 'teal'],
     ['participants', 'Participants', '/participants', can('apply.submission.read'), 'checkcircle', 'ok'], ['checkin', 'Check-in', '/checkin', can('apply.submission.read'), 'qr', 'teal'],
-    ['reviews', 'Reviews', '/reviews', can('apply.evaluation.manage'), 'eye', 'warn'], ['emails', 'Emails', '/emails', can('apply.message'), 'mail', 'violet'],
+    ['reviews', 'Reviews', '/reviews', can('apply.evaluation.manage'), 'eye', 'warn'], ['emails', 'Communication', '/emails', can('apply.message'), 'mail', 'violet'],
   ];
   return <nav ref={nav} className="cw-tabs cw-seg" aria-label="Call sections">{tabs.filter((t) => t[3]).map(([k, l, p]) =>
     <Link key={k} to={`${base(id)}${p}`} className={k === tab ? 'on' : undefined} aria-current={k === tab ? 'page' : undefined}>

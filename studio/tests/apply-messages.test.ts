@@ -203,7 +203,7 @@ describe('apply communications', () => {
     expect((await send({ variants: { en: { subject: 'Hello', body: 'Some news about it.' } }, confirm: 2 })).status).toBe(422);
     const fill = (v: { subject: string; body: string }) => ({ subject: v.subject, body: v.body.replace(/\[[^\]]+\]/, '- a copy of your ID card') });
     // one email per applicant, each in their own language when that version was written (French falls back to English)
-    expect((await send({ key: 'missing_documents', variants: { en: fill(mt.en), ar: fill(mt.ar) } })).body).toEqual({ queued: 3, skippedNoEmail: 0, sentBefore: 0 });
+    expect((await send({ key: 'missing_documents', variants: { en: fill(mt.en), ar: fill(mt.ar) } })).body).toEqual({ queued: 3, skippedNoEmail: 0, sentBefore: 0, batches: [expect.any(String)] });
     // sending the same template again is allowed, and counted
     expect((await mgr.post('/apply/messages/compose/send', { key: 'missing_documents', submissionIds: [ids[0]], variants: { en: fill(mt.en) }, confirm: 1 })).body.sentBefore).toBe(1);
     await processQueue(h!.db, h!.cfg);

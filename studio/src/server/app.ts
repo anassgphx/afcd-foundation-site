@@ -57,6 +57,7 @@ import { registerTeamRoutes } from './modules/team/routes.ts';
 import { registerApplyEvaluationRoutes, registerApplyFormRoutes, registerApplyMessageRoutes, registerApplyRoutes } from './modules/apply/routes.ts';
 import { registerApplyPublicRoutes } from './modules/apply/public.ts';
 import { registerCheckinPublicRoutes } from './modules/apply/checkin-public.ts';
+import { registerCommsPublicRoutes } from './modules/apply/comms-public.ts';
 import { registerPformsPublicRoutes } from './modules/apply/pforms-public.ts';
 import { projectManageRoutes } from './modules/projects/manage.ts';
 import { pillarVideoRoutes } from './modules/pillars/video.ts';
@@ -125,6 +126,8 @@ export function createApp(db: DB, cfg: Config, opts: { runner?: BuildRunner; goo
   registerCheckinPublicRoutes(app, db, cfg);
   // and the follow-up forms selected people answer (/checkin/v1/f and /s; modules/apply/pforms-public.ts)
   registerPformsPublicRoutes(app, db, cfg);
+  // and the page behind the Yes / No buttons of an email (/checkin/v1/a; modules/apply/comms-public.ts)
+  registerCommsPublicRoutes(app, db, cfg);
   // Mailing list: confirm and unsubscribe pages for subscribers (/mail/v1; modules/mailing/public.ts)
   registerMailingPublicRoutes(app, db, cfg);
   // AFCD Community: joining, posting and replies from the website (/community/v1; modules/community/public.ts)

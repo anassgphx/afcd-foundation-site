@@ -13,6 +13,7 @@ import { applyDrafts, applyFiles, applySubmissions } from '../../db/schema.ts';
 import { AppError } from '../../http.ts';
 import { audit, type Actor } from '../../audit.ts';
 import { removeStored } from './files.ts';
+import { mailFileKeys } from './comms-files.ts';
 
 /** Days an application stays in the bin before it is erased for good. */
 export const BIN_DAYS = 30;
@@ -22,6 +23,7 @@ type Sub = { id: string; reference: string; draftId: string | null };
 async function eraseOne(db: DB, cfg: Config, me: Actor, s: Sub, why: 'request' | 'bin_expired') {
   const fileWhere = s.draftId ? or(eq(applyFiles.submissionId, s.id), eq(applyFiles.draftId, s.draftId)) : eq(applyFiles.submissionId, s.id);
   const keys = (await db.select({ id: applyFiles.id, k: applyFiles.storageKey }).from(applyFiles).where(fileWhere));
+  const mail = await mailFileKeys(db, [s.id]);   // files of their emails (the rows go with the application)
   await db.transaction(async (tx) => {
     const t = tx as unknown as DB;
     if (keys.length) await t.delete(applyFiles).where(inArray(applyFiles.id, keys.map((f) => f.id)));
@@ -29,11 +31,11 @@ async function eraseOne(db: DB, cfg: Config, me: Actor, s: Sub, why: 'request' |
     // the unfinished copy holds the same answers; its resume links, reminder and follow-up go with it
     if (s.draftId) await t.delete(applyDrafts).where(eq(applyDrafts.id, s.draftId));
     await audit(tx, me, 'apply.submission.erase', { type: 'apply_submission', id: s.id },
-      why === 'request' ? `${s.reference} erased for good` : `${s.reference} erased for good after ${BIN_DAYS} days in Deleted`, { files: keys.length, why });
+      why === 'request' ? `${s.reference} erased for good` : `${s.reference} erased for good after ${BIN_DAYS} days in Deleted`, { files: keys.length + mail.length, why });
   });
   // the files go once the database no longer points at them; one already missing is not an error
-  for (const f of keys) { try { removeStored(cfg, f.k); } catch { /* already gone */ } }
-  return { files: keys.length };
+  for (const k of [...keys.map((f) => f.k), ...mail]) { try { removeStored(cfg, k); } catch { /* already gone */ } }
+  return { files: keys.length + mail.length };
 }
 
 /** Erase one application that is in the bin. The caller has checked the person is a Super Administrator. */

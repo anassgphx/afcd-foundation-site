@@ -12,6 +12,7 @@ import { applyAssignments, applyCalls, applyDecisions, applyDrafts, applyFiles, 
 import { AppError } from '../../http.ts';
 import { audit, type Actor } from '../../audit.ts';
 import { filePath } from './files.ts';
+import { callMailFileKeys } from './comms-files.ts';
 
 type Me = NonNullable<Actor>;
 const uuid = z.string().uuid();
@@ -38,7 +39,7 @@ export async function purgeCall(db: DB, cfg: Config, me: Me, id: string, raw: un
   const b = z.object({ confirm: z.string().trim().max(40) }).strict().safeParse(raw);
   if (!b.success || b.data.confirm.toUpperCase() !== c.reference.toUpperCase()) throw new AppError(422, `Type the call's reference (${c.reference}) to confirm.`, [{ path: 'confirm', message: 'Does not match' }]);
   const before = await purgePreview(db, id);
-  const keys = (await db.select({ k: applyFiles.storageKey }).from(applyFiles).where(eq(applyFiles.callId, id))).map((r) => r.k);
+  const keys = (await db.select({ k: applyFiles.storageKey }).from(applyFiles).where(eq(applyFiles.callId, id))).map((r) => r.k).concat(await callMailFileKeys(db, id));
   await db.transaction(async (tx) => {
     const t = tx as unknown as DB;
     // drafts and applications point at the form versions (kept on purpose for everyday deletes): they go first

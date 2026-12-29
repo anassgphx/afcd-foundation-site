@@ -12,7 +12,8 @@ const HEADING = /^## +(\S.*)$/;
 const BULLET = /^[-•] +(\S.*)$/, NUMBER = /^(\d{1,3})[.)] +(\S.*)$/;
 const FORM = new RegExp(`^form:(${UUID})$`, 'i');
 
-export const okHref = (u: string) => /^(https:\/\/|mailto:)[^\s"'<>]+$/i.test(u);
+// (plain http only to this machine itself: a copy of Studio on a developer's computer)
+export const okHref = (u: string) => /^(https:\/\/|http:\/\/localhost:\d+\/|mailto:)[^\s"'<>]+$/i.test(u);
 export const formOf = (target: string) => FORM.exec(target)?.[1]?.toLowerCase() ?? null;
 const unesc = (s: string) => s.replace(/\\([\\*[\]])/g, '$1');
 /** A value filled in for a {{variable}} is text, whatever it contains: a name cannot add a link or bold to an email. */

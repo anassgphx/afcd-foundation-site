@@ -1476,6 +1476,9 @@ export const applyMessageBatches = pgTable('apply_message_batches', {
   kind: text('kind').notNull(),                                  // decision | stage | custom
   count: integer('count').notNull(),
   subject: text('subject').notNull().default(''),
+  audience: text('audience'),                                     // the group it was written to (0060): all | review | shortlisted | selected | waitlisted | not_selected
+  question: text('question'),                                    // answer buttons (0060): coming | place
+  sendAt: timestamp('send_at', { withTimezone: true }),          // when it starts to go out (0060)
   queuedBy: uuid('queued_by').references(() => users.id, { onDelete: 'set null' }),
   createdAt: createdAt(),
 });
@@ -1514,10 +1517,114 @@ export const applyMessages = pgTable('apply_messages', {
   providerMessageId: text('provider_message_id'),
   queuedBy: uuid('queued_by').references(() => users.id, { onDelete: 'set null' }),   // null = automatic (receipt)
   sentAt: timestamp('sent_at', { withTimezone: true }),
+  // communication centre (0060)
+  audience: text('audience'),                                     // checked again just before sending: someone who left the group is not written to
+  question: text('question'),                                    // coming | place: the email carries Yes / No buttons (comms-answer.ts)
+  rootId: uuid('root_id'),                                       // a reminder points at the email that asked first; both share one answer
+  answerBy: timestamp('answer_by', { withTimezone: true }),
+  answer: text('answer'),                                        // yes | no
+  answeredAt: timestamp('answered_at', { withTimezone: true }),
+  answerVia: text('answer_via'),                                 // link | staff
+  ruleId: uuid('rule_id').references((): AnyPgColumn => applyMailRules.id, { onDelete: 'set null' }),
+  replyToId: uuid('reply_to_id').references((): AnyPgColumn => applyReplies.id, { onDelete: 'set null' }),   // the email this one answers
+  bouncedAt: timestamp('bounced_at', { withTimezone: true }),    // it came back: the address does not work
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (t) => [uniqueIndex('apply_messages_dedupe_uq').on(t.dedupeKey), index('apply_messages_queue_idx').on(t.status, t.nextAttemptAt),
-  index('apply_messages_call_idx').on(t.callId, t.createdAt), index('apply_messages_sub_idx').on(t.submissionId)]);
+  index('apply_messages_call_idx').on(t.callId, t.createdAt), index('apply_messages_sub_idx').on(t.submissionId), index('apply_messages_provider_idx').on(t.providerMessageId)]);
+
+// ---------------------------------------------------------------- AFCD Apply: communication centre (0060)
+// People answer the emails Studio sends; Studio reads the team's mailbox (inbox/mailbox.ts, read only) and keeps only what
+// comes from people it wrote to. One conversation per person of an application. Everything here goes with the application
+// when it is erased; stored files are removed from the disk by the same code (erase.ts, purge.ts).
+export const applyThreads = pgTable('apply_threads', {
+  id: id(),
+  callId: uuid('call_id').notNull().references(() => applyCalls.id, { onDelete: 'cascade' }),
+  submissionId: uuid('submission_id').notNull().references(() => applySubmissions.id, { onDelete: 'cascade' }),
+  memberKey: text('member_key').notNull().default(''),           // '' = the applicant, else the team member
+  state: text('state').notNull().default('open'),                // open (we owe an answer) | waiting (they do) | done
+  ownerId: uuid('owner_id').references(() => users.id, { onDelete: 'set null' }),
+  lastInAt: timestamp('last_in_at', { withTimezone: true }),
+  waitingSince: timestamp('waiting_since', { withTimezone: true }),   // the oldest email not answered yet
+  unread: boolean('unread').notNull().default(true),
+  snoozeUntil: timestamp('snooze_until', { withTimezone: true }),
+  alertedAt: timestamp('alerted_at', { withTimezone: true }),    // the team was told it waits too long
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [uniqueIndex('apply_threads_person_uq').on(t.submissionId, t.memberKey), index('apply_threads_call_idx').on(t.callId, t.state)]);
+
+export const applyReplies = pgTable('apply_replies', {
+  id: id(),
+  threadId: uuid('thread_id').notNull().references(() => applyThreads.id, { onDelete: 'cascade' }),
+  callId: uuid('call_id').notNull().references(() => applyCalls.id, { onDelete: 'cascade' }),
+  submissionId: uuid('submission_id').notNull().references(() => applySubmissions.id, { onDelete: 'cascade' }),
+  memberKey: text('member_key').notNull().default(''),
+  mailId: text('mail_id').notNull(),                             // its Message-ID: the same email is never kept twice
+  refs: text('refs').notNull().default(''),                      // the References header, to keep mail apps threading it
+  fromName: text('from_name').notNull().default(''),
+  fromEmail: text('from_email').notNull(),
+  subject: text('subject').notNull().default(''),
+  body: text('body').notNull().default(''),                      // plain text only; the HTML version is never kept
+  quoted: text('quoted').notNull().default(''),                  // the older email quoted under it
+  auto: boolean('auto').notNull().default(false),                // out-of-office and the like
+  unverified: boolean('unverified').notNull().default(false),    // the mail provider says the sender may be forged
+  leftOut: jsonb('left_out').$type<{ name: string; why: string }[]>().notNull().default([]),   // files not kept, and why
+  receivedAt: timestamp('received_at', { withTimezone: true }).notNull(),
+  createdAt: createdAt(),
+}, (t) => [uniqueIndex('apply_replies_mail_uq').on(t.mailId), index('apply_replies_thread_idx').on(t.threadId, t.receivedAt), index('apply_replies_sub_idx').on(t.submissionId)]);
+
+/** Files that came with an email, or that staff attach to an answer (message_id stays empty until it is sent). */
+export const applyMailFiles = pgTable('apply_mail_files', {
+  id: id(),
+  callId: uuid('call_id').notNull().references(() => applyCalls.id, { onDelete: 'cascade' }),
+  submissionId: uuid('submission_id').notNull().references(() => applySubmissions.id, { onDelete: 'cascade' }),
+  replyId: uuid('reply_id').references(() => applyReplies.id, { onDelete: 'cascade' }),
+  messageId: uuid('message_id').references(() => applyMessages.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
+  storageKey: text('storage_key').notNull(),
+  kind: text('kind').notNull(),
+  mime: text('mime').notNull(),
+  bytes: integer('bytes').notNull(),
+  uploadedBy: uuid('uploaded_by').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: createdAt(),
+}, (t) => [uniqueIndex('apply_mail_files_storage_uq').on(t.storageKey), index('apply_mail_files_sub_idx').on(t.submissionId), index('apply_mail_files_reply_idx').on(t.replyId), index('apply_mail_files_message_idx').on(t.messageId)]);
+
+/** What an automatic rule waits for and does. Which fields count depends on the trigger (rules.ts). */
+export type MailRuleSettings = { audience?: string; amount?: number; unit?: 'hours' | 'days'; times?: number; when?: 'before' | 'after'; hour?: number; existing?: boolean; onlyComing?: boolean; people?: string[] };
+export const applyMailRules = pgTable('apply_mail_rules', {
+  id: id(),
+  callId: uuid('call_id').notNull().references(() => applyCalls.id, { onDelete: 'cascade' }),
+  trigger: text('trigger').notNull(),                            // enters | no_answer | event | silence | received | unanswered
+  name: text('name').notNull(),
+  settings: jsonb('settings').$type<MailRuleSettings>().notNull(),
+  variants: jsonb('variants').$type<Partial<Record<'en' | 'fr' | 'ar', MessageVariant>>>().notNull(),
+  enabled: boolean('enabled').notNull().default(false),
+  enabledAt: timestamp('enabled_at', { withTimezone: true }),    // it only looks at what happens from here on
+  rev: integer('rev').notNull().default(1),
+  updatedBy: uuid('updated_by').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [index('apply_mail_rules_call_idx').on(t.callId)]);
+
+/** Per call: the brakes on everything automatic. */
+export const applyMailSettings = pgTable('apply_mail_settings', {
+  callId: uuid('call_id').primaryKey().references(() => applyCalls.id, { onDelete: 'cascade' }),
+  paused: boolean('paused').notNull().default(false),
+  fromHour: integer('from_hour').notNull().default(9),           // automatic emails leave between these hours, in the call's time zone
+  toHour: integer('to_hour').notNull().default(19),
+  weekends: boolean('weekends').notNull().default(true),
+  dailyMax: integer('daily_max').notNull().default(100),
+  updatedAt: updatedAt(),
+});
+
+export const applySavedReplies = pgTable('apply_saved_replies', {
+  id: id(),
+  callId: uuid('call_id').references(() => applyCalls.id, { onDelete: 'cascade' }),
+  title: text('title').notNull(),
+  texts: jsonb('texts').$type<Partial<Record<'en' | 'fr' | 'ar', string>>>().notNull(),
+  updatedBy: uuid('updated_by').references(() => users.id, { onDelete: 'set null' }),
+  updatedAt: updatedAt(),
+}, (t) => [index('apply_saved_replies_call_idx').on(t.callId)]);
 
 // ---------------------------------------------------------------- Team (0034): the people on team.html, one record per person
 // Before 0034 the people were a list inside the About page "team" (about_pages.draft.people); 0034 copied them here once and

@@ -61,6 +61,10 @@ describe('apply: writing to participants', () => {
     await h!.db.update(applyMessages).set({ status: 'failed', lastError: 'No such mailbox' }).where(eq(applyMessages.toEmail, 'bilal@example.org'));
     const e = await emails();
     expect(e.told).toEqual([`${sid.driss}:`]);
+    expect([e.informed, e.sent]).toEqual([[], 0]);                                                    // on its way is not yet sent
+    expect(e.batches.map((b: any) => b.about).sort()).toEqual([null, 'selected'].sort());
+    await h!.db.update(applyMessages).set({ status: 'sent', sentAt: new Date() }).where(eq(applyMessages.toEmail, 'driss@example.org'));
+    expect(await emails()).toMatchObject({ informed: [`${sid.driss}:`], sent: 1 });
     expect(e.last[`${sid.amina}:t1`]).toMatchObject({ subject: 'Where we meet', status: 'failed' });
     expect(e.batches).toHaveLength(2);
     for (const b of e.batches) { expect(b.people).toHaveLength(b.total); expect(b.people.every((p: any) => /^[0-9a-f-]{36}:/.test(p.who) && p.to)).toBe(true); }   // who got it, one line per person

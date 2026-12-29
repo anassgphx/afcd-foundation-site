@@ -44,7 +44,8 @@ export function CallParticipants({ callId }: { callId: string }) {
   const [d, setD] = useState<Data | null>(null); const [err, setErr] = useState('');
   const [wait, setWait] = useState(false); const waitRow = useRef<HTMLTableRowElement>(null);
   // shown from the numbers at the top: go to it, as it comes after all the selected people
-  useEffect(() => { if (wait) waitRow.current?.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }, [wait]);
+  const jump = useRef(false);
+  useEffect(() => { if (wait && jump.current) waitRow.current?.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }, [wait]);
   const [keys, setKeys] = useState<string[] | null>(null);
   const [pick, setPick] = useState(false);
   const [sheet, setSheet] = useState({ sign: true, present: false, score: true, program: true });
@@ -93,6 +94,10 @@ export function CallParticipants({ callId }: { callId: string }) {
   const allReach: Reach[] = everyone.map((p) => ({ who: p.who!, name: p.name, email: p.email, selected: p.status === 'selected', group: d.groupOf[p.who!] ?? null, told: !!mails.data?.told.includes(p.who!) }));
   const names = new Map(expand([...d.selected, ...d.waitlisted], []).map((p) => [p.who!, p.name]));   // the waiting list too: they are written to as well
   const reach = allReach.filter((p) => kept.has(p.who));
+  // the waiting list still to be told, even while the list hides it; with a filter on, only those it shows
+  const untold: Reach[] = (filtered && wait ? reach.filter((p) => !p.selected) : filtered ? [] : expand(d.waitlisted, phoneKeys, emailKeys).map((p): Reach => ({ who: p.who!, name: p.name, email: p.email, selected: false, group: d.groupOf[p.who!] ?? null, told: !!mails.data?.told.includes(p.who!) }))).filter((p) => p.email && !p.told);
+  const waits = new Set(untold.map((p) => p.who));
+  const choosePeople = (who: string[]) => { if (!wait && who.some((w) => waits.has(w))) { jump.current = false; setWait(true); } setTicked(new Set(who)); };
   const chosen = reach.filter((p) => ticked.has(p.who));   // only people on screen: the waiting list leaves with its tick box
   const tick = (who: string) => setTicked((t) => { const n = new Set(t); if (!n.delete(who)) n.add(who); return n; });
 
@@ -114,10 +119,10 @@ export function CallParticipants({ callId }: { callId: string }) {
   }
 
   return <div className="pt">
-    <ParticipantSummary rows={chosenPeople} places={places} waiting={{ n: d.waitlisted.length, avg: mean(d.waitlisted) }} showWait={wait} onWait={() => setWait(!wait)}
+    <ParticipantSummary rows={chosenPeople} places={places} waiting={{ n: d.waitlisted.length, avg: mean(d.waitlisted) }} showWait={wait} onWait={() => { jump.current = true; setWait(!wait); }}
       isRole={(k) => sameSet(filter.by.$role, k)} onRole={(k) => toggle('$role', k.map(norm))} />
 
-    {mayMail && (everyone.length > 0 || !!mails.data?.batches.length) && <EmailPanel mails={mails} tz={d.call.timeZone} filtered={filtered} people={reach} everyone={allReach} names={names} groups={d.groups} chosen={chosen} onChoose={(w) => setTicked(new Set(w))} onWrite={() => setWriting(chosen.map((p) => p.who))} />}
+    {mayMail && (everyone.length > 0 || !!mails.data?.batches.length) && <EmailPanel mails={mails} tz={d.call.timeZone} filtered={filtered} people={reach} everyone={allReach} untold={untold} names={names} groups={d.groups} chosen={chosen} onChoose={choosePeople} onWrite={() => setWriting(chosen.map((p) => p.who))} />}
     {everyone.length > 0 && <ParticipantFilter rows={rows} shown={matching} facets={facets} cols={d.columns} state={filter} onChange={setFilter} />}
     {everyone.length === 0 ? <>{d.waitlisted.length > 0 && <label className="ap-check pts-wait"><input type="checkbox" checked={wait} onChange={(e) => setWait(e.target.checked)} />Show the waiting list ({d.waitlisted.length})</label>}<ParticipantsEmpty callId={callId} places={places} /></>
       : <section className="card pt-list"><div className="pts-tools"><h2>{filtered ? 'People shown' : 'Participants'}<span>{people.length}</span></h2>
@@ -158,7 +163,7 @@ export function CallParticipants({ callId }: { callId: string }) {
           {shownCols.map((c) => <td key={c.key}>{p.values[c.key] || <span className="muted">—</span>}</td>)}
           {mayUndo && <td className="pt-act">{p.role !== 'Member' && <button type="button" className="btn btn-ghost btn-sm" onClick={() => setUndo(p)} title="Take this decision back: the application returns to the stage it was in before"><Icon n="undo" />Undo decision</button>}</td>}</tr></Fragment>; }); })()}</tbody></table></div>
         <p className="pt-foot muted">{by === 'score' ? 'Best score first' : 'Sorted by name'}, each team kept together.{hidden.length ? ` Not shown (empty, or the same as the name or email): ${hidden.map((c) => c.label).join(', ')}.` : ''} This list holds personal data: exports and prints are recorded in the activity log.</p></>}</section>}
-    {writing && <Composer ids={[...new Set(writing.map((w) => w.split(':')[0]))]} people={writing} initialKey={writing.length > 1 && writing.every((w) => reach.some((p) => p.who === w && p.selected && !p.told)) ? 'decision_selected' : undefined}
+    {writing && <Composer ids={[...new Set(writing.map((w) => w.split(':')[0]))]} people={writing} initialKey={writing.length > 1 && writing.every((w) => reach.some((p) => p.who === w && p.selected && !p.told)) ? 'decision_selected' : writing.every((w) => waits.has(w)) ? 'decision_waitlisted' : undefined}
       onClose={() => setWriting(null)} onDone={() => { setTicked(new Set()); void mails.load(); }} />}
     {mail && <MailingDialog callId={callId} reference={d.call.reference} onClose={() => setMail(false)} />}
     {undo && <UndoDialog p={undo} tz={d.call.timeZone} onClose={() => setUndo(null)} onDone={(msg, warn) => { setUndo(null); toast(msg, warn); void reload(); }} />}
